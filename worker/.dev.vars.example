@@ -1,0 +1,8 @@
+# Local dev secrets for `wrangler dev` (copy to .dev.vars — never commit .dev.vars).
+# For production use `wrangler secret put <NAME>` for each of these.
+LAW_OC=발급받은_인증키
+TELEGRAM_BOT_TOKEN=봇_토큰
+TELEGRAM_CHAT_ID=기본_수신_chat_id_콤마구분
+# Any random string; used both as the Telegram webhook secret_token
+# and as the x-admin-key for /admin/* endpoints.
+TELEGRAM_WEBHOOK_SECRET=랜덤_문자열

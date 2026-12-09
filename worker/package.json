@@ -1,0 +1,19 @@
+{
+  "name": "jeonju-ordinance-agent",
+  "version": "1.0.0",
+  "description": "Cloudflare Agents port of the ordinance watch bot (법제처 조례 모니터링 + 텔레그램 알림)",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --test-scheduled",
+    "deploy": "wrangler deploy",
+    "tail": "wrangler tail"
+  },
+  "dependencies": {
+    "agents": "^0.17.4",
+    "diff": "^9.0.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.111.0"
+  }
+}

@@ -1,0 +1,665 @@
+[
+  {
+    "fCode": "13024",
+    "name": "경현철",
+    "party": "조국혁신당",
+    "districtLetter": "자선거구",
+    "committees": [
+      {
+        "name": "복지환경위원회",
+        "role": "의원"
+      },
+      {
+        "name": "예산결산특별위원회",
+        "role": "의원"
+      }
+    ],
+    "position": "의원",
+    "nameHanja": "景鉉喆",
+    "districtFull": "팔복동, 송천2동, 조촌동, 여의동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=13024"
+  },
+  {
+    "fCode": "11005",
+    "name": "김동헌",
+    "party": "더불어민주당",
+    "districtLetter": "마선거구",
+    "committees": [
+      {
+        "name": "도시건설위원회",
+        "role": "의원"
+      }
+    ],
+    "position": "부의장",
+    "nameHanja": "金東憲",
+    "districtFull": "삼천1동, 삼천2동, 삼천3동, 효자1동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=11005"
+  },
+  {
+    "fCode": "12005",
+    "name": "김성규",
+    "party": "더불어민주당",
+    "districtLetter": "바선거구",
+    "committees": [
+      {
+        "name": "문화경제위원회",
+        "role": "의원"
+      }
+    ],
+    "position": "의원",
+    "nameHanja": "金性奎",
+    "districtFull": "효자2동, 효자3동, 효자4동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=12005"
+  },
+  {
+    "fCode": "13032",
+    "name": "김수민",
+    "party": "더불어민주당",
+    "districtLetter": "비례대표",
+    "committees": [
+      {
+        "name": "의회운영위원회",
+        "role": "부위원장"
+      },
+      {
+        "name": "행정위원회",
+        "role": "의원"
+      }
+    ],
+    "position": "의회운영위원회 부위원장",
+    "nameHanja": "金秀珉",
+    "districtFull": "비례대표",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=13032"
+  },
+  {
+    "fCode": "13020",
+    "name": "김윤수",
+    "party": "더불어민주당",
+    "districtLetter": "아선거구",
+    "committees": [
+      {
+        "name": "행정위원회",
+        "role": "부위원장"
+      }
+    ],
+    "position": "행정위원회 부위원장",
+    "nameHanja": "金允洙",
+    "districtFull": "진북동, 덕진동, 금암동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=13020"
+  },
+  {
+    "fCode": "9003",
+    "name": "김윤철",
+    "party": "더불어민주당",
+    "districtLetter": "가선거구",
+    "committees": [
+      {
+        "name": "행정위원회",
+        "role": "의원"
+      },
+      {
+        "name": "예산결산특별위원회",
+        "role": "의원"
+      }
+    ],
+    "position": "의원",
+    "nameHanja": "金潤喆",
+    "districtFull": "노송동, 인후1동, 인후2동, 인후3동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=9003"
+  },
+  {
+    "fCode": "13027",
+    "name": "김인철",
+    "party": "더불어민주당",
+    "districtLetter": "카선거구",
+    "committees": [
+      {
+        "name": "도시건설위원회",
+        "role": "의원"
+      },
+      {
+        "name": "예산결산특별위원회",
+        "role": "부위원장"
+      }
+    ],
+    "position": "예산결산 부위원장",
+    "nameHanja": "金仁哲",
+    "districtFull": "송천1동, 송천3동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=13027"
+  },
+  {
+    "fCode": "12002",
+    "name": "김정명",
+    "party": "더불어민주당",
+    "districtLetter": "다선거구",
+    "committees": [
+      {
+        "name": "복지환경위원회",
+        "role": "위원장"
+      }
+    ],
+    "position": "복지환경위원회 위원장",
+    "nameHanja": "金正明",
+    "districtFull": "동서학동, 서서학동, 평화1동, 평화2동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=12002"
+  },
+  {
+    "fCode": "8005",
+    "name": "김현덕",
+    "party": "무소속",
+    "districtLetter": "마선거구",
+    "committees": [
+      {
+        "name": "도시건설위원회",
+        "role": "의원"
+      },
+      {
+        "name": "예산결산특별위원회",
+        "role": "의원"
+      }
+    ],
+    "position": "의원",
+    "nameHanja": "金賢德",
+    "districtFull": "삼천1동, 삼천2동, 삼천3동, 효자1동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=8005"
+  },
+  {
+    "fCode": "13025",
+    "name": "신동이",
+    "party": "더불어민주당",
+    "districtLetter": "차선거구",
+    "committees": [
+      {
+        "name": "문화경제위원회",
+        "role": "부위원장"
+      }
+    ],
+    "position": "문화경제위원회 부위원장",
+    "nameHanja": "申童羡",
+    "districtFull": "우아1동, 우아2동, 호성동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=13025"
+  },
+  {
+    "fCode": "12015",
+    "name": "신유정",
+    "party": "더불어민주당",
+    "districtLetter": "타선거구",
+    "committees": [
+      {
+        "name": "도시건설위원회",
+        "role": "의원"
+      },
+      {
+        "name": "예산결산특별위원회",
+        "role": "의원"
+      }
+    ],
+    "position": "의원",
+    "nameHanja": "申有晶",
+    "districtFull": "혁신동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=12015"
+  },
+  {
+    "fCode": "13030",
+    "name": "신인철",
+    "party": "더불어민주당",
+    "districtLetter": "타선거구",
+    "committees": [
+      {
+        "name": "복지환경위원회",
+        "role": "부위원장"
+      }
+    ],
+    "position": "복지환경위원회 부위원장",
+    "nameHanja": "申仁澈",
+    "districtFull": "혁신동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=13030"
+  },
+  {
+    "fCode": "10003",
+    "name": "양영환",
+    "party": "무소속",
+    "districtLetter": "다선거구",
+    "committees": [
+      {
+        "name": "행정위원회",
+        "role": "의원"
+      }
+    ],
+    "position": "의원",
+    "nameHanja": "梁榮換",
+    "districtFull": "동서학동, 서서학동, 평화1동, 평화2동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=10003"
+  },
+  {
+    "fCode": "12012",
+    "name": "온혜정",
+    "party": "더불어민주당",
+    "districtLetter": "차선거구",
+    "committees": [
+      {
+        "name": "의회운영위원회",
+        "role": "위원장"
+      },
+      {
+        "name": "복지환경위원회",
+        "role": "의원"
+      }
+    ],
+    "position": "의회운영위원회 위원장",
+    "nameHanja": "溫惠晶",
+    "districtFull": "우아1동, 우아2동, 호성동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=12012"
+  },
+  {
+    "fCode": "13034",
+    "name": "유시선",
+    "party": "더불어민주당",
+    "districtLetter": "비례대표",
+    "committees": [
+      {
+        "name": "문화경제위원회",
+        "role": "의원"
+      },
+      {
+        "name": "예산결산특별위원회",
+        "role": "의원"
+      }
+    ],
+    "position": "의원",
+    "nameHanja": "柳始善",
+    "districtFull": "비례대표",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=13034"
+  },
+  {
+    "fCode": "13022",
+    "name": "은영표",
+    "party": "더불어민주당",
+    "districtLetter": "자선거구",
+    "committees": [
+      {
+        "name": "도시건설위원회",
+        "role": "부위원장"
+      }
+    ],
+    "position": "도시건설위원회 부위원장",
+    "nameHanja": "殷泳杓",
+    "districtFull": "팔복동, 송천2동, 조촌동, 여의동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=13022"
+  },
+  {
+    "fCode": "11002",
+    "name": "이남숙",
+    "party": "더불어민주당",
+    "districtLetter": "다선거구",
+    "committees": [
+      {
+        "name": "의회운영위원회",
+        "role": "의원"
+      },
+      {
+        "name": "도시건설위원회",
+        "role": "의원"
+      },
+      {
+        "name": "예산결산특별위원회",
+        "role": "의원"
+      }
+    ],
+    "position": "의원",
+    "nameHanja": "李南淑",
+    "districtFull": "동서학동, 서서학동, 평화1동, 평화2동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=11002"
+  },
+  {
+    "fCode": "13004",
+    "name": "이동문",
+    "party": "더불어민주당",
+    "districtLetter": "나선거구",
+    "committees": [
+      {
+        "name": "복지환경위원회",
+        "role": "의원"
+      },
+      {
+        "name": "예산결산특별위원회",
+        "role": "의원"
+      }
+    ],
+    "position": "의원",
+    "nameHanja": "李東汶",
+    "districtFull": "중앙동, 풍남동, 완산동, 중화산1동, 중화산2동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=13004"
+  },
+  {
+    "fCode": "12006",
+    "name": "이성국",
+    "party": "더불어민주당",
+    "districtLetter": "사선거구",
+    "committees": [
+      {
+        "name": "문화경제위원회",
+        "role": "위원장"
+      }
+    ],
+    "position": "문화경제위원회 위원장",
+    "nameHanja": "李成國",
+    "districtFull": "효자5동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=12006"
+  },
+  {
+    "fCode": "13035",
+    "name": "이수진",
+    "party": "조국혁신당",
+    "districtLetter": "비례대표",
+    "committees": [
+      {
+        "name": "의회운영위원회",
+        "role": "의원"
+      },
+      {
+        "name": "행정위원회",
+        "role": "의원"
+      },
+      {
+        "name": "예산결산특별위원회",
+        "role": "의원"
+      }
+    ],
+    "position": "의원",
+    "nameHanja": "李守晋",
+    "districtFull": "비례대표",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=13035"
+  },
+  {
+    "fCode": "12001",
+    "name": "장병익",
+    "party": "더불어민주당",
+    "districtLetter": "나선거구",
+    "committees": [
+      {
+        "name": "문화경제위원회",
+        "role": "의원"
+      },
+      {
+        "name": "예산결산특별위원회",
+        "role": "위원장"
+      }
+    ],
+    "position": "예산결산 위원장",
+    "nameHanja": "張昺翼",
+    "districtFull": "중앙동, 풍남동, 완산동, 중화산1동, 중화산2동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=12001"
+  },
+  {
+    "fCode": "12007",
+    "name": "전윤미",
+    "party": "더불어민주당",
+    "districtLetter": "바선거구",
+    "committees": [
+      {
+        "name": "도시건설위원회",
+        "role": "의원"
+      }
+    ],
+    "position": "의원",
+    "nameHanja": "全潤美",
+    "districtFull": "효자2동, 효자3동, 효자4동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=12007"
+  },
+  {
+    "fCode": "13033",
+    "name": "정승인",
+    "party": "더불어민주당",
+    "districtLetter": "비례대표",
+    "committees": [
+      {
+        "name": "의회운영위원회",
+        "role": "의원"
+      },
+      {
+        "name": "복지환경위원회",
+        "role": "의원"
+      }
+    ],
+    "position": "의원",
+    "nameHanja": "鄭昇仁",
+    "districtFull": "비례대표",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=13033"
+  },
+  {
+    "fCode": "13005",
+    "name": "조우영",
+    "party": "조국혁신당",
+    "districtLetter": "나선거구",
+    "committees": [
+      {
+        "name": "의회운영위원회",
+        "role": "의원"
+      },
+      {
+        "name": "복지환경위원회",
+        "role": "의원"
+      }
+    ],
+    "position": "의원",
+    "nameHanja": "趙堣寧",
+    "districtFull": "중앙동, 풍남동, 완산동, 중화산1동, 중화산2동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=13005"
+  },
+  {
+    "fCode": "13012",
+    "name": "진예찬",
+    "party": "더불어민주당",
+    "districtLetter": "마선거구",
+    "committees": [
+      {
+        "name": "문화경제위원회",
+        "role": "의원"
+      },
+      {
+        "name": "예산결산특별위원회",
+        "role": "의원"
+      }
+    ],
+    "position": "의원",
+    "nameHanja": "陳睿讚",
+    "districtFull": "삼천1동, 삼천2동, 삼천3동, 효자1동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=13012"
+  },
+  {
+    "fCode": "13002",
+    "name": "채민석",
+    "party": "조국혁신당",
+    "districtLetter": "가선거구",
+    "committees": [
+      {
+        "name": "의회운영위원회",
+        "role": "의원"
+      },
+      {
+        "name": "문화경제위원회",
+        "role": "의원"
+      }
+    ],
+    "position": "의원",
+    "nameHanja": "蔡旼錫",
+    "districtFull": "노송동, 인후1동, 인후2동, 인후3동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=13002"
+  },
+  {
+    "fCode": "11018",
+    "name": "채영병",
+    "party": "무소속",
+    "districtLetter": "바선거구",
+    "committees": [
+      {
+        "name": "복지환경위원회",
+        "role": "의원"
+      }
+    ],
+    "position": "의원",
+    "nameHanja": "蔡泳秉",
+    "districtFull": "효자2동, 효자3동, 효자4동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=11018"
+  },
+  {
+    "fCode": "12013",
+    "name": "최명권",
+    "party": "더불어민주당",
+    "districtLetter": "카선거구",
+    "committees": [
+      {
+        "name": "행정위원회",
+        "role": "위원장"
+      }
+    ],
+    "position": "행정위원회 위원장",
+    "nameHanja": "崔明權",
+    "districtFull": "송천1동, 송천3동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=12013"
+  },
+  {
+    "fCode": "11017",
+    "name": "최명철",
+    "party": "더불어민주당",
+    "districtLetter": "라선거구",
+    "committees": [
+      {
+        "name": "행정위원회",
+        "role": "의원"
+      }
+    ],
+    "position": "의원",
+    "nameHanja": "崔明哲",
+    "districtFull": "서신동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=11017"
+  },
+  {
+    "fCode": "12008",
+    "name": "최서연",
+    "party": "더불어민주당",
+    "districtLetter": "아선거구",
+    "committees": [
+      {
+        "name": "도시건설위원회",
+        "role": "위원장"
+      }
+    ],
+    "position": "도시건설위원회 위원장",
+    "nameHanja": "崔瑞娟",
+    "districtFull": "진북동, 덕진동, 금암동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=12008"
+  },
+  {
+    "fCode": "13011",
+    "name": "최영심",
+    "party": "무소속",
+    "districtLetter": "라선거구",
+    "committees": [
+      {
+        "name": "행정위원회",
+        "role": "의원"
+      },
+      {
+        "name": "예산결산특별위원회",
+        "role": "의원"
+      }
+    ],
+    "position": "의원",
+    "nameHanja": "崔永心",
+    "districtFull": "서신동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=13011"
+  },
+  {
+    "fCode": "11004",
+    "name": "최용철",
+    "party": "더불어민주당",
+    "districtLetter": "가선거구",
+    "committees": [
+      {
+        "name": "의회운영위원회",
+        "role": "의원"
+      },
+      {
+        "name": "문화경제위원회",
+        "role": "의원"
+      }
+    ],
+    "position": "의원",
+    "nameHanja": "崔用喆",
+    "districtFull": "노송동, 인후1동, 인후2동, 인후3동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=11004"
+  },
+  {
+    "fCode": "12003",
+    "name": "최주만",
+    "party": "더불어민주당",
+    "districtLetter": "",
+    "committees": [],
+    "position": "의장",
+    "nameHanja": "崔周萬",
+    "districtFull": "동서학동, 서서학동, 평화1동, 평화2동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=12003"
+  },
+  {
+    "fCode": "12009",
+    "name": "최지은",
+    "party": "더불어민주당",
+    "districtLetter": "자선거구",
+    "committees": [
+      {
+        "name": "문화경제위원회",
+        "role": "의원"
+      },
+      {
+        "name": "예산결산특별위원회",
+        "role": "의원"
+      }
+    ],
+    "position": "의원",
+    "nameHanja": "崔芝恩",
+    "districtFull": "팔복동, 송천2동, 조촌동, 여의동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=12009"
+  },
+  {
+    "fCode": "13029",
+    "name": "최한별",
+    "party": "진보당",
+    "districtLetter": "카선거구",
+    "committees": [
+      {
+        "name": "복지환경위원회",
+        "role": "의원"
+      },
+      {
+        "name": "예산결산특별위원회",
+        "role": "의원"
+      }
+    ],
+    "position": "의원",
+    "nameHanja": "崔한별",
+    "districtFull": "송천1동, 송천3동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=13029"
+  },
+  {
+    "fCode": "13019",
+    "name": "홍대규",
+    "party": "조국혁신당",
+    "districtLetter": "사선거구",
+    "committees": [
+      {
+        "name": "의회운영위원회",
+        "role": "의원"
+      },
+      {
+        "name": "도시건설위원회",
+        "role": "의원"
+      }
+    ],
+    "position": "의원",
+    "nameHanja": "洪大奎",
+    "districtFull": "효자5동",
+    "profileUrl": "https://council.jeonju.go.kr/source/member/main/main.html?f_code=13019"
+  }
+]

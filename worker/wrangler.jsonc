@@ -1,0 +1,27 @@
+{
+  "name": "jeonju-ordinance-agent",
+  "main": "src/index.js",
+  "compatibility_date": "2026-07-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // Hourly, same default as the legacy bot's CRON_SCHEDULE
+  "triggers": {
+    "crons": ["0 * * * *"]
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "COUNCIL_AGENT",
+        "class_name": "CouncilAgent"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["CouncilAgent"]
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}
