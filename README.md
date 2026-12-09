@@ -1,0 +1,130 @@
+# 전주 조례 알림 봇
+
+[법제처 국가법령정보 Open API](https://open.law.go.kr)로 지자체 자치법규(조례)의 **제정·개정**을 감지해 텔레그램으로 알려주는 봇입니다. 알림에는 어떤 조문이 바뀌었는지(신설/개정/삭제, 단어 단위 diff)가 함께 들어갑니다. 전주시의회 회의록을 마크다운으로 보관하는 스크립트도 포함돼 있습니다.
+
+## 주요 기능
+
+- **조례 변경 감지**: `watchList`에 지정한 지자체·키워드의 조례를 주기적으로 조회하고, 공포일자/공포번호가 바뀌면 알립니다.
+- **변경 조문 요약**: 직전 스냅샷과 비교해 바뀐 조문만 `{+추가+}` / `[-삭제-]` 표시로 보여줍니다.
+- **텔레그램 명령어**
+  - `/search`(`/검색`) 키워드: 조례 검색
+  - `/subscribe`(`/구독`) [번호|all]: 알림 구독
+  - `/unsubscribe`(`/구독취소`) [번호|all]: 구독 취소
+- **첫 실행 보호**: `state.json`이 없으면 현재 조례를 기준선으로만 저장하고 알림은 보내지 않습니다.
+- **회의록 아카이브**: 전주시의회 회의록을 `minutes/`에 마크다운으로 저장합니다.
+- **Cloudflare Workers 버전**(`worker/`): 같은 봇을 서버리스로 운영하는 버전입니다. 의원 프로필 조회(`/의원`)도 지원합니다.
+
+## 구성
+
+```
+src/                 Node.js 봇 (스케줄러 + 텔레그램 리스너)
+scripts/             회의록 스크래퍼 (scrapeMinutes.mjs)
+minutes/             수집된 회의록 (제<대수>대/제<회기>회/*.md)
+worker/              Cloudflare Workers(Durable Object) 이식 버전
+test_*.js            axios를 모킹하는 단독 실행 테스트 스크립트
+```
+
+## 빠른 시작 (Node.js 봇)
+
+필요 환경: Node.js 16 이상
+
+```bash
+npm install
+cp config.example.json config.json
+```
+
+### 1. 준비물
+
+1. **법제처 Open API 인증키(OC)**: [open.law.go.kr](https://open.law.go.kr)에서 발급받고, 호출하는 서버의 IP/도메인을 등록해야 합니다. 미등록 IP에서는 `사용자 정보 검증에 실패하였습니다.`가 반환됩니다.
+2. **텔레그램 봇 토큰**: [@BotFather](https://t.me/BotFather)에서 봇을 만들어 발급받습니다.
+3. **chat_id**: 봇에게 아무 메시지나 보낸 뒤 `npm run chatid`를 실행하면 확인할 수 있습니다.
+
+### 2. `.env` 만들기
+
+```env
+LAW_OC=발급받은_인증키
+TELEGRAM_BOT_TOKEN=봇_토큰
+TELEGRAM_CHAT_ID=123456789,-1001234567890   # 기본 수신자, 콤마로 여러 개
+CRON_SCHEDULE=0 * * * *                      # 기본값: 매시 정각
+```
+
+### 3. `config.json` 설정
+
+```json
+{
+  "watchList": [
+    {
+      "name": "전주시 전체 조례",
+      "org": "광역_지자체_코드",
+      "knd": "30001",
+      "display": 50
+    },
+    {
+      "name": "전주시 청소년 관련",
+      "org": "광역_지자체_코드",
+      "query": "청소년",
+      "chatIds": ["123456789"]
+    }
+  ]
+}
+```
+
+| 필드 | 설명 |
+|------|------|
+| `name` | 항목 이름. 상태 저장과 구독의 키로 쓰입니다. |
+| `org` | 광역 지자체 코드 |
+| `sborg` | 기초 지자체 코드 (선택) |
+| `query` | 검색 키워드 (선택) |
+| `knd` | 법령 종류 코드, `30001`은 조례 (선택) |
+| `display` | 한 번에 조회할 개수 (선택) |
+| `chatIds` | 이 항목의 알림을 받을 chat_id 배열. 없으면 `.env`의 기본 수신자를 씁니다. |
+
+`org`/`sborg`에는 법제처 지자체 코드를 넣으세요. 코드표는 법제처 Open API 가이드(자치법규 목록 조회)에서 확인할 수 있고, `config.example.json`의 값은 서울시 예시입니다.
+
+### 4. 실행
+
+```bash
+npm run once    # 한 번만 점검하고 종료 (수동 테스트용)
+npm start       # 스케줄러 + 텔레그램 리스너 상시 실행
+```
+
+처음 실행하면 알림 없이 기준선만 저장됩니다. 이미 있는 조례 전체를 다시 알리고 싶으면 `state.json` 내용을 `{}`로 바꾸세요. 파일을 삭제하면 첫 실행으로 처리됩니다.
+
+## 동작 방식
+
+1. 스케줄러가 `watchList` 항목마다 법제처 API로 조례 목록을 조회합니다.
+2. 조례별 `공포일자-공포번호`를 `state.json`의 값과 비교해 신규/개정을 판별합니다.
+3. 변경된 조례는 본문을 가져와 `articles_state.json`의 이전 스냅샷과 조문 단위로 비교합니다.
+4. 수신자는 항목의 `chatIds`(또는 기본 수신자)와 `subscribers.json`의 구독자를 합친 목록입니다. chat별로 묶어 200ms 간격으로 보냅니다.
+5. 상태 파일은 임시 파일에 쓴 뒤 rename하는 방식으로 저장해, 중간에 죽어도 파일이 깨지지 않습니다.
+
+## 회의록 아카이브
+
+전주시의회 사이트에서 회의록을 마크다운으로 저장합니다.
+
+```bash
+node scripts/scrapeMinutes.mjs [--daesu=13] 432 433   # 회기 번호를 지정
+```
+
+결과는 `minutes/제13대/제432회/`처럼 위원회·차수별 파일로 저장되고, 파일 앞에 대수, 회기, 위원회, 차수, 날짜, 출처 URL을 담은 YAML 머리말이 붙습니다. 첨부 파일은 내려받지 않고 제목과 URL만 기록합니다.
+
+> `council.jeonju.go.kr`은 해외 IP를 차단하므로 **국내 IP의 로컬 환경**에서 실행해야 합니다. Cloudflare Workers에서는 동작하지 않습니다.
+
+## Cloudflare Workers 버전
+
+`worker/`에 같은 기능을 Durable Object(SQLite) + 크론 트리거 + 텔레그램 웹훅으로 옮긴 버전이 있습니다. 설치, 시크릿 설정, 배포 방법은 [worker/README.md](worker/README.md)를 참고하세요.
+
+## 테스트
+
+테스트 프레임워크 없이 `axios`를 모킹하는 단독 스크립트입니다. 실행 중에 `config.json`, `state.json`, `subscribers.json`을 잠시 덮어쓰고 끝나면 복원합니다.
+
+```bash
+node test_diff.js        # 변경 감지/조문 diff
+node test_search.js      # /search 흐름
+node test_subscribe.js   # /subscribe, /unsubscribe 흐름
+```
+
+## 주의
+
+- `.env`, `worker/.dev.vars`, `config.json`, `state.json`, `subscribers.json`에는 토큰과 채팅 ID가 들어 있으므로 저장소에 올리지 마세요(`.gitignore`에 등록돼 있습니다).
+- 법제처 API 응답 형식이 일정하지 않아 `src/lawApi.js`는 여러 후보 키를 확인해 파싱합니다. API 오류는 로그만 남기고 빈 결과로 처리하므로 스케줄러가 죽지 않습니다.
