@@ -2,6 +2,8 @@
 
 [법제처 국가법령정보 Open API](https://open.law.go.kr)로 지자체 자치법규(조례)의 **제정·개정**을 감지해 텔레그램으로 알려주는 봇입니다. 알림에는 어떤 조문이 바뀌었는지(신설/개정/삭제, 단어 단위 diff)가 함께 들어갑니다. 전주시의회 회의록을 마크다운으로 보관하는 스크립트도 포함돼 있습니다.
 
+> 📖 **알림이 어떻게 발송되는지 그림으로 보기**: https://jeonju-ordinance-agent.human109.workers.dev/how
+
 ## 주요 기능
 
 - **조례 변경 감지**: `watchList`에 지정한 지자체·키워드의 조례를 주기적으로 조회하고, 공포일자/공포번호가 바뀌면 알립니다.
@@ -113,7 +115,7 @@ node scripts/scrapeMinutes.mjs [--daesu=13] 432 433   # 회기 번호를 지정
 
 ## Cloudflare Workers 버전
 
-`worker/`에 같은 기능을 Durable Object(SQLite) + 크론 트리거 + 텔레그램 웹훅으로 옮긴 버전이 있습니다. 설치, 시크릿 설정, 배포 방법은 [worker/README.md](worker/README.md)를 참고하세요.
+`worker/`에 같은 기능을 Durable Object(SQLite) + 크론 트리거 + 텔레그램 웹훅으로 옮긴 버전이 있습니다. 설치, 시크릿 설정, 배포 방법은 [worker/README.md](worker/README.md)를 참고하세요. 배포된 Worker의 [`/how`](https://jeonju-ordinance-agent.human109.workers.dev/how) 페이지에서 알림 발송 원리를 확인할 수 있습니다.
 
 ## 테스트
 
