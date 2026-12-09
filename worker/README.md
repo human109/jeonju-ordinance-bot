@@ -81,6 +81,7 @@ npm run deploy
 
 | 경로 | 인증 | 설명 |
 |---|---|---|
+| `GET /how` | 없음 | 알림 동작 원리 설명 페이지 (HTML) |
 | `GET /` | 없음 | 상태 요약 (베이스라인 여부, 마지막 실행, 카운트) |
 | `POST /telegram` | 텔레그램 `secret_token` 헤더 | 웹훅 수신 |
 | `POST /admin/run-monitor` | `x-admin-key` | 모니터링 1회 수동 실행 (`npm run once` 대응) |

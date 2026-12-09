@@ -1,5 +1,6 @@
 import { getAgentByName } from 'agents';
 import { CouncilAgent } from './councilAgent.js';
+import { GUIDE_HTML } from './guide.js';
 
 export { CouncilAgent };
 
@@ -16,6 +17,11 @@ function isAdmin(request, env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+
+    // Static explainer: how a change becomes a Telegram alert
+    if ((url.pathname === '/how' || url.pathname === '/how/') && request.method === 'GET') {
+      return new Response(GUIDE_HTML, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+    }
 
     // Status (no secrets exposed)
     if (url.pathname === '/' && request.method === 'GET') {
