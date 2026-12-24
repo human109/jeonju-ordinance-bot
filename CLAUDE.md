@@ -25,7 +25,7 @@ There is no linter or build step configured.
 ## Required local setup
 
 - `.env` (copy from `.env.example`): `LAW_OC` (법제처 API key), `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (comma-separated for multiple default recipients), `CRON_SCHEDULE` (cron expression, default hourly).
-- `config.json` (copy from `config.example.json`): `watchList` array of `{ name, org, sborg?, query?, knd?, display?, chatIds? }` — see README.md for field meanings and municipality codes. Per-item `chatIds` overrides the `.env` default recipients for that watch item (used to route different watch items to different chats/groups).
+- `config.json` (copy from `config.example.json`): `watchList` array of `{ name, org, sborg?, query?, knd?, display?, chatIds?, region?, optIn? }` — see README.md for field meanings and municipality codes. Per-item `chatIds` overrides the `.env` default recipients for that watch item (used to route different watch items to different chats/groups).
 - The 법제처 Open API requires the calling server's IP/domain to be pre-registered against the API key; calls from an unregistered IP return `{"result": "사용자 정보 검증에 실패하였습니다.", ...}` instead of data.
 
 ## Architecture
@@ -38,19 +38,20 @@ Two long-running concerns share one process (`src/index.js`), started together b
 `npm run once` runs only `monitor()` a single time and exits; the listener is not started in that path.
 
 ### `monitor()` flow
-`src/monitor.js` loads config/recipients and calls `runMonitor()` in `src/monitorCore.js`. **`monitorCore.js`, `format.js` and `articleDiff.js` must stay byte-identical in `src/` and `worker/src/`** (a test enforces this); only the injected store differs (`src/fileStore.js` vs `worker/src/sqlStore.js`). `src/index.js` is only the entry point — importing it starts the bot.
+`src/monitor.js` loads config/recipients and calls `runMonitor()` in `src/monitorCore.js`. **`monitorCore.js`, `format.js`, `articleDiff.js` and `subscriptions.js` must stay byte-identical in `src/` and `worker/src/`** (a test enforces this); only the injected store differs (`src/fileStore.js` vs `worker/src/sqlStore.js`). `src/index.js` is only the entry point — importing it starts the bot.
 
-1. Page 1 of every watch item is fetched and alerted on first, then the remaining pages, so a deep-page failure can't block fresh alerts.
-2. Baselines are per item (`state.json` → `__meta.baselines`), recorded only after every page was fetched; a fetch failure is not "0 results". New items, changed search scope, and legacy state without `__meta` are absorbed silently (`planItem()` documents the modes). Setting `state.json` to `{}` re-baselines; to force a re-announce see ARCHITECTURE.md 2.3.
+0. Every external request must go through `budget.take()`. Worker defaults fit the Cloudflare Free plan (45 of 50 requests per run, ARCHITECTURE.md 3.5); `src/monitor.js` passes unlimited defaults. Hitting the limit is normal: progress is saved and the next run resumes.
+1. Page 1 of every watch item is fetched and alerted on first, then remaining pages round-robin across items from `__meta.progress[itemKey].nextPage`, then article backfill.
+2. Baselines are per item (`state.json` → `__meta.baselines`), recorded only after every page was fetched (possibly over several runs); a fetch failure is not "0 results". New items, changed search scope, and legacy state without `__meta` are absorbed silently (`modeOf()`/`classify()` document the rules). Setting `state.json` to `{}` re-baselines; to force a re-announce see ARCHITECTURE.md 2.3.
 3. A change is a different `promDate-promNo` for the same serial, or an unknown serial matched to an earlier record by 자치법규ID, else org+title.
-4. Recipients are the item's `chatIds` (or `.env` defaults) plus `subscribers.json` entries for the item or `all`. One ordinance matched by several items is sent once per chat.
-5. Each successful send is persisted in `__meta.deliveries` immediately; the ordinance's state and article snapshot are committed only once all recipients succeeded, otherwise the next run retries the failed ones.
+4. Recipients are the item's `chatIds` (or `.env` defaults, except for `optIn` items) plus `subscribers.json` entries for the item. A legacy `all` entry is expanded to the non-`optIn` items. One ordinance matched by several items is sent once per chat.
+5. Each successful send is persisted in `__meta.deliveries` immediately; the ordinance's state and article snapshot are committed only once all recipients succeeded, otherwise the ordinance stays in `progress.retry` and the next run continues with the remaining recipients. HTTP 403 (bot blocked) counts as done.
 6. Missing article snapshots are backfilled, `ARTICLE_BACKFILL_LIMIT` per run.
 
 ### `src/lawApi.js` — API integration quirks worth knowing before touching this file
 - Uses `target=ordin` (자치법규 목록 조회) for `fetchOrdinanceList`/`searchOrdinanceList`, and `target=ordin` with `MST=<id>` against `lawService.do` for `fetchOrdinanceDetail` (fetches full 조문 text). A related but incompatible endpoint, `target=lnkOrd`, does *not* support `org`/`sborg`/`knd`/`search` filters — do not switch to it for anything municipality-scoped (see API_ANALYSIS.md for the full parameter comparison).
 - The Law API's JSON response shape is inconsistent/undocumented-in-practice, so `cleanOrdinanceData`'s `pick()` helper checks multiple candidate key names (Korean field names like `자치법규일련번호`/`공포일자`/`지자체기관명` and English fallbacks). `fetchOrdinanceList` also auto-detects the response root key and the results array key by shape (looks for an object with `totalCnt`, then the first array-valued field, falling back to single-object detection when `totalCnt === 1`) rather than assuming a fixed path, because the root key name has been observed to vary.
-- Nothing exported here throws: `fetchOrdinanceList` (search) returns `[]` on failure, `fetchOrdinancePages` (monitor) reports `complete: false`/`error`, and `fetchOrdinanceDetail` returns `null` (vs `[]` for no articles).
+- Nothing exported here throws: `fetchOrdinanceList` (search) returns `[]` on failure, `fetchOrdinancePage` (monitor, exactly one request) reports `error`, and `fetchOrdinanceDetail` returns `null` (vs `[]` for no articles).
 - `searchOrdinanceList` (used by the `/search` listener command) queries each configured `watchList` target individually with a larger-than-`limit` page size, merges, sorts by `promDate` descending, deduplicates by ordinance `id`, then trims to `limit` — because fetching only `limit` results per target before merging can hide relevant matches. If `watchList` is empty it searches nationwide instead.
 
 ### `src/articleDiff.js`
@@ -59,7 +60,7 @@ Two long-running concerns share one process (`src/index.js`), started together b
 
 ### `src/telegramListener.js` — command routing
 - Regexes match `/search`/`/검색`, `/subscribe`/`/구독`, `/unsubscribe`/`/구독취소` (with optional `@botname` suffix and optional argument).
-- `/subscribe` or `/unsubscribe` with no argument shows a numbered menu of `watchList` items (✅ marks ones the requesting chat is already subscribed to). An argument is either a 1-based index into `watchList` or `all`/`전체`. Subscriptions are stored in `subscribers.json` as `{ [itemKey or 'all']: [chatId, ...] }`, where `itemKey` is the watch item's `name` (or `watch_<index>` if unnamed) — the same key `monitor()` uses in `state.json`.
+- `/subscribe` or `/unsubscribe` with no argument shows a numbered menu of `watchList` items (✅ marks ones the requesting chat is already subscribed to). An argument is a 1-based index, a region name (`region`, or a unique substring of `name`), or `all`/`전체` (= every current item). Parsing and menu text live in `subscriptions.js`. Subscriptions are stored in `subscribers.json` as `{ [itemKey]: [chatId, ...] }`, where `itemKey` is the watch item's `name` (or `watch_<index>` if unnamed) — the same key `monitor()` uses in `state.json`.
 
 ### Other modules
 - `src/store.js` — `loadState`/`saveState` against a JSON file path; `null` return from `loadState` is the sentinel meaning "no state file yet," relied on by the initial-run check in `index.js`. Used for `state.json`, `articles_state.json`, and `subscribers.json` alike.

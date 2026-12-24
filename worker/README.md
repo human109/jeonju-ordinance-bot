@@ -10,10 +10,11 @@ SQLite에 모든 상태를 저장하고, 크론 트리거가 매시 모니터링
 - `src/councilAgent.js` — 에이전트 본체. `monitor()`(조례 변경 감지·알림), `handleTelegramUpdate()`
   (`/search`·`/subscribe`·`/unsubscribe`·`/member`(`/의원`) 명령), `importLegacyState()`(기존 JSON
   상태 이관), `getStatus()`.
-- `src/monitorCore.js`, `src/articleDiff.js`, `src/format.js` — 로컬판과 내용이 같은 공용 모듈(함께 수정할 것).
+- `src/monitorCore.js`, `src/articleDiff.js`, `src/format.js`, `src/subscriptions.js` — 로컬판과 내용이 같은 공용 모듈(함께 수정할 것).
 - `src/sqlStore.js` — `monitorCore.js`용 SQLite 저장소.
 - `src/lawApi.js`, `src/telegram.js` — 레거시 소스의 이식 (axios → fetch 외 로직 동일).
-- `src/config.js` — watchList (레거시 `config.json`과 동일 필드).
+- `src/config.js` — watchList (레거시 `config.json`과 동일 필드). 전북·전주·경남·창원. 경남·창원은 `optIn`이라
+  기본 수신자에게 가지 않고 `/subscribe 창원`처럼 직접 구독한 사람에게만 간다.
 - `src/members.json` / `src/members.js` — 전주시의회 의원 36명 프로필(정당·선거구·소속위원회 등) +
   이름/지역구 검색 헬퍼. `scripts/scrapeMembers.mjs`로 로컬 생성(아래 참고).
 - `src/speeches.json` / `src/speeches.js` — 의원별 최근 5분자유발언 목록(최대 5건, 최신순) + 조회
@@ -22,7 +23,7 @@ SQLite에 모든 상태를 저장하고, 크론 트리거가 매시 모니터링
 
 SQLite 테이블 ⇔ 레거시 JSON 파일 대응: `ordinance_state` ⇔ `state.json`,
 `article_snapshots` ⇔ `articles_state.json`, `subscriptions` ⇔ `subscribers.json`.
-`item_baselines`·`ordinance_identity`·`deliveries` ⇔ `state.json`의 `__meta`.
+`item_baselines`·`item_progress`·`ordinance_identity`·`deliveries` ⇔ `state.json`의 `__meta`.
 최초 실행 보호막(베이스라인만 저장, 알림 없음)은 감시 항목별로 `item_baselines`에 기록한다.
 
 ## 의원 데이터 (정적, 로컬 스크래핑)
@@ -60,17 +61,41 @@ npx wrangler secret put LAW_OC
 npx wrangler secret put TELEGRAM_BOT_TOKEN
 npx wrangler secret put TELEGRAM_CHAT_ID          # 콤마 구분 기본 수신자
 npx wrangler secret put TELEGRAM_WEBHOOK_SECRET   # 텔레그램 웹훅 검증 전용 랜덤 문자열
-npx wrangler secret put ADMIN_API_KEY             # /admin/* 전용. 위 값과 다른 새 랜덤 문자열
+npx wrangler secret put ADMIN_API_KEY             # (선택, 권장) /admin/* 전용. 위 값과 다른 새 랜덤 문자열
 npm run deploy
 ```
 
-> **키 분리**: 이전 버전은 `TELEGRAM_WEBHOOK_SECRET`을 관리자 키로도 썼다. `ADMIN_API_KEY`에 기존 값을
-> 재사용하지 말고 새로 만들 것. 없거나 두 값이 같으면 `/admin/*`은 모두 403이다. 기존 웹훅 시크릿도
-> 관리자 키로 쓰였으므로 교체를 권장하며, 교체 후에는 `/admin/set-webhook`을 다시 호출해야 한다.
+> **관리자 키**: `ADMIN_API_KEY`가 있으면 그 값만 `/admin/*`에서 받는다. 없으면 기존처럼
+> `TELEGRAM_WEBHOOK_SECRET`을 관리자 키로 받고 경고 로그를 남긴다. 한 값이 새면 웹훅과 관리자 API가 함께
+> 뚫리므로 서로 다른 값으로 분리하기를 권장한다(필수 아님).
 
-> **호출 한도**: 항목마다 전체 페이지(100건씩)를 조회하므로 조례가 많으면 실행당 외부 요청이 수십 건
-> 이상이 된다. 사용 중인 Workers 플랜의 서브리퀘스트 한도를 확인하고, 부족하면 `LIST_MAX_PAGES`(기본 200)와
-> `ARTICLE_BACKFILL_LIMIT`(기본 20) 변수로 줄인다. 단, 페이지 상한에 걸린 항목은 기준선이 완료되지 않는다.
+### Free 플랜 요청 예산
+
+Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·텔레그램 요청을 모두 세어 기본 45개에서 멈추고,
+남은 일은 다음 실행이 이어받는다. 설계와 계산 근거는 [ARCHITECTURE.md](../ARCHITECTURE.md) 3.5 참고.
+
+| 변수 | 기본값 | 의미 |
+|---|---|---|
+| `MAX_EXTERNAL_REQUESTS` | 45 | 실행당 외부 요청 상한. 0은 무제한(유료 플랜에서만). 10 미만은 권장하지 않음 |
+| `LIST_MAX_PAGES` | 6 | 실행당·항목당 목록 페이지 상한(100건/페이지, 첫 페이지 포함) |
+| `ARTICLE_BACKFILL_LIMIT` | 10 | 실행당 조문 저장 건수 |
+
+### 배포 전 확인할 것
+
+자동 테스트는 모두 가짜 API로 돌았다. 아래는 실제 환경에서 확인해야 한다.
+
+1. **지역 코드**: 법제처 API에서 `org=6480000`과 `org=6480000&sborg=5670000`이 각각 경상남도·창원시 조례를
+   반환하는지, `totalCnt`가 상식적인 수인지 확인한다. 코드가 틀려 0건이 와도 오류 없이 기준선이 완료된다.
+   창원 결과가 이상하면 전주와 같은 방식(`sborg` 대신 `query: '창원시'`)으로 바꾼다.
+2. **리다이렉트**: `https://www.law.go.kr/DRF/...`가 다른 주소로 리다이렉트되는지 확인한다. Cloudflare는
+   리다이렉트도 외부 요청으로 세지만 예산 집계에는 잡히지 않는다. 리다이렉트된다면 최종 주소를 직접 호출하도록
+   고치거나 `MAX_EXTERNAL_REQUESTS`를 20 정도로 낮춘다.
+3. **SQLite 일일 쓰기·읽기 한도**: 기준선 수집 중에는 조례 1건당 행을 여러 개(인덱스 포함 약 4개로 추정) 쓴다.
+   첫날에는 Cloudflare 대시보드에서 Durable Objects 사용량이 Free 한도 안인지 확인하고, 가까우면
+   `LIST_MAX_PAGES`를 3 정도로 낮춘다.
+
+배포 후에는 `GET /`에서 `scan`(항목별 진행 페이지), `baselines`(완료 시각), `lastRun.requests`(사용한 요청 수)를
+보고, 기준선이 끝나면 `trackedOrdinances`가 네 항목의 `totalCnt` 합과 비슷한지 확인한다.
 
 배포 후 1회 설정:
 
@@ -78,13 +103,13 @@ npm run deploy
    ```bash
    # 레거시 봇 디렉터리에서 state.json / articles_state.json / subscribers.json을 합쳐 전송
    curl -X POST https://<worker-url>/admin/import \
-     -H "x-admin-key: <ADMIN_API_KEY>" -H "content-type: application/json" \
+     -H "x-admin-key: <관리자 키>" -H "content-type: application/json" \
      -d '{"state": <state.json 내용>, "articlesState": <articles_state.json 내용>, "subscribers": <subscribers.json 내용>}'
    ```
    이관하지 않으면 첫 크론 실행이 새 베이스라인을 잡는다(알림 없음). 둘 다 안전하다.
 2. **텔레그램 웹훅 등록** (이후 레거시 봇의 long polling과 충돌하므로 레거시 봇은 중지):
    ```bash
-   curl -X POST https://<worker-url>/admin/set-webhook -H "x-admin-key: <ADMIN_API_KEY>"
+   curl -X POST https://<worker-url>/admin/set-webhook -H "x-admin-key: <관리자 키>"
    ```
    레거시 방식으로 되돌리려면 텔레그램 API로 `deleteWebhook`을 호출하면 된다.
 
