@@ -2,7 +2,7 @@ import { getAgentByName } from 'agents';
 import { CouncilAgent } from './councilAgent.js';
 import config from './config.js';
 import { GUIDE_HTML } from './guide.js';
-import { regionNames, renderRecentPage, resolveRegion } from './recent.js';
+import { parseChangeId, regionNames, renderChangePage, renderRecentPage, resolveRegion } from './recent.js';
 
 export { CouncilAgent };
 
@@ -48,6 +48,15 @@ export default {
       return new Response(renderRecentPage({ region: target.region, regions, items }), {
         headers: { 'content-type': 'text/html; charset=utf-8' },
       });
+    }
+
+    // 변경 한 건의 조문 비교. id는 /api/recent 목록의 id
+    const detailMatch = /^\/(api\/)?recent\/([\w-]+)$/.exec(url.pathname);
+    if (detailMatch && request.method === 'GET') {
+      const key = parseChangeId(detailMatch[2]);
+      const item = key && await (await getAgent(env)).getRecentChange(key);
+      if (detailMatch[1]) return item ? Response.json(item) : Response.json({ error: 'not found' }, { status: 404 });
+      if (item) return new Response(renderChangePage(item), { headers: { 'content-type': 'text/html; charset=utf-8' } });
     }
 
     // Status (no secrets exposed)

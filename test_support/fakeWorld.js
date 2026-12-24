@@ -7,7 +7,8 @@ export function createFakeWorld() {
   const world = {
     reset() {
       world.list = {};              // org 또는 `${org}/${sborg|query}` -> 원시 조례 배열 (최신순)
-      world.articles = {};          // 일련번호 -> 조문 내용
+      world.articles = {};          // 일련번호 -> 제3조 내용 또는 { 조문번호: 내용 }
+      world.failDetails = new Set(); // 본문 조회가 실패하는 일련번호
       world.failListPages = new Set(); // `${org}:${page}`
       world.failChats = new Set();
       world.blockedChats = new Set();  // 봇을 차단한 수신자 (HTTP 403)
@@ -31,8 +32,10 @@ export function createFakeWorld() {
     handleLawApi(url, params) {
       if (url.includes('lawService.do')) {
         world.detailCalls.push(String(params.MST));
-        const content = world.articles[params.MST];
-        const 조 = content === undefined ? [] : [{ 조문여부: 'Y', 조문번호: '3', 조제목: '(대상)', 조내용: content }];
+        if (world.failDetails.has(String(params.MST))) throw new Error('mock detail failure');
+        const saved = world.articles[params.MST] ?? {};
+        const 조 = Object.entries(typeof saved === 'string' ? { 3: saved } : saved)
+          .map(([no, content]) => ({ 조문여부: 'Y', 조문번호: no, 조제목: '(대상)', 조내용: content }));
         return { LawService: { 조문: { 조 } } };
       }
       const page = Number(params.page);

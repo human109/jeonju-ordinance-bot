@@ -45,6 +45,7 @@ defineReliabilityTests({
   async savedPromKey(itemKey, serial) { return (await readJson('state.json'))[itemKey]?.[serial]; },
   async savedSnapshot(serial) { return (await readJson('articles_state.json').catch(() => ({})))[serial]; },
   async savedChanges() { return Object.values(await readJson('recent_changes.json').catch(() => ({}))); },
+  async savedComparisons() { return Object.values(await readJson('change_comparisons.json').catch(() => ({}))); },
 });
 
 test('로컬: 상태 파일의 __meta는 감시 항목 데이터와 섞이지 않는다', async () => {
@@ -67,14 +68,17 @@ test('로컬: 기본 설정에서는 외부 요청 한도 없이 한 번에 기�
 });
 
 test('로컬: 변경 기록이 상한을 넘으면 공포일자가 오래된 것부터 지운다', async () => {
-  const store = await openFileStore('state.json', 'articles_state.json', 'recent_changes.json');
-  store.addChanges('항목', ['20260103', '20260101', '20260102'].map((promDate) => ({
-    ordinanceKey: promDate, promKey: `${promDate}-1`, promDate, detectedAt: '2026-01-05T00:00:00Z',
-  })));
-  store.pruneChanges('2026-01-01T00:00:00Z', 2);
+  const store = await openFileStore('state.json', 'articles_state.json', 'recent_changes.json', 'change_comparisons.json');
+  for (const kind of ['recent', 'amended']) {
+    store.addChanges(kind, ['20260103', '20260101', '20260102'].map((promDate) => ({
+      ordinanceKey: kind + promDate, promKey: `${promDate}-1`, promDate, kind, detectedAt: '2026-01-05T00:00:00Z',
+    })));
+  }
+  const before = '2026-01-01T00:00:00Z';
+  store.pruneChanges({ recent: { before, maxCount: 1 }, detected: { before, maxCount: 2 } });
   await store.flush();
   const saved = Object.values(await readJson('recent_changes.json'));
-  assert.deepEqual(saved.map((c) => c.promDate).sort(), ['20260102', '20260103']);
+  assert.deepEqual(saved.map((c) => c.ordinanceKey).sort(), ['amended20260102', 'amended20260103', 'recent20260103']);
 });
 
 test('로컬판과 Worker판의 공용 모듈은 내용이 같다', async () => {

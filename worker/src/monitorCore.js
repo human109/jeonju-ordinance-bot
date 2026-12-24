@@ -5,7 +5,7 @@
 import { fetchOrdinancePage, fetchOrdinanceDetail } from './lawApi.js';
 import { toSnapshot, diffArticles } from './articleDiff.js';
 import { sendTelegramMessage, sleep } from './telegram.js';
-import { escapeHtml, formatArticleChangesSummary, ordinanceUrl } from './format.js';
+import { escapeHtml, formatArticleChangesSummary, ordinanceUrl, redactOc } from './format.js';
 
 // 기본값은 Cloudflare Workers Free 플랜(호출당 외부 요청 50개)에 맞춘다. 계산 근거는 ARCHITECTURE.md 3.5 참고.
 const DEFAULT_MAX_REQUESTS = 45;
@@ -18,8 +18,13 @@ const MAX_CONSECUTIVE_BACKFILL_FAILURES = 3;
 const SEND_INTERVAL_MS = 200;
 const DELIVERY_RETENTION_DAYS = 365;
 const RECENT_PROMULGATION_DAYS = 90;   // 이 안에 공포된 조례는 감지한 변경이 아니어도 '최근 공포'로 기록한다
-const CHANGE_RETENTION_DAYS = 365;
-const MAX_CHANGES = 10000;
+// /recent 기록의 보관 정책. '최근 공포'는 목록을 채우는 용도이고, 감지한 변경은 조문 비교와 함께 오래 남긴다.
+// 용량 계산은 ARCHITECTURE.md 2.5 참고.
+const CHANGE_RETENTION = {
+  recent: { days: 365, maxCount: 10000 },
+  detected: { days: 5 * 365, maxCount: 30000 },
+};
+const MAX_COMPARISON_BYTES = 1500000;  // Durable Object SQLite의 행 크기 한도(2MB)보다 작게 잡는다
 const DAY_MS = 86400000;
 
 const isEmpty = (snapshot) => !snapshot || Object.keys(snapshot).length === 0;
@@ -74,6 +79,43 @@ function toChange(ordinance, kind, detectedAt) {
     promNo: ordinance.promNo || '',
     url: ordinanceUrl(ordinance.id),
     detectedAt,
+  };
+}
+
+/**
+ * 저장할 조문 비교 결과. status:
+ *  - compared:    바뀐 조문이 있다 (articles에 전후 전문)
+ *  - unchanged:   비교했지만 바뀐 조문이 없다 (부칙·별표만 바뀐 경우 등)
+ *  - new:         신규 제정이라 비교할 이전 본문이 없다
+ *  - no_previous: 개정이지만 개정 전 본문을 갖고 있지 않다
+ *  - no_articles: 새 본문에 조문이 없다
+ *  - pending:     아직 새 본문을 받지 못했다. before에 개정 전 본문을 보관했다가 본문을 받으면 완성한다.
+ *  - missed:      완성하기 전에 다시 개정돼 비교할 수 없게 됐다
+ */
+function compareArticles(before, after, { isAmendment, hasPrevious }) {
+  if (!isEmpty(before) && !isEmpty(after)) {
+    const articles = diffArticles(before, after);
+    if (articles.length > 0) return { status: 'compared', articles };
+    if (hasPrevious) return { status: 'unchanged' };
+  }
+  if (!isAmendment) return { status: 'new' };
+  if (isEmpty(before) || !hasPrevious) return { status: 'no_previous' };
+  return after ? { status: 'no_articles' } : { status: 'pending', before };
+}
+
+const comparisonTarget = (ordinance, previous) => ({
+  ordinanceKey: ordinanceKeyOf(ordinance), promKey: promKeyOf(ordinance), serial: ordinance.id,
+  previousPromKey: previous?.promKey ?? '',
+});
+
+const byteLength = (value) => new TextEncoder().encode(JSON.stringify(value)).length;
+
+/** 한 행에 담을 수 있게 줄인다. 전문이 너무 길면 조문 목록과 미리보기만 남긴다. */
+function fitComparison(comparison) {
+  if (byteLength(comparison) <= MAX_COMPARISON_BYTES) return comparison;
+  if (comparison.before) return { ...comparison, status: 'missed', before: undefined };
+  return {
+    ...comparison, textOmitted: true, articles: comparison.articles.map((a) => ({ ...a, before: null, after: null })),
   };
 }
 
@@ -223,21 +265,61 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
   const failedItems = [];
   const blockedChats = new Set();
   const sendFailures = new Map(); // chatId -> 연속 실패 횟수
+  const awaitingBody = new Set(); // 이번 실행에서 확정했지만 새 본문이 없어 비교를 끝내지 못한 일련번호
   let alertsSent = 0;
   let alertsFailed = 0;
   let alertsDeferred = 0;
 
-  async function describeChange(eventKey, ordinance, previous) {
+  /**
+   * 비교 결과를 저장하고, 저장된 최종 비교를 돌려준다. 이미 끝난 비교는 실제 조문 차이를 새로 찾았을 때만 바꾼다.
+   * 재시도나 늦게 조회된 항목은 스냅샷이 이미 새 본문이라 '차이 없음'으로 잘못 나올 수 있기 때문이다.
+   */
+  async function saveComparison(target, result) {
+    const stored = await store.getComparison(target.ordinanceKey, target.promKey);
+    const isOpen = !stored || stored.status === 'pending' || stored.status === 'missed';
+    if (!isOpen && (result.status !== 'compared' || stored.status === 'compared')) return stored;
+    const mask = (text) => (text === null ? null : redactOc(text, lawOc));
+    const comparison = fitComparison({
+      ordinanceKey: target.ordinanceKey, promKey: target.promKey, serial: target.serial,
+      previousPromKey: target.previousPromKey, comparedAt: new Date().toISOString(), ...result,
+      articles: (result.articles ?? []).map((a) => ({
+        ...a, preview: mask(a.preview), before: mask(a.before), after: mask(a.after),
+      })),
+    });
+    await store.putComparison(comparison);
+    return comparison;
+  }
+
+  async function compareChange(ordinance, previous, isAmendment, before, after) {
+    return saveComparison(comparisonTarget(ordinance, previous),
+      compareArticles(before, after, { isAmendment, hasPrevious: Boolean(previous) }));
+  }
+
+  /** 개정 전 본문. 앞서 비교 기록에 옮겨 둔 것이 있으면 스냅샷보다 먼저 쓴다. */
+  async function loadBefore(ordinance, previous) {
+    const stored = await store.getComparison(ordinanceKeyOf(ordinance), promKeyOf(ordinance));
+    return stored?.before ?? store.getSnapshot(previous?.serial ?? ordinance.id);
+  }
+
+  /** 조문 저장 단계에서 받은 본문으로 대기 중이던 비교를 끝낸다. */
+  async function completeComparisons(serial, after) {
+    for (const target of await store.getPendingComparisons(serial)) {
+      if (target.before) await saveComparison(target, compareArticles(target.before, after, { isAmendment: true, hasPrevious: true }));
+    }
+  }
+
+  async function describeChange(eventKey, ordinance, previous, isAmendment) {
     if (details.has(eventKey)) return details.get(eventKey);
-    let before = await store.getSnapshot(previous?.serial ?? ordinance.id);
+    let before = await loadBefore(ordinance, previous);
     const articles = budget.take() ? await fetchOrdinanceDetail(lawOc, ordinance.id) : null;
     const after = articles ? toSnapshot(articles) : null;
     if (previous && previous.serial !== ordinance.id && isEmpty(before) && budget.take()) {
       // 일련번호가 바뀌었다면 이전 일련번호로 개정 전 본문을 조회해 볼 수 있다.
       before = toSnapshot((await fetchOrdinanceDetail(lawOc, previous.serial)) ?? []);
     }
-    const changes = isEmpty(before) || isEmpty(after) ? [] : diffArticles(before, after);
-    const detail = { after, summary: formatArticleChangesSummary(changes) };
+    // 알림 요약은 저장한 비교로 만들어, 받은 내용과 기록이 항상 일치하게 한다.
+    const comparison = await compareChange(ordinance, previous, isAmendment, before, after);
+    const detail = { after, comparison, summary: formatArticleChangesSummary(comparison.articles) };
     details.set(eventKey, detail);
     return detail;
   }
@@ -268,6 +350,9 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
 
     const ordinanceKey = ordinanceKeyOf(ordinance);
     const promKey = promKeyOf(ordinance);
+    if (!(await store.getComparison(ordinanceKey, promKey))) {
+      await saveComparison(comparisonTarget(ordinance, previous), { status: isAmendment ? 'pending' : 'new' });
+    }
     const waiting = new Map(); // 아직 받지 못한 수신자 -> 감시 항목
     for (const { target } of hits) {
       for (const chatId of recipientsFor(target.item, target.itemKey).map(String)) {
@@ -285,7 +370,7 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
         deferred = true;
         break;
       }
-      const { summary } = await describeChange(eventKey, ordinance, previous);
+      const { summary } = await describeChange(eventKey, ordinance, previous, isAmendment);
       budget.take();
       const outcome = await send(chatId, buildMessage(item, itemKey, ordinance, isAmendment, summary));
       if (outcome === 'failed') {
@@ -314,6 +399,17 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
         console.error(`[Monitor] ❌ ${waiting.size}명에게 발송 실패 — 다음 실행에서 재시도: ${ordinance.title}`);
       }
       return;
+    }
+
+    let comparison = details.get(eventKey)?.comparison;
+    if (!comparison || comparison.status === 'pending') {
+      // 새 본문이 아직 없다. 개정 전 본문을 비교 기록에 옮겨 두고 조문 저장 단계에서 끝낸다.
+      const known = previous?.serial === ordinance.id ? null : await store.getSnapshot(ordinance.id);
+      comparison = await compareChange(ordinance, previous, isAmendment, await loadBefore(ordinance, previous), known);
+      if (comparison.status === 'pending') awaitingBody.add(ordinance.id);
+    }
+    for (const stale of await store.getPendingComparisons(ordinance.id)) {
+      if (stale.promKey !== promKey) await store.putComparison({ ...stale, status: 'missed', before: undefined });
     }
 
     const after = details.get(eventKey)?.after;
@@ -488,7 +584,9 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
     // 계속 실패하는 조례가 뒤를 막지 않도록 지난번에 멈춘 곳 다음부터 순환한다.
     const { backfillCursor } = target.progress;
     const next = ids.findIndex((id) => id > backfillCursor);
-    return { target, ids: next > 0 ? rotate(ids, next) : ids, at: 0 };
+    const ordered = next > 0 ? rotate(ids, next) : ids;
+    // 방금 바뀐 조례는 다시 개정되기 전에 비교를 끝내도록 먼저 한 번 시도한다.
+    return { target, ids: [...ordered.filter((id) => awaitingBody.has(id)), ...ordered.filter((id) => !awaitingBody.has(id))], at: 0 };
   });
   const tried = new Set();
   let snapshotsSaved = 0;
@@ -505,10 +603,12 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
       }
       tried.add(id);
       queue.at++;
-      queue.target.progress.backfillCursor = id;
+      if (!awaitingBody.has(id)) queue.target.progress.backfillCursor = id;
       const articles = await fetchOrdinanceDetail(lawOc, id);
       if (articles) {
-        await store.putSnapshot(id, toSnapshot(articles));
+        const snapshot = toSnapshot(articles);
+        await completeComparisons(id, snapshot);
+        await store.putSnapshot(id, snapshot);
         snapshotsSaved++;
         consecutiveFailures = 0;
       } else {
@@ -521,7 +621,13 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
   }
 
   await store.pruneDeliveries(new Date(Date.now() - DELIVERY_RETENTION_DAYS * DAY_MS).toISOString());
-  await store.pruneChanges(new Date(Date.now() - CHANGE_RETENTION_DAYS * DAY_MS).toISOString(), MAX_CHANGES);
+  // 변경 기록 정리는 테이블 전체를 읽으므로 하루에 한 번만 한다 (Free 플랜의 일일 행 읽기 한도).
+  const today = startedAt.slice(0, 10);
+  if ((await store.getPruneDate()) !== today) {
+    const policy = ({ days, maxCount }) => ({ before: new Date(Date.now() - days * DAY_MS).toISOString(), maxCount });
+    await store.pruneChanges({ recent: policy(CHANGE_RETENTION.recent), detected: policy(CHANGE_RETENTION.detected) });
+    await store.setPruneDate(today);
+  }
   await store.flush();
 
   if (failedItems.length > 0) console.error(`[Monitor] ⚠️ 조회에 실패한 항목: ${failedItems.join(', ')}`);

@@ -1,5 +1,6 @@
 // 로컬판과 Worker판에 똑같이 적용하는 알림 안정성 회귀 시나리오.
 import assert from 'node:assert/strict';
+import { formatArticleChangesSummary } from '../src/format.js';
 
 /** 한국 시간 기준 n일 전 날짜 (YYYYMMDD) */
 export const daysAgo = (n) => new Date(Date.now() + 9 * 3600000 - n * 86400000).toISOString().slice(0, 10).replaceAll('-', '');
@@ -665,7 +666,7 @@ export function defineReliabilityTests(h) {
     });
   }
 
-  test('변경 기록: 1년이 지난 기록은 지운다', async (t) => {
+  test('변경 기록: 1년이 지난 최근 공포 기록은 지운다', async (t) => {
     h.setWatchList([ITEM]);
     world.list['1'] = [ord({ serial: '1', date: daysAgo(1) })];
     await h.run();
@@ -673,5 +674,202 @@ export function defineReliabilityTests(h) {
     t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 366 * 86400000 });
     await h.run();
     assert.equal((await h.savedChanges()).length, 0);
+  });
+
+  // --- j. 조문 비교 저장 ---
+  /** 조례 하나를 기준선(본문 스냅샷 포함)까지 잡는다. */
+  const seedOne = async (articles, items = [ITEM]) => {
+    h.setWatchList(items);
+    for (const { org } of items) world.list[org] = [ord({ serial: '1', ordinId: 'L1' })];
+    if (articles !== undefined) world.articles['1'] = articles;
+    await h.run();
+  };
+  const amend = (articles, { no = '2', date = '20260202', orgs = ['1'] } = {}) => {
+    for (const org of orgs) world.list[org] = [ord({ serial: '1', ordinId: 'L1', no, date })];
+    if (articles !== undefined) world.articles['1'] = articles;
+  };
+  const comparisonOf = async (promKey = '20260202-2') => (await h.savedComparisons()).find((c) => c.promKey === promKey);
+  const diffs = (c) => c.articles.map(({ no, type, before, after }) => [no, type, before, after]);
+  const FROM_TO = [['3', '개정', '옛 내용', '새 내용']];
+
+  test('조문 비교: 신설·개정·삭제 조문의 전후 전문을 저장하고, 텔레그램 요약과 일치한다', async () => {
+    const long = '가나다 '.repeat(200);
+    await seedOne({ 1: '그대로', 2: `${long}옛 끝`, 3: '없어질 조문' });
+    amend({ 1: '그대로', 2: `${long}새 끝`, 4: '새로 생긴 조문' });
+    await h.run();
+    const saved = await comparisonOf();
+    assert.equal(saved.status, 'compared');
+    assert.equal(saved.ordinanceKey, 'id:L1');
+    assert.equal(saved.previousPromKey, '20260101-1');
+    assert.deepEqual(diffs(saved), [
+      ['2', '개정', `${long}옛 끝`, `${long}새 끝`], ['3', '삭제', '없어질 조문', null], ['4', '신설', null, '새로 생긴 조문'],
+    ]);
+    assert.ok(world.sent[0].text.endsWith(formatArticleChangesSummary(saved.articles)));
+    assert.match(world.sent[0].text, /변경된 조문 \(3건\)/);
+  });
+
+  test('조문 비교: 신규 제정은 new로 저장한다', async () => {
+    h.setWatchList([ITEM]);
+    world.list['1'] = [];
+    await h.run();
+    world.articles['1'] = '내용';
+    amend();
+    await h.run();
+    const saved = await comparisonOf();
+    assert.equal(saved.status, 'new');
+    assert.deepEqual(saved.articles, []);
+  });
+
+  test('조문 비교: 개정 전 본문이 없으면 no_previous로 저장한다', async () => {
+    h.setEnv('ARTICLE_BACKFILL_LIMIT', '0');
+    await seedOne('옛 내용');
+    amend('새 내용');
+    await h.run();
+    assert.equal((await comparisonOf()).status, 'no_previous');
+  });
+
+  test('조문 비교: 조문이 그대로면 unchanged, 새 본문에 조문이 없으면 no_articles로 저장한다', async () => {
+    await seedOne('같은 내용');
+    amend();
+    await h.run();
+    assert.equal((await comparisonOf()).status, 'unchanged');
+    amend({}, { no: '3', date: '20260303' });
+    await h.run();
+    assert.equal((await comparisonOf('20260303-3')).status, 'no_articles');
+  });
+
+  test('조문 비교: 새 본문 조회에 실패하면 pending으로 두고, 이후 조문 저장 때 완성한다', async () => {
+    await seedOne('옛 내용');
+    amend('새 내용');
+    world.failDetails.add('1');
+    await h.run();
+    assert.equal(world.sent.length, 1);
+    assert.equal((await comparisonOf()).status, 'pending');
+    world.failDetails.clear();
+    await h.run();
+    const saved = await comparisonOf();
+    assert.equal(saved.status, 'compared');
+    assert.deepEqual(diffs(saved), FROM_TO);
+    assert.equal(world.sent.length, 1);
+  });
+
+  test('조문 비교: 받을 사람이 없는 항목도 추가 요청 없이 비교를 저장한다', async () => {
+    h.setRecipients([]);
+    await seedOne('옛 내용');
+    amend('새 내용');
+    const before = world.requests();
+    await h.run();
+    assert.equal(world.requests() - before, 2, '첫 페이지 1건 + 조문 저장 1건');
+    assert.deepEqual(diffs(await comparisonOf()), FROM_TO);
+  });
+
+  test('조문 비교: 받을 사람이 없어도 일련번호가 바뀐 개정을 이전 본문과 비교한다', async () => {
+    h.setRecipients([]);
+    await seedOne('옛 내용');
+    world.list['1'] = [ord({ serial: '9', ordinId: 'L1', no: '2', date: '20260202' })];
+    world.articles['9'] = '새 내용';
+    await h.run();
+    assert.deepEqual(diffs(await comparisonOf()), FROM_TO);
+  });
+
+  test('조문 비교: 대기 중인 비교는 쌓인 조문 저장보다 먼저 처리한다', async () => {
+    h.setRecipients([]);
+    await seedOne('옛 내용');
+    h.setEnv('ARTICLE_BACKFILL_LIMIT', '1');
+    amend('새 내용');
+    world.list['1'].push(...many(30, '0'));
+    await h.run();
+    assert.equal((await comparisonOf()).status, 'compared');
+  });
+
+  test('조문 비교: 일부 수신자 재시도 때 본문 조회가 실패해도 저장한 비교를 지키고 같은 내용을 보낸다', async () => {
+    h.setRecipients(['chat_a', 'chat_b']);
+    await seedOne('옛 내용');
+    amend('새 내용');
+    world.failChats.add('chat_b');
+    await h.run();
+    world.failChats.clear();
+    world.failDetails.add('1');
+    await h.run();
+    assert.deepEqual(diffs(await comparisonOf()), FROM_TO);
+    assert.equal(world.sent.length, 2);
+    assert.equal(world.sent[1].text, world.sent[0].text);
+  });
+
+  test('조문 비교: 다른 항목이 늦게 감지해도 먼저 저장한 비교를 덮어쓰지 않는다', async () => {
+    await seedOne('옛 내용', [ITEM, { name: '항목2', org: '2' }]);
+    amend('새 내용');
+    world.failListPages.add('2:1');
+    await h.run();
+    world.failListPages.clear();
+    amend(undefined, { orgs: ['2'] });
+    await h.run();
+    assert.equal((await h.savedComparisons()).length, 1);
+    assert.deepEqual(diffs(await comparisonOf()), FROM_TO);
+  });
+
+  test('조문 비교: 한도 때문에 발송이 밀리면 pending으로 두고 다음 실행에서 비교한다', async () => {
+    await seedOne('옛 내용');
+    amend('새 내용');
+    h.setEnv('MAX_EXTERNAL_REQUESTS', '2');
+    await h.run();
+    assert.equal((await comparisonOf()).status, 'pending');
+    h.setEnv('MAX_EXTERNAL_REQUESTS', '45');
+    await h.run();
+    assert.deepEqual(diffs(await comparisonOf()), FROM_TO);
+  });
+
+  test('조문 비교: 완성하기 전에 다시 개정되면 앞 건은 missed로 남기고 잘못된 비교를 만들지 않는다', async () => {
+    await seedOne('옛 내용');
+    amend('중간 내용');
+    world.failDetails.add('1');
+    await h.run();
+    amend('새 내용', { no: '3', date: '20260303' });
+    world.failDetails.clear();
+    await h.run();
+    await h.run();
+    assert.equal((await comparisonOf()).status, 'missed');
+    assert.equal((await comparisonOf('20260303-3')).status, 'no_previous');
+  });
+
+  test('조문 비교: 저장 한도를 넘는 전문은 빼고 조문 목록과 미리보기만 남긴다', async () => {
+    await seedOne(`옛 ${'가'.repeat(400000)}`);
+    amend(`새 ${'가'.repeat(400000)}`);
+    await h.run();
+    const saved = await comparisonOf();
+    assert.equal(saved.status, 'compared');
+    assert.equal(saved.textOmitted, true);
+    assert.deepEqual(diffs(saved), [['3', '개정', null, null]]);
+    assert.ok(saved.articles[0].preview);
+  });
+
+  test('조문 비교: 본문에 든 API 키를 저장하지 않는다', async () => {
+    h.setEnv('LAW_OC', 'fake-oc-value');
+    await seedOne('그림 /flDownload.do?OC=fake-oc-value&id=1 옛');
+    amend('그림 /flDownload.do?OC=fake-oc-value&id=1 새');
+    await h.run();
+    const saved = await comparisonOf();
+    assert.equal(saved.status, 'compared');
+    assert.doesNotMatch(JSON.stringify(saved), /fake-oc-value/);
+  });
+
+  test('보관 정책: 최근 공포는 1년, 감지한 변경과 비교는 5년 보관한다', async (t) => {
+    h.setWatchList([ITEM]);
+    world.list['1'] = [ord({ serial: '1', ordinId: 'L1', date: daysAgo(20) })];
+    world.articles['1'] = '옛 내용';
+    await h.run();
+    const date = daysAgo(1);
+    amend('새 내용', { date });
+    await h.run();
+    const start = Date.now();
+    assert.deepEqual((await h.savedChanges()).map((c) => c.kind).sort(), ['amended', 'recent']);
+    t.mock.timers.enable({ apis: ['Date'], now: start + 366 * 86400000 });
+    await h.run();
+    assert.deepEqual((await h.savedChanges()).map((c) => c.kind), ['amended']);
+    assert.equal((await comparisonOf(`${date}-2`)).status, 'compared');
+    t.mock.timers.setTime(start + (5 * 365 + 1) * 86400000);
+    await h.run();
+    assert.equal((await h.savedChanges()).length, 0);
+    assert.equal((await h.savedComparisons()).length, 0);
   });
 }

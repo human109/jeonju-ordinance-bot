@@ -49,6 +49,20 @@ export function ensureMonitorSchema(sql) {
   )`;
   sql`CREATE INDEX IF NOT EXISTS ordinance_changes_by_date
       ON ordinance_changes (prom_date, ordinance_key, prom_key, item_key)`;
+  // 조문 비교는 조례·공포 건마다 한 행. 목록 조회가 큰 payload를 읽지 않도록 ordinance_changes와 나누고 payload를 맨 뒤에 둔다.
+  sql`CREATE TABLE IF NOT EXISTS change_comparisons (
+    ordinance_key TEXT NOT NULL,
+    prom_key TEXT NOT NULL,
+    serial TEXT NOT NULL,
+    status TEXT NOT NULL,
+    previous_prom_key TEXT NOT NULL,
+    compared_at TEXT NOT NULL,
+    article_count INTEGER NOT NULL,
+    payload TEXT NOT NULL,
+    PRIMARY KEY (ordinance_key, prom_key)
+  )`;
+  sql`CREATE INDEX IF NOT EXISTS change_comparisons_pending
+      ON change_comparisons (serial) WHERE status = 'pending'`;
   sql`CREATE TABLE IF NOT EXISTS article_snapshots (
     ordinance_id TEXT PRIMARY KEY,
     snapshot TEXT NOT NULL
@@ -58,6 +72,17 @@ export function ensureMonitorSchema(sql) {
     value TEXT NOT NULL
   )`;
 }
+
+const toComparison = (r) => ({
+  ordinanceKey: r.ordinance_key, promKey: r.prom_key, serial: r.serial, status: r.status,
+  previousPromKey: r.previous_prom_key, comparedAt: r.compared_at, ...JSON.parse(r.payload),
+});
+
+const toChangeRow = (r) => ({
+  itemKey: r.item_key, ordinanceKey: r.ordinance_key, promKey: r.prom_key, title: r.title, orgName: r.org_name,
+  kind: r.kind, revision: r.revision, promDate: r.prom_date, promNo: r.prom_no, url: r.url, detectedAt: r.detected_at,
+  comparisonStatus: r.comparison_status ?? null, articleCount: r.article_count ?? 0,
+});
 
 export function createSqlStore(sql) {
   return {
@@ -119,11 +144,40 @@ export function createSqlStore(sql) {
                     ${c.promDate}, ${c.promNo}, ${c.url}, ${c.detectedAt})`;
       }
     },
-    /** before 이전에 기록한 것과, 공포일자 최신순으로 maxCount건을 넘는 것을 지운다. */
-    pruneChanges(before, maxCount) {
-      sql`DELETE FROM ordinance_changes WHERE detected_at < ${before}`;
-      sql`DELETE FROM ordinance_changes WHERE rowid IN (
-            SELECT rowid FROM ordinance_changes ORDER BY prom_date DESC LIMIT -1 OFFSET ${maxCount})`;
+    /**
+     * 최근 공포(recent)와 감지한 변경(detected)을 따로 정리한다. 각각 before 이전에 기록한 것과,
+     * 공포일자 최신순으로 maxCount건을 넘는 것을 지운다. 감지한 변경이 지워진 조문 비교도 함께 지운다.
+     */
+    pruneChanges({ recent, detected }) {
+      sql`DELETE FROM ordinance_changes WHERE kind = 'recent' AND detected_at < ${recent.before}`;
+      sql`DELETE FROM ordinance_changes WHERE kind <> 'recent' AND detected_at < ${detected.before}`;
+      sql`DELETE FROM ordinance_changes WHERE rowid IN (SELECT rowid FROM ordinance_changes
+            WHERE kind = 'recent' ORDER BY prom_date DESC LIMIT -1 OFFSET ${recent.maxCount})`;
+      sql`DELETE FROM ordinance_changes WHERE rowid IN (SELECT rowid FROM ordinance_changes
+            WHERE kind <> 'recent' ORDER BY prom_date DESC LIMIT -1 OFFSET ${detected.maxCount})`;
+      sql`DELETE FROM change_comparisons WHERE NOT EXISTS (SELECT 1 FROM ordinance_changes c
+            WHERE c.ordinance_key = change_comparisons.ordinance_key AND c.prom_key = change_comparisons.prom_key
+              AND c.kind <> 'recent')`;
+    },
+    getPruneDate() {
+      return sql`SELECT value FROM meta WHERE key = 'changes_prune_date'`[0]?.value ?? null;
+    },
+    setPruneDate(date) {
+      sql`INSERT OR REPLACE INTO meta (key, value) VALUES ('changes_prune_date', ${date})`;
+    },
+    getComparison(ordinanceKey, promKey) {
+      const row = sql`SELECT * FROM change_comparisons
+                      WHERE ordinance_key = ${ordinanceKey} AND prom_key = ${promKey}`[0];
+      return row ? toComparison(row) : null;
+    },
+    putComparison({ ordinanceKey, promKey, serial, status, previousPromKey, comparedAt, ...payload }) {
+      sql`INSERT OR REPLACE INTO change_comparisons
+            (ordinance_key, prom_key, serial, status, previous_prom_key, compared_at, article_count, payload)
+          VALUES (${ordinanceKey}, ${promKey}, ${serial}, ${status}, ${previousPromKey}, ${comparedAt},
+                  ${payload.articles.length}, ${JSON.stringify(payload)})`;
+    },
+    getPendingComparisons(serial) {
+      return sql`SELECT * FROM change_comparisons WHERE status = 'pending' AND serial = ${serial}`.map(toComparison);
     },
     /**
      * itemKeys에 걸린 조례를 공포일자 최신순으로 limit건 고르고, 그 조례의 기록을 모든 항목에서 가져온다.
@@ -134,11 +188,18 @@ export function createSqlStore(sql) {
                    SELECT DISTINCT prom_date, ordinance_key, prom_key FROM ordinance_changes
                    WHERE item_key IN (SELECT value FROM json_each(${JSON.stringify(itemKeys)}))
                    ORDER BY prom_date DESC, ordinance_key DESC, prom_key DESC LIMIT ${limit})
-                 SELECT c.* FROM picked CROSS JOIN ordinance_changes c
-                   ON c.ordinance_key = picked.ordinance_key AND c.prom_key = picked.prom_key`.map((r) => ({
-        itemKey: r.item_key, ordinanceKey: r.ordinance_key, promKey: r.prom_key, title: r.title, orgName: r.org_name,
-        kind: r.kind, revision: r.revision, promDate: r.prom_date, promNo: r.prom_no, url: r.url, detectedAt: r.detected_at,
-      }));
+                 SELECT c.*, d.status AS comparison_status, d.article_count
+                 FROM picked CROSS JOIN ordinance_changes c
+                   ON c.ordinance_key = picked.ordinance_key AND c.prom_key = picked.prom_key
+                 LEFT JOIN change_comparisons d
+                   ON d.ordinance_key = c.ordinance_key AND d.prom_key = c.prom_key`.map(toChangeRow);
+    },
+    /** 조례·공포 건 하나의 기록을 모든 항목에서 가져온다 (/recent 상세 전용). */
+    getChange(ordinanceKey, promKey) {
+      return sql`SELECT c.*, d.status AS comparison_status, d.article_count
+                 FROM ordinance_changes c LEFT JOIN change_comparisons d
+                   ON d.ordinance_key = c.ordinance_key AND d.prom_key = c.prom_key
+                 WHERE c.ordinance_key = ${ordinanceKey} AND c.prom_key = ${promKey}`.map(toChangeRow);
     },
     getProgress(itemKey) {
       const row = sql`SELECT progress FROM item_progress WHERE item_key = ${itemKey}`[0];

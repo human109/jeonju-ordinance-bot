@@ -15,7 +15,7 @@ registerHooks({
 
 const { default: worker, CouncilAgent } = await import('./src/index.js');
 const { default: config } = await import('./src/config.js');
-const { createSqlStore } = await import('./src/sqlStore.js');
+const { createSqlStore, ensureMonitorSchema } = await import('./src/sqlStore.js');
 
 const deployedWatchList = config.watchList;
 const world = createFakeWorld();
@@ -69,6 +69,10 @@ defineReliabilityTests({
     return agent.sql`SELECT item_key AS itemKey, ordinance_key AS ordinanceKey, prom_key AS promKey, title, org_name AS orgName,
                             kind, revision, prom_date AS promDate, prom_no AS promNo, url, detected_at AS detectedAt
                      FROM ordinance_changes`.map((row) => ({ ...row }));
+  },
+  async savedComparisons() {
+    const store = createSqlStore((...args) => agent.sql(...args));
+    return agent.sql`SELECT ordinance_key, prom_key FROM change_comparisons`.map((r) => store.getComparison(r.ordinance_key, r.prom_key));
   },
 });
 
@@ -341,9 +345,97 @@ test('/recent: 최신 100건까지만 보여준다', async () => {
 });
 
 test('변경 기록이 상한을 넘으면 공포일자가 오래된 것부터 지운다', async () => {
-  const store = seedChanges({ [JB]: ['20260103', '20260101', '20260102'].map((d) => ({ title: d, promDate: d })) });
-  store.pruneChanges('2026-01-01T00:00:00Z', 2);
-  assert.deepEqual(titles(await api('/api/recent')), ['20260103', '20260102']);
+  const days = ['20260103', '20260101', '20260102'];
+  const store = seedChanges({ [JB]: ['recent', 'amended'].flatMap((kind) => days.map((d) => ({ title: kind + d, promDate: d, kind }))) });
+  const before = '2026-01-01T00:00:00Z';
+  store.pruneChanges({ recent: { before, maxCount: 1 }, detected: { before, maxCount: 2 } });
+  assert.deepEqual(titles(await api('/api/recent')).sort(), ['amended20260102', 'amended20260103', 'recent20260103']);
+});
+
+// --- 조문 비교 상세 (/api/recent/:id, /recent/:id) ---
+/** 실제 감지 흐름으로 전주시 개정 1건과 비교를 만든다. */
+const detectAmendment = async (before, after) => {
+  config.watchList = deployedWatchList;
+  for (const key of [JEONBUK, JEONJU, GYEONGNAM, CHANGWON]) world.list[key] = [];
+  world.list[JEONJU] = [world.ordinance({ serial: '1', title: '바뀐 조례', ordinId: 'L1', date: daysAgo(30) })];
+  world.articles['1'] = before;
+  await agent.monitor();
+  world.list[JEONJU] = [world.ordinance({ serial: '1', title: '바뀐 조례', ordinId: 'L1', date: daysAgo(1), no: '2' })];
+  world.articles['1'] = after;
+  await agent.monitor();
+  return (await api('/api/recent')).items;
+};
+
+test('/api/recent 목록에는 비교 상태와 건수만, 상세에는 조문 전문을 준다', async () => {
+  const [amended, recent] = await detectAmendment({ 1: '옛 내용', 2: '삭제될 내용' }, { 1: '새 내용' });
+  assert.deepEqual(amended.comparison, { status: 'compared', articleCount: 2 });
+  assert.equal(recent.kind, 'recent');
+  assert.equal(recent.comparison, null);
+  assert.doesNotMatch(JSON.stringify([amended, recent]), /옛 내용|삭제될 내용/);
+
+  const before = world.requests();
+  const res = await get(`/api/recent/${amended.id}`);
+  assert.equal(res.status, 200);
+  const detail = await res.json();
+  assert.equal(detail.title, '바뀐 조례');
+  assert.equal(detail.id, amended.id);
+  assert.deepEqual(detail.regions, ['전주']);
+  assert.equal(detail.comparison.previousPromKey, `${daysAgo(30)}-1`);
+  assert.deepEqual(detail.comparison.articles.map((a) => [a.no, a.type, a.before, a.after]),
+    [['1', '개정', '옛 내용', '새 내용'], ['2', '삭제', '삭제될 내용', null]]);
+  assert.equal((await api(`/api/recent/${recent.id}`)).comparison, null);
+  assert.equal(world.requests(), before);
+});
+
+test('/api/recent/:id: 대기 중인 비교의 개정 전 본문을 내보내지 않는다', async () => {
+  world.failDetails.add('1');
+  config.watchList = deployedWatchList;
+  await detectAmendment('본문', '본문');
+  world.failDetails.clear();
+  world.list[JEONJU] = [world.ordinance({ serial: '1', title: '바뀐 조례', ordinId: 'L1', date: daysAgo(1), no: '2' })];
+  await agent.monitor(); // 스냅샷 확보
+  world.failDetails.add('1');
+  world.list[JEONJU] = [world.ordinance({ serial: '1', title: '바뀐 조례', ordinId: 'L1', date: daysAgo(0), no: '3' })];
+  await agent.monitor();
+  const item = (await api('/api/recent')).items[0];
+  assert.equal(item.comparison.status, 'pending');
+  assert.doesNotMatch(JSON.stringify(await api(`/api/recent/${item.id}`)), /본문/);
+});
+
+test('이 기능 이전에 기록한 변경은 not_recorded로 표시한다', async () => {
+  seedChanges({ [JJ]: [{ title: 'A', promDate: '20260101', kind: 'amended' }] });
+  const { items } = await api('/api/recent');
+  assert.deepEqual(items[0].comparison, { status: 'not_recorded', articleCount: 0 });
+  assert.deepEqual((await api(`/api/recent/${items[0].id}`)).comparison, { status: 'not_recorded', articleCount: 0, articles: [] });
+});
+
+test('/api/recent/:id와 /recent/:id: 없거나 잘못된 id는 404를 준다', async () => {
+  seedChanges({ [JJ]: [{ title: 'A', promDate: '20260101' }] });
+  const id = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  for (const bad of ['nope', '%E0%A4%A', id(null), id([1, 2]), id({}), id(['id:없음', '20260101-1'])]) {
+    for (const base of ['/api/recent/', '/recent/']) assert.equal((await get(base + bad)).status, 404, base + bad);
+  }
+  assert.equal((await post(`/api/recent/${id(['id:A', '20260101-1'])}`)).status, 404);
+});
+
+test('/recent: 비교가 있는 개정에만 비교 페이지를 링크하고, 비교 페이지는 본문을 이스케이프한다', async () => {
+  const [amended, recent] = await detectAmendment('<img src=x> 옛 "내용"', '<script>alert(1)</script> 새 내용');
+  const list = await page('/recent');
+  assert.match(list, new RegExp(`href="/recent/${amended.id}"`));
+  assert.doesNotMatch(list, new RegExp(`/recent/${recent.id}`));
+  const html = await page(`/recent/${amended.id}`);
+  assert.match(html, /바뀐 조례/);
+  assert.match(html, /&lt;img src=x&gt; 옛 &quot;내용&quot;/);
+  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt; 새 내용/);
+  assert.doesNotMatch(html, /<img|<script/);
+});
+
+test('기존 배포의 ordinance_changes를 그대로 두고 비교 테이블만 추가한다', async () => {
+  const store = seedChanges({ [JJ]: [{ title: '기존 기록', promDate: '20260101', kind: 'amended' }] });
+  agent.sql`DROP TABLE change_comparisons`;
+  ensureMonitorSchema((...args) => agent.sql(...args));
+  assert.equal(store.getComparison('id:기존 기록', '20260101-1'), null);
+  assert.deepEqual(titles(await api('/api/recent')), ['기존 기록']);
 });
 
 test('/와 /recent는 서로 링크한다', async () => {

@@ -9,5 +9,6 @@ config.json
 state.json
 articles_state.json
 recent_changes.json
+change_comparisons.json
 subscribers.json
 *.tmp

@@ -47,7 +47,8 @@ Two long-running concerns share one process (`src/index.js`), started together b
 4. Recipients are the item's `chatIds` (or `.env` defaults, except for `optIn` items) plus `subscribers.json` entries for the item. A legacy `all` entry is expanded to the non-`optIn` items. One ordinance matched by several items is sent once per chat.
 5. Each successful send is persisted in `__meta.deliveries` immediately; the ordinance's state and article snapshot are committed only once all recipients succeeded, otherwise the ordinance stays in `progress.retry` and the next run continues with the remaining recipients. HTTP 403 (bot blocked) counts as done.
 6. Missing article snapshots are backfilled, `ARTICLE_BACKFILL_LIMIT` per run.
-7. `store.addChanges()` records detected changes (`new`/`amended`) and, from any list page already fetched, ordinances promulgated within 90 days (`recent`) for the Worker's public `/recent` page (`worker/src/recent.js`); see ARCHITECTURE.md 2.4.
+7. `store.addChanges()` records detected changes (`new`/`amended`) and, from any list page already fetched, ordinances promulgated within 90 days (`recent`) for the Worker's public `/recent` page (`worker/src/recent.js`); see ARCHITECTURE.md 2.4. `recent` rows are kept 1 year, detected rows 5 years; pruning runs once per UTC day.
+8. Every detected change also gets one article comparison (`store.putComparison()`, `change_comparisons` table / `change_comparisons.json`) with a `status` saying whether/why there is a diff; see ARCHITECTURE.md 2.5. The Telegram summary is rendered from the stored comparison. Never spend extra requests on comparisons: unfinished ones stay `pending` (holding the old text in `before`) and are completed by the article backfill. `before` of a pending row must not be exposed by the API.
 
 Never store, send or render the API's `자치법규상세링크` anywhere: it can contain the `OC` key. Build every user-facing link with `ordinanceUrl(id)` from `format.js` (not a stored `ordinance.url`, which older versions saved with the key in `progress.retry`), and pass logged API responses/errors through `redactOc()`.
 
@@ -59,14 +60,14 @@ Never store, send or render the API's `자치법규상세링크` anywhere: it ca
 
 ### `src/articleDiff.js`
 - `toSnapshot(articles)` converts a `fetchOrdinanceDetail()` array into a `{ [조문번호]: { title, content } }` snapshot for storage in `articles_state.json`.
-- `diffArticles(previous, current)` compares two snapshots and returns `{ no, title, type: '신설'|'개정'|'삭제', preview }` entries; `previous === undefined` (ordinance never seen before) yields `[]` so no diff is shown on first sight. Word-level previews for `개정` (amended) articles use `{+added+}`/`[-removed-]` markers, which `src/format.js`'s `formatArticlePreviewHtml` renders as Telegram `<b>`/`<s>` tags.
+- `diffArticles(previous, current)` compares two snapshots and returns `{ no, title, type: '신설'|'개정'|'삭제', preview, before, after }` entries (`before`/`after` are full texts, `null` on the missing side); `previous === undefined` (ordinance never seen before) yields `[]` so no diff is shown on first sight. Word-level previews for `개정` (amended) articles use `{+added+}`/`[-removed-]` markers, which `src/format.js`'s `formatArticlePreviewHtml` renders as Telegram `<b>`/`<s>` tags.
 
 ### `src/telegramListener.js` — command routing
 - Regexes match `/search`/`/검색`, `/subscribe`/`/구독`, `/unsubscribe`/`/구독취소` (with optional `@botname` suffix and optional argument).
 - `/subscribe` or `/unsubscribe` with no argument shows a numbered menu of `watchList` items (✅ marks ones the requesting chat is already subscribed to). An argument is a 1-based index, a region name (`region`, or a unique substring of `name`), or `all`/`전체` (= every current item). Parsing and menu text live in `subscriptions.js`. Subscriptions are stored in `subscribers.json` as `{ [itemKey]: [chatId, ...] }`, where `itemKey` is the watch item's `name` (or `watch_<index>` if unnamed) — the same key `monitor()` uses in `state.json`.
 
 ### Other modules
-- `src/store.js` — `loadState`/`saveState` against a JSON file path; `null` return from `loadState` is the sentinel meaning "no state file yet," relied on by the initial-run check in `index.js`. Used for `state.json`, `articles_state.json`, `recent_changes.json`, and `subscribers.json` alike.
+- `src/store.js` — `loadState`/`saveState` against a JSON file path; `null` return from `loadState` is the sentinel meaning "no state file yet," relied on by the initial-run check in `index.js`. Used for `state.json`, `articles_state.json`, `recent_changes.json`, `change_comparisons.json`, and `subscribers.json` alike.
 - `src/telegram.js` — `sendTelegramMessage` (HTML parse mode; throws on failure, returns `null` when unconfigured). The 200ms spacing lives in `monitorCore.js`.
 - `src/getChatId.js` — one-off CLI script that reads recent `getUpdates` output and prints candidate chat IDs for `.env`.
 

@@ -12,7 +12,7 @@ SQLite에 모든 상태를 저장하고, 크론 트리거가 매시 모니터링
   상태 이관), `getStatus()`.
 - `src/monitorCore.js`, `src/articleDiff.js`, `src/format.js`, `src/subscriptions.js` — 로컬판과 내용이 같은 공용 모듈(함께 수정할 것).
 - `src/sqlStore.js` — `monitorCore.js`용 SQLite 저장소.
-- `src/recent.js` — 최근 변경된 조례 페이지(`/recent`)의 지역 필터, 항목별 기록 병합, HTML. 색·글꼴은 `src/guide.js`와 공유.
+- `src/recent.js` — 최근 변경된 조례 페이지(`/recent`)와 조문 비교 상세(`/recent/:id`)의 지역 필터, 항목별 기록 병합, HTML. 색·글꼴은 `src/guide.js`와 공유.
 - `src/lawApi.js`, `src/telegram.js` — 레거시 소스의 이식 (axios → fetch 외 로직 동일).
 - `src/config.js` — watchList (레거시 `config.json`과 동일 필드). 전북·전주·경남·창원. 경남·창원은 `optIn`이라
   기본 수신자에게 가지 않고 `/subscribe 창원`처럼 직접 구독한 사람에게만 간다.
@@ -24,7 +24,8 @@ SQLite에 모든 상태를 저장하고, 크론 트리거가 매시 모니터링
 
 SQLite 테이블 ⇔ 레거시 JSON 파일 대응: `ordinance_state` ⇔ `state.json`,
 `article_snapshots` ⇔ `articles_state.json`, `subscriptions` ⇔ `subscribers.json`,
-`ordinance_changes` ⇔ `recent_changes.json`(이관 대상 아님. 첫 실행이 최근 90일 공포분으로 채운다).
+`ordinance_changes` ⇔ `recent_changes.json`(이관 대상 아님. 첫 실행이 최근 90일 공포분으로 채운다),
+`change_comparisons` ⇔ `change_comparisons.json`(감지한 변경의 조문 비교. 역시 이관 대상 아님).
 `item_baselines`·`item_progress`·`ordinance_identity`·`deliveries` ⇔ `state.json`의 `__meta`.
 최초 실행 보호막(베이스라인만 저장, 알림 없음)은 감시 항목별로 `item_baselines`에 기록한다.
 
@@ -99,6 +100,16 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 배포 후에는 `GET /status`에서 `scan`(항목별 진행 페이지), `baselines`(완료 시각), `lastRun.requests`(사용한 요청 수)를
 보고, 기준선이 끝나면 `trackedOrdinances`가 네 항목의 `totalCnt` 합과 비슷한지 확인한다.
 
+조문 비교 저장은 배포 후 실제 개정 알림이 왔을 때 확인한다:
+
+1. `GET /api/recent`에서 그 조례의 `kind`가 `amended`, `comparison.status`가 `compared`인지 보고 `id`를 복사한다.
+2. `GET /api/recent/<id>`의 `articles` 수가 텔레그램의 "변경된 조문 (N건)"과 같은지, 앞에서부터 5개의 조문 번호·구분·
+   `preview`가 메시지와 같은지 확인한다. `preview`의 `{+추가+}`는 메시지에서 굵게, `[-삭제-]`는 취소선으로 보인다.
+3. `url`의 국가법령정보센터 원문에서 한 조문을 골라 `after`와 비교한다.
+4. 메시지에 조문 요약이 없으면 `status`가 `unchanged`·`no_previous`·`no_articles`·`pending` 중 하나여야 한다.
+   `pending`은 다음 크론 뒤에 다시 본다. 본문 조회 실패로 요약 없이 발송했다면 나중에 `compared`로 바뀌는 것이 정상이다.
+5. `GET /status`에서 `lastRun.requests.used`가 45 이하인지, `databaseBytes`가 급격히 늘지 않는지 본다.
+
 배포 후 1회 설정:
 
 1. **기존 상태 이관** (재베이스라인 없이 이어받기, 구독자 유지):
@@ -122,7 +133,9 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 | `GET /` | 없음 | 알림 동작 원리 설명 페이지 (HTML) |
 | `GET /how`, `GET /how/` | 없음 | `/`로 리다이렉트 (301, 예전 주소 호환) |
 | `GET /recent` | 없음 | 최근 변경된 조례 목록 (HTML, 공포일자 최신순 최대 100건). `?region=전북\|전주\|경남\|창원`, 없으면 전체 |
-| `GET /api/recent` | 없음 | 위 목록의 JSON. `region` 동일, 모르는 지역은 400. `kind`: `new`(신규 감지) / `amended`(개정 감지) / `recent`(최근 공포, `detectedAt`은 `null`) |
+| `GET /api/recent` | 없음 | 위 목록의 JSON. `region` 동일, 모르는 지역은 400. `kind`: `new`(신규 감지) / `amended`(개정 감지) / `recent`(최근 공포, `detectedAt`은 `null`). 항목마다 상세 조회용 `id`와 `comparison: { status, articleCount }`가 있고 조문 전문은 없다 |
+| `GET /api/recent/:id` | 없음 | 변경 한 건의 상세 JSON. `comparison.articles`에 조문별 `type`·`preview`·`before`·`after`. `status` 값은 `ARCHITECTURE.md` 2.5 참고. 없는 `id`는 404 |
+| `GET /recent/:id` | 없음 | 위 상세의 HTML (조문 비교 페이지) |
 | `GET /status` | 없음 | 상태 요약 (베이스라인 여부, 마지막 실행, 카운트) |
 | `POST /telegram` | 텔레그램 `secret_token` 헤더 | 웹훅 수신 |
 | `POST /admin/run-monitor` | `x-admin-key` | 모니터링 1회 수동 실행 (`npm run once` 대응) |

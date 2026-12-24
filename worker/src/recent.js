@@ -1,5 +1,5 @@
-// 최근 변경된 조례 페이지 (GET /recent, GET /api/recent). 저장된 기록만 읽고 외부 요청은 하지 않는다.
-import { escapeHtml } from './format.js';
+// 최근 변경된 조례 페이지 (GET /recent, GET /api/recent)와 조문 비교 상세 (뒤에 /:id). 저장된 기록만 읽고 외부 요청은 하지 않는다.
+import { escapeHtml, formatArticlePreviewHtml } from './format.js';
 import { BASE_CSS } from './guide.js';
 import { itemKeyOf } from './subscriptions.js';
 
@@ -10,6 +10,30 @@ const KINDS = {
   amended: { label: '✏️ 개정', css: 'amend' },
   recent: { label: '📌 최근 공포', css: 'recent' },
 };
+
+// 비교 결과가 없을 때 상세 페이지에 보여줄 설명 (status의 뜻은 monitorCore.js compareArticles() 참고)
+const COMPARISON_NOTES = {
+  unchanged: '바뀐 조문이 없습니다. 부칙이나 별표만 바뀌었을 수 있습니다.',
+  new: '신규 제정이라 비교할 이전 조문이 없습니다.',
+  no_previous: '개정 전 본문을 갖고 있지 않아 비교하지 못했습니다.',
+  no_articles: '새 본문에 조문이 없어 비교하지 못했습니다.',
+  pending: '새 본문을 아직 받지 못했습니다. 다음 점검에서 다시 시도합니다.',
+  missed: '비교를 끝내기 전에 다시 개정돼 비교하지 못했습니다.',
+  not_recorded: '조문 비교를 저장하기 전에 기록한 변경입니다.',
+};
+
+/** 조례·공포 건을 가리키는 주소용 id. 저장된 키에서 만들므로 기록이 남아 있는 한 바뀌지 않는다. */
+export const changeIdOf = ({ ordinanceKey, promKey }) => Buffer.from(JSON.stringify([ordinanceKey, promKey])).toString('base64url');
+
+/** @returns {{ ordinanceKey: string, promKey: string }|null} 잘못된 id면 null */
+export function parseChangeId(id) {
+  try {
+    const [ordinanceKey, promKey] = JSON.parse(Buffer.from(id, 'base64url').toString());
+    return typeof ordinanceKey === 'string' && typeof promKey === 'string' ? { ordinanceKey, promKey } : null;
+  } catch {
+    return null;
+  }
+}
 
 const regionOf = (item, index) => item.region || itemKeyOf(item, index);
 
@@ -43,18 +67,46 @@ export function toItems(rows, watchList) {
     const found = new Set(group.map((row) => regionByKey.get(row.itemKey)));
     const detected = group.filter((row) => row.kind !== 'recent')
       .sort((a, b) => a.detectedAt.localeCompare(b.detectedAt))[0];
-    const { title, orgName, kind, revision, promDate, promNo, url } = detected ?? group[0];
+    const { title, orgName, kind, revision, promDate, promNo, url, comparisonStatus, articleCount } = detected ?? group[0];
     return {
-      title, orgName, regions: regionNames(watchList).filter((region) => found.has(region)),
+      id: changeIdOf(group[0]), title, orgName, regions: regionNames(watchList).filter((region) => found.has(region)),
       kind, revision, promDate, promNo, url, detectedAt: detected?.detectedAt ?? null,
+      comparison: detected ? { status: comparisonStatus ?? 'not_recorded', articleCount } : null,
     };
   });
   return items.sort((a, b) => b.promDate.localeCompare(a.promDate)
     || (b.detectedAt ?? '').localeCompare(a.detectedAt ?? '') || a.title.localeCompare(b.title));
 }
 
+/**
+ * 상세 조회 결과. 감지한 변경이면 조문 비교를 덧붙인다. 대기 중인 비교의 내부 데이터(before)는 내보내지 않는다.
+ * @param {Object} item toItems() 결과 한 건
+ * @param {Object|null} stored sqlStore.js getComparison() 결과
+ */
+export function toDetail(item, stored) {
+  if (!item.comparison || !stored) return item.comparison ? { ...item, comparison: { ...item.comparison, articles: [] } } : item;
+  const { previousPromKey, comparedAt, articles, textOmitted = false } = stored;
+  return { ...item, comparison: { ...item.comparison, previousPromKey, comparedAt, textOmitted, articles } };
+}
+
 const formatDate = (promDate) => promDate.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
 const formatKoreanTime = (iso) => new Date(Date.parse(iso) + 9 * 3600000).toISOString().slice(0, 16).replace('T', ' ');
+
+const LIST_CSS = `  .card, .change { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0; }
+  nav a {
+    padding: 7px 16px; border: 1px solid var(--line); border-radius: 99px;
+    background: var(--card); color: var(--text); text-decoration: none;
+  }
+  nav a[aria-current] { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); font-weight: 700; }
+  .changes { list-style: none; margin: 0; padding: 0; }
+  .change { margin: 10px 0; }
+  .change h2 { font-size: 1.05rem; line-height: 1.5; margin: 8px 0 4px; overflow-wrap: anywhere; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tag.recent { background: var(--accent-bg); color: var(--accent); }
+  .tag.plain { background: var(--code-bg); color: var(--muted); font-weight: 400; }
+  .facts { display: flex; flex-wrap: wrap; gap: 0 14px; margin: 0; color: var(--muted); font-size: .9rem; }
+  .compare { margin: 6px 0 0; font-size: .92rem; }`;
 
 function renderItem(item) {
   const { label, css } = KINDS[item.kind] ?? KINDS.recent;
@@ -68,8 +120,52 @@ function renderItem(item) {
       <div class="tags"><span class="tag ${css}">${label}</span>${item.revision ? `<span class="tag plain">${escapeHtml(item.revision)}</span>` : ''}${
   item.regions.map((region) => `<span class="tag plain">${escapeHtml(region)}</span>`).join('')}</div>
       <h2>${/^https?:\/\//.test(item.url) ? `<a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${title}</a>` : title}</h2>
-      <p class="facts">${facts}</p>
+      <p class="facts">${facts}</p>${item.comparison?.status === 'compared' ? `
+      <p class="compare"><a href="/recent/${item.id}">바뀐 조문 ${item.comparison.articleCount}건 비교 보기</a></p>` : ''}
     </li>`;
+}
+
+function renderArticle({ no, title, type, preview, before, after }) {
+  const side = (label, text) => (text === null ? '' : `<h3>${label}</h3><p class="body">${escapeHtml(text)}</p>`);
+  return `<section class="card">
+    <h2>제${escapeHtml(no)}조 ${escapeHtml(title)} <span class="tag plain">${escapeHtml(type)}</span></h2>
+    ${preview ? `<p class="body preview">${formatArticlePreviewHtml(preview)}</p>` : ''}
+    ${side('개정 전', before)}${side('개정 후', after)}
+  </section>`;
+}
+
+/** 조문 비교 페이지 (GET /recent/:id) */
+export function renderChangePage(item) {
+  const { comparison } = item;
+  const note = comparison ? COMPARISON_NOTES[comparison.status] : '직접 감지한 변경이 아니라 조문 비교가 없습니다.';
+  return `<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(item.title)} - 조문 비교</title>
+<style>
+${BASE_CSS}
+${LIST_CSS}
+  .card { margin: 12px 0; }
+  .card h2 { font-size: 1.05rem; margin: 0 0 8px; }
+  .card h3 { font-size: .9rem; margin: 12px 0 4px; color: var(--muted); }
+  .body { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .preview { background: var(--code-bg); border-radius: 8px; padding: 8px 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>조문 비교</h1>
+  <ul class="changes">
+    ${renderItem({ ...item, comparison: null })}
+  </ul>
+  ${note ? `<p class="card">${note}</p>` : ''}${comparison?.textOmitted ? '<p class="card">본문이 너무 길어 조문 전문은 저장하지 않았습니다.</p>' : ''}
+  ${(comparison?.articles ?? []).map(renderArticle).join('\n  ')}
+  <footer><p><a href="/recent">최근 변경된 조례</a> · 데이터 출처: 법제처 국가법령정보 Open API</p></footer>
+</main>
+</body>
+</html>`;
 }
 
 export function renderRecentPage({ region, regions, items }) {
@@ -89,20 +185,7 @@ export function renderRecentPage({ region, regions, items }) {
 <title>최근 변경된 조례${region === ALL ? '' : ` - ${escapeHtml(region)}`}</title>
 <style>
 ${BASE_CSS}
-  .card, .change { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
-  nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0; }
-  nav a {
-    padding: 7px 16px; border: 1px solid var(--line); border-radius: 99px;
-    background: var(--card); color: var(--text); text-decoration: none;
-  }
-  nav a[aria-current] { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); font-weight: 700; }
-  .changes { list-style: none; margin: 0; padding: 0; }
-  .change { margin: 10px 0; }
-  .change h2 { font-size: 1.05rem; line-height: 1.5; margin: 8px 0 4px; overflow-wrap: anywhere; }
-  .tags { display: flex; flex-wrap: wrap; gap: 6px; }
-  .tag.recent { background: var(--accent-bg); color: var(--accent); }
-  .tag.plain { background: var(--code-bg); color: var(--muted); font-weight: 400; }
-  .facts { display: flex; flex-wrap: wrap; gap: 0 14px; margin: 0; color: var(--muted); font-size: .9rem; }
+${LIST_CSS}
 </style>
 </head>
 <body>

@@ -9,7 +9,7 @@ import {
 } from './subscriptions.js';
 import { escapeHtml } from './format.js';
 import { findMembers, allMembers } from './members.js';
-import { RECENT_LIMIT, toItems } from './recent.js';
+import { RECENT_LIMIT, toDetail, toItems } from './recent.js';
 import { speechesFor, totalSpeeches } from './speeches.js';
 
 /**
@@ -21,6 +21,7 @@ import { speechesFor, totalSpeeches } from './speeches.js';
  *  - subscriptions     ⇔ subscribers.json    ({ itemKey: [chatId] })
  *  - ordinance_identity, item_baselines, item_progress, deliveries ⇔ state.json의 __meta (sqlStore.js 참고)
  *  - ordinance_changes ⇔ recent_changes.json (/recent 페이지용 변경 기록)
+ *  - change_comparisons ⇔ change_comparisons.json (감지한 변경의 조문 비교)
  *  - meta              — last run bookkeeping.
  */
 export class CouncilAgent extends Agent {
@@ -349,6 +350,15 @@ export class CouncilAgent extends Agent {
     return toItems(createSqlStore(this.#sql).listChanges(itemKeys, RECENT_LIMIT), config.watchList);
   }
 
+  /** 변경 한 건의 상세와 조문 비교. 기록이 없거나 지금 감시하는 항목의 것이 아니면 null. */
+  getRecentChange({ ordinanceKey, promKey }) {
+    this.#ensureSchema();
+    const store = createSqlStore(this.#sql);
+    const keys = new Set(config.watchList.map(itemKeyOf));
+    const [item] = toItems(store.getChange(ordinanceKey, promKey).filter((row) => keys.has(row.itemKey)), config.watchList);
+    return item ? toDetail(item, store.getComparison(ordinanceKey, promKey)) : null;
+  }
+
   /** Lightweight status snapshot for the status endpoint. */
   getStatus() {
     this.#ensureSchema();
@@ -368,6 +378,7 @@ export class CouncilAgent extends Agent {
       trackedOrdinances: count(this.sql`SELECT COUNT(*) AS n FROM ordinance_state`),
       articleSnapshots: count(this.sql`SELECT COUNT(*) AS n FROM article_snapshots`),
       subscriptions: count(this.sql`SELECT COUNT(*) AS n FROM subscriptions`),
+      databaseBytes: this.ctx.storage?.sql?.databaseSize ?? null,
       watchList: config.watchList.map((w) => w.name),
       members: allMembers().length,
       fiveMinuteSpeeches: totalSpeeches(),
