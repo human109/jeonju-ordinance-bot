@@ -13,6 +13,8 @@ SQLite에 모든 상태를 저장하고, 크론 트리거가 매시 모니터링
 - `src/monitorCore.js`, `src/articleDiff.js`, `src/format.js`, `src/subscriptions.js` — 로컬판과 내용이 같은 공용 모듈(함께 수정할 것).
 - `src/sqlStore.js` — `monitorCore.js`용 SQLite 저장소.
 - `src/recent.js` — 최근 변경된 조례 페이지(`/recent`)와 조문 비교 상세(`/recent/:id`)의 지역 필터, 항목별 기록 병합, HTML. 색·글꼴은 `src/guide.js`와 공유.
+- `src/bills.json` / `src/bills.js` — 전주시의회 회의록의 조례 안건 정보와, 공포된 조례에 관련 회의를 잇는 규칙
+  (`ARCHITECTURE.md` 2.6). JSON은 저장소 루트에서 `node scripts/extractBills.mjs`로 만든다.
 - `src/lawApi.js`, `src/telegram.js` — 레거시 소스의 이식 (axios → fetch 외 로직 동일).
 - `src/config.js` — watchList (레거시 `config.json`과 동일 필드). 전북·전주·경남·창원. 경남·창원은 `optIn`이라
   기본 수신자에게 가지 않고 `/subscribe 창원`처럼 직접 구독한 사람에게만 간다.
@@ -110,6 +112,13 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
    `pending`은 다음 크론 뒤에 다시 본다. 본문 조회 실패로 요약 없이 발송했다면 나중에 `compared`로 바뀌는 것이 정상이다.
 5. `GET /status`에서 `lastRun.requests.used`가 45 이하인지, `databaseBytes`가 급격히 늘지 않는지 본다.
 
+관련 회의 연결률은 실제 공포 목록으로 확인한다 (저장소에는 이 목록이 없다):
+
+1. `GET /api/recent?region=전주` 응답을 파일로 저장한다.
+2. 저장소 루트에서 `node scripts/extractBills.mjs --verify <파일>`을 실행한다. 연결된 조례, 연결되지 않은 가결 안건과 이유, 연결률이 나온다.
+   기록을 시작하기 90일보다 전에 공포된 조례는 목록에 없어 미연결로 나온다.
+3. `연결` 줄마다 조례 원문의 공포일·개정 내용과 회의록 안건이 맞는지 사람이 확인한다.
+
 배포 후 1회 설정:
 
 1. **기존 상태 이관** (재베이스라인 없이 이어받기, 구독자 유지):
@@ -133,7 +142,7 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 | `GET /` | 없음 | 알림 동작 원리 설명 페이지 (HTML) |
 | `GET /how`, `GET /how/` | 없음 | `/`로 리다이렉트 (301, 예전 주소 호환) |
 | `GET /recent` | 없음 | 최근 변경된 조례 목록 (HTML, 공포일자 최신순 최대 100건). `?region=전북\|전주\|경남\|창원`, 없으면 전체 |
-| `GET /api/recent` | 없음 | 위 목록의 JSON. `region` 동일, 모르는 지역은 400. `kind`: `new`(신규 감지) / `amended`(개정 감지) / `recent`(최근 공포, `detectedAt`은 `null`). 항목마다 상세 조회용 `id`와 `comparison: { status, articleCount }`가 있고 조문 전문은 없다 |
+| `GET /api/recent` | 없음 | 위 목록의 JSON. `region` 동일, 모르는 지역은 400. `kind`: `new`(신규 감지) / `amended`(개정 감지) / `recent`(최근 공포, `detectedAt`은 `null`). 항목마다 상세 조회용 `id`와 `comparison: { status, articleCount }`가 있고 조문 전문은 없다. `meetings`는 관련 회의 배열(`meeting`·`date`·`billTitle`·`proposer`·`result`·`url`)로, 전주 외 지역이나 확실하지 않은 경우 빈 배열 |
 | `GET /api/recent/:id` | 없음 | 변경 한 건의 상세 JSON. `comparison.articles`에 조문별 `type`·`preview`·`before`·`after`. `status` 값은 `ARCHITECTURE.md` 2.5 참고. 없는 `id`는 404 |
 | `GET /recent/:id` | 없음 | 위 상세의 HTML (조문 비교 페이지) |
 | `GET /status` | 없음 | 상태 요약 (베이스라인 여부, 마지막 실행, 카운트) |

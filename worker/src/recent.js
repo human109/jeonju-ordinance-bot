@@ -1,4 +1,6 @@
 // 최근 변경된 조례 페이지 (GET /recent, GET /api/recent)와 조문 비교 상세 (뒤에 /:id). 저장된 기록만 읽고 외부 요청은 하지 않는다.
+import { meetingsFor } from './bills.js';
+import bills from './bills.json';
 import { escapeHtml, formatArticlePreviewHtml } from './format.js';
 import { BASE_CSS } from './guide.js';
 import { itemKeyOf } from './subscriptions.js';
@@ -72,6 +74,7 @@ export function toItems(rows, watchList) {
       id: changeIdOf(group[0]), title, orgName, regions: regionNames(watchList).filter((region) => found.has(region)),
       kind, revision, promDate, promNo, url, detectedAt: detected?.detectedAt ?? null,
       comparison: detected ? { status: comparisonStatus ?? 'not_recorded', articleCount } : null,
+      meetings: meetingsFor({ title, orgName, revision, promDate }, bills),
     };
   });
   return items.sort((a, b) => b.promDate.localeCompare(a.promDate)
@@ -106,7 +109,19 @@ const LIST_CSS = `  .card, .change { background: var(--card); border: 1px solid 
   .tag.recent { background: var(--accent-bg); color: var(--accent); }
   .tag.plain { background: var(--code-bg); color: var(--muted); font-weight: 400; }
   .facts { display: flex; flex-wrap: wrap; gap: 0 14px; margin: 0; color: var(--muted); font-size: .9rem; }
-  .compare { margin: 6px 0 0; font-size: .92rem; }`;
+  .compare, .meetings { margin: 6px 0 0; font-size: .92rem; }
+  .meetings ul { margin: 0; padding-left: 20px; }`;
+
+const linkTo = (url, html) => (/^https?:\/\//.test(url)
+  ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${html}</a>` : html);
+
+function renderMeetings(meetings) {
+  if (!meetings?.length) return '';
+  const rows = meetings.map(({ meeting, date, proposer, result, url }) => `<li>${linkTo(url, escapeHtml(meeting))} · ${
+    [date, proposer, result].filter(Boolean).map(escapeHtml).join(' · ')}</li>`);
+  return `
+      <div class="meetings">관련 회의<ul>${rows.join('')}</ul></div>`;
+}
 
 function renderItem(item) {
   const { label, css } = KINDS[item.kind] ?? KINDS.recent;
@@ -119,9 +134,9 @@ function renderItem(item) {
   return `<li class="change">
       <div class="tags"><span class="tag ${css}">${label}</span>${item.revision ? `<span class="tag plain">${escapeHtml(item.revision)}</span>` : ''}${
   item.regions.map((region) => `<span class="tag plain">${escapeHtml(region)}</span>`).join('')}</div>
-      <h2>${/^https?:\/\//.test(item.url) ? `<a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${title}</a>` : title}</h2>
+      <h2>${linkTo(item.url, title)}</h2>
       <p class="facts">${facts}</p>${item.comparison?.status === 'compared' ? `
-      <p class="compare"><a href="/recent/${item.id}">바뀐 조문 ${item.comparison.articleCount}건 비교 보기</a></p>` : ''}
+      <p class="compare"><a href="/recent/${item.id}">바뀐 조문 ${item.comparison.articleCount}건 비교 보기</a></p>` : ''}${renderMeetings(item.meetings)}
     </li>`;
 }
 
@@ -198,6 +213,7 @@ ${LIST_CSS}
   ${list}
   <footer>
     <p><b>신규 제정</b>과 <b>개정</b>은 매시 점검에서 직접 감지한 변경입니다. <b>최근 공포</b>는 최근 90일 안에 공포되었지만 기록을 시작할 때 이미 등록돼 있어, 신규인지 개정인지 직접 확인하지 못한 조례입니다.</p>
+    <p><b>관련 회의</b>는 전주시의회 회의록에서 조례명과 의결일이 분명히 맞는 안건만 보여줍니다. 회의록이 아직 올라오지 않았거나 확실하지 않으면 표시하지 않습니다.</p>
     <p><a href="/">조례 알림 동작 원리</a> · 데이터 출처: 법제처 국가법령정보 Open API</p>
   </footer>
 </main>

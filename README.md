@@ -20,7 +20,7 @@
 
 ```
 src/                 Node.js 봇 (스케줄러 + 텔레그램 리스너)
-scripts/             회의록 스크래퍼 (scrapeMinutes.mjs)
+scripts/             회의록 스크래퍼 (scrapeMinutes.mjs), 조례 안건 추출 (extractBills.mjs)
 minutes/             수집된 회의록 (제<대수>대/제<회기>회/*.md)
 worker/              Cloudflare Workers(Durable Object) 이식 버전
 test_*.js            axios를 모킹하는 단독 실행 테스트 스크립트
@@ -127,6 +127,12 @@ node scripts/scrapeMinutes.mjs [--daesu=13] 432 433   # 회기 번호를 지정
 결과는 `minutes/제13대/제432회/`처럼 위원회·차수별 파일로 저장되고, 파일 앞에 대수, 회기, 위원회, 차수, 날짜, 출처 URL을 담은 YAML 머리말이 붙습니다. 첨부 파일은 내려받지 않고 제목과 URL만 기록합니다.
 
 > `council.jeonju.go.kr`은 해외 IP를 차단하므로 **국내 IP의 로컬 환경**에서 실행해야 합니다. Cloudflare Workers에서는 동작하지 않습니다.
+
+회의록을 추가한 뒤에는 조례 안건 정보를 다시 뽑습니다. `/recent`의 전주 조례에 관련 회의를 붙이는 데 쓰며, 네트워크를 쓰지 않습니다.
+
+```bash
+node scripts/extractBills.mjs   # worker/src/bills.json 갱신 (잊으면 npm test가 실패합니다)
+```
 
 ## Cloudflare Workers 버전
 

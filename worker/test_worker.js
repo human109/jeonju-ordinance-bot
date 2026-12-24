@@ -16,6 +16,7 @@ registerHooks({
 const { default: worker, CouncilAgent } = await import('./src/index.js');
 const { default: config } = await import('./src/config.js');
 const { createSqlStore, ensureMonitorSchema } = await import('./src/sqlStore.js');
+const { renderRecentPage } = await import('./src/recent.js');
 
 const deployedWatchList = config.watchList;
 const world = createFakeWorld();
@@ -350,6 +351,50 @@ test('변경 기록이 상한을 넘으면 공포일자가 오래된 것부터 �
   const before = '2026-01-01T00:00:00Z';
   store.pruneChanges({ recent: { before, maxCount: 1 }, detected: { before, maxCount: 2 } });
   assert.deepEqual(titles(await api('/api/recent')).sort(), ['amended20260102', 'amended20260103', 'recent20260103']);
+});
+
+// --- 관련 회의 (bills.json 실제 자료 사용) ---
+const passedBill = { title: '전주시 주차장 조례', orgName: '전북특별자치도 전주시', kind: 'amended', revision: '일부개정', promDate: '20261110' };
+
+test('/recent: 전주 조례에 관련 회의를 보여주고 외부 요청은 하지 않는다', async () => {
+  seedChanges({ [JB]: [passedBill], [JJ]: [passedBill] });
+  const [item] = (await api('/api/recent')).items;
+  assert.deepEqual(item.meetings.map((m) => [m.meeting, m.date, m.proposer, m.result]), [
+    ['제435회 전주시의회 도시건설위원회 제1차', '2026-10-22', '신유정 의원 대표발의', '원안가결'],
+    ['제435회 전주시의회 본회의 제2차', '2026-10-26', '신유정 의원 대표발의', '가결'],
+  ]);
+  assert.deepEqual((await api(`/api/recent/${item.id}`)).meetings, item.meetings);
+  for (const path of ['/recent', `/recent/${item.id}`]) {
+    const html = await page(path);
+    assert.match(html, /<div class="meetings">관련 회의/);
+    assert.match(html, /href="https:\/\/council\.jeonju\.go\.kr\/CLRecords\/Retrieval2\/index\.php\?hfile=13A0110435002\.html&amp;daesu=13"/);
+    assert.match(html, /제435회 전주시의회 본회의 제2차<\/a>[^<]*2026-10-26[^<]*신유정 의원 대표발의/);
+  }
+  assert.equal(world.requests(), 0);
+});
+
+test('/recent: 다른 지역 조례와 연결할 회의가 없는 전주 조례에는 관련 회의를 표시하지 않는다', async () => {
+  seedChanges({
+    [CW]: [{ ...passedBill, orgName: '경상남도 창원시' }],
+    [JJ]: [{ ...passedBill, title: '전주시 다른 조례' }],
+  });
+  for (const item of (await api('/api/recent')).items) assert.deepEqual(item.meetings, []);
+  assert.doesNotMatch(await page('/recent'), /<div class="meetings">/);
+});
+
+test('/recent: 관련 회의 값을 이스케이프하고 http(s)가 아닌 링크는 걸지 않는다', () => {
+  const bad = '<img src=x onerror=alert(1)>"';
+  const item = {
+    id: 'x', title: 'A', orgName: '전주시', regions: ['전주'], kind: 'new', revision: '', promDate: '20260101', promNo: '1', url: '', detectedAt: null, comparison: null,
+    meetings: [
+      { meeting: bad, date: bad, billTitle: bad, proposer: bad, result: bad, url: 'https://council.jeonju.go.kr/"><script>' },
+      { meeting: '나쁜 링크', date: '2026-01-01', billTitle: '', proposer: '', result: '가결', url: 'javascript:alert(1)' },
+    ],
+  };
+  const html = renderRecentPage({ region: '전체', regions: ['전주'], items: [item] });
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;&quot;/);
+  assert.match(html, /나쁜 링크/);
+  assert.doesNotMatch(html, /<img|<script|javascript:/);
 });
 
 // --- 조문 비교 상세 (/api/recent/:id, /recent/:id) ---

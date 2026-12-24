@@ -18,7 +18,7 @@ node test_search.js           # ad-hoc integration script for the /search listen
 node test_subscribe.js         # ad-hoc integration script for the /subscribe /unsubscribe listener flow (mocks axios)
 ```
 
-`npm test` runs everything (Node 22.15+): the three standalone `test_*.js` scripts above (they monkey-patch `axios`, temporarily overwrite `config.json`/`state.json`/`subscribers.json` in the cwd, and exit non-zero on failure), plus `node --test` suites `test_reliability.js` (local) and `worker/test_worker.js` (Worker, with `agents` stubbed). Both suites share the scenarios in `test_support/reliabilityCases.js`.
+`npm test` runs everything (Node 22.15+): the three standalone `test_*.js` scripts above (they monkey-patch `axios`, temporarily overwrite `config.json`/`state.json`/`subscribers.json` in the cwd, and exit non-zero on failure), plus `node --test` suites `test_reliability.js` (local) `worker/test_worker.js` (Worker, with `agents` stubbed) and `worker/test_bills.js` (minutes agenda extraction and ordinance linking). The first two share the scenarios in `test_support/reliabilityCases.js`.
 
 There is no linter or build step configured.
 
@@ -84,6 +84,7 @@ node scripts/scrapeMinutes.mjs [--daesu=13] <회기번호...>   # e.g. node scri
 - **Transcript pages**: `/CLRecords/Retrieval2/index.php?hfile=<id>.html&daesu=<daesu>` (no session/auth needed) returns the full transcript as templated HTML — `renderMarkdown()`/`bodyToMarkdown()` convert it via targeted regex replacements (agenda-anchor headings → `###`, speaker role `<strong>○...</strong>` → bold, `<div class='L'|'R'>` → paragraph/italic-note lines, attendee/official/signer `<ul>` lists → markdown lists, `javascript:download_appendix('CODE')` refs → a direct `prg.downloadappendix.php?f_filename=CODE` URL) followed by a generic tag-strip/entity-decode pass — same regex-based approach as `worker/scripts/scrapeFiveMinuteSpeeches.mjs`, not an HTML parser library, since the page is consistently templated.
 - Each output file has YAML frontmatter (daesu/session/committee/cha/date/hfile/sourceUrl) for downstream tooling to key off of, followed by the 의사일정/부의된(심사된) 안건 lists and the full transcript body.
 - Appendix *attachments themselves* (PDF/HWP behind `prg.downloadappendix.php`) are not downloaded — only their titles and direct URLs are recorded in the Markdown.
+- `scripts/extractBills.mjs` derives `worker/src/bills.json` (ordinance agenda metadata only, never transcript text) from `minutes/`; rerun it after adding minutes (`test_bills.js` fails when it is stale). `worker/src/bills.js` links bills to promulgated Jeonju ordinances for `/recent` by rule, at read time; when unsure it must return no link. See ARCHITECTURE.md 2.6.
 - Re-run manually per session as new 회기 are held; there's no scheduler wired up for this (unlike the ordinance bot's cron).
 
 ## Reference docs in this repo

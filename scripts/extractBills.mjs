@@ -1,0 +1,107 @@
+// minutes/ 회의록에서 조례 안건의 메타 정보만 뽑아 worker/src/bills.json을 만든다. 네트워크를 쓰지 않고 minutes/는 읽기만 한다.
+// 사용: node scripts/extractBills.mjs                       bills.json 생성 + 추출 요약
+//       node scripts/extractBills.mjs --verify <목록.json>  저장해 둔 /api/recent?region=전주 응답으로 연결률 확인
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { meetingsFor, nameKey, parseBillTitle } from '../worker/src/bills.js';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const MINUTES = path.join(ROOT, 'minutes');
+const OUTPUT = path.join(ROOT, 'worker/src/bills.json');
+
+/** 줄에 나온 의사일정 번호 (중복 제거) */
+const agendaNumbers = (line) => [...new Set([...line.matchAll(/의사일정 제(\d+)항/g)].map((m) => Number(m[1])))];
+
+function toResult(line) {
+  if (/제안하기로 의결/.test(line)) return '위원회안 제안';
+  if (/부결/.test(line)) return '부결';
+  if (/수정\s*가결/.test(line)) return '수정가결';
+  return /원안/.test(line) ? '원안가결' : '가결';
+}
+
+/** 의결 선포를 안건 번호에 잇는다. 선포 문장에 번호가 없으면 의장이 바로 앞에서 의견을 물은 안건으로 본다. */
+function readDecisions(body) {
+  const results = new Map();
+  const newNames = new Map();
+  let asked = null;
+  for (const line of body.split('\n')) {
+    const numbers = agendaNumbers(line);
+    const only = numbers.length === 1 ? numbers[0] : null;
+    if (/(가결|부결|채택|보류|제안하기로 의결)\s*되었음을 선포/.test(line)) {
+      const no = only ?? asked;
+      // 수정안만 부결된 경우에는 원안 표결이 이어지므로 아직 결과가 아니다.
+      if (no !== null && /([가부]결|제안하기로 의결)\s*되었음을 선포/.test(line) && !/수정안/.test(line)) results.set(no, toResult(line));
+      asked = null;
+    } else if (numbers.length > 0 && /대하여/.test(line)) {
+      asked = only;
+    }
+    const renamed = /조례명을 ['"「]?(전주시[^'"「」]*?조례)['"」]?로 변경/.exec(line);
+    if (renamed && only !== null) newNames.set(only, renamed[1]);
+  }
+  return { results, newNames };
+}
+
+/** 회의록 한 건의 번호 붙은 안건을 모두 뽑는다 (조례가 아닌 안건 포함). */
+export function extractAgenda(markdown) {
+  const meta = Object.fromEntries([...markdown.split('\n---\n')[0].matchAll(/^(\w+): (.*)$/gm)].map((m) => [m[1], m[2].trim()]));
+  const section = /^## (?:부의된|심사된) 안건\n([^]*?)\n---\n([^]*)/m.exec(markdown);
+  if (!section) return [];
+  const { results, newNames } = readDecisions(section[2]);
+  return [...section[1].matchAll(/^- (\d+)\. *(.+)$/gm)].map(([, number, text]) => {
+    const no = Number(number);
+    const [, title, notes] = /^(.*?)((?:\([^()]*(?:제출|발의|위원회안)\))*)$/.exec(text.trim());
+    return {
+      session: Number(meta.session), committee: meta.committee,
+      meeting: `제${meta.session}회 전주시의회 ${meta.committee} ${meta.cha}`, date: meta.date, url: meta.sourceUrl,
+      no, title, proposer: /^\(([^()]*)\)/.exec(notes)?.[1] ?? '', result: results.get(no) ?? null,
+      ...(newNames.has(no) ? { newName: newNames.get(no) } : {}),
+    };
+  });
+}
+
+/** minutes/ 전체. bills는 조례 안건만, 날짜·회의·번호순. */
+export async function extractAll() {
+  const files = (await fs.readdir(MINUTES, { recursive: true })).filter((file) => file.endsWith('.md')).sort();
+  const agenda = (await Promise.all(files.map((file) => fs.readFile(path.join(MINUTES, file), 'utf-8')))).flatMap(extractAgenda);
+  const bills = agenda.flatMap((row) => {
+    const parsed = parseBillTitle(row.title);
+    return parsed ? [{ ...row, ...parsed }] : [];
+  }).sort((a, b) => a.date.localeCompare(b.date) || a.url.localeCompare(b.url) || a.no - b.no);
+  // 조례라는 말이 있는데 해석하지 못한 안건은 사람이 볼 수 있게 따로 준다.
+  const skipped = agenda.filter((row) => /조례/.test(row.title) && !parseBillTitle(row.title));
+  return { files: files.length, agenda, bills, skipped };
+}
+
+function verify(items, bills) {
+  const plenary = bills.filter((b) => b.committee === '본회의' && /가결$/.test(b.result ?? ''));
+  const linked = new Set();
+  for (const item of items) {
+    const last = meetingsFor(item, bills).at(-1);
+    if (!last) continue;
+    linked.add(`${last.date} ${last.billTitle}`);
+    console.log(`연결  ${item.title} (공포 ${item.promDate}) <- ${last.date} ${last.billTitle}`);
+  }
+  for (const b of plenary.filter((row) => !linked.has(`${row.date} ${row.title}`))) {
+    const same = items.filter((item) => nameKey(item.title) === nameKey(b.newName ?? b.name));
+    console.log(`미연결  ${b.date} ${b.title}: ${same.length > 0
+      ? `같은 이름의 기록 ${same.map((i) => `${i.promDate}/${i.revision || '구분 없음'}/${i.orgName}`).join(', ')}` : '목록에 같은 이름이 없음'}`);
+  }
+  console.log(`가결 조례 ${plenary.length}건 중 ${linked.size}건 연결 (${(linked.size / plenary.length * 100).toFixed(1)}%)`);
+}
+
+async function main() {
+  const { files, agenda, bills, skipped } = await extractAll();
+  const [flag, file] = process.argv.slice(2);
+  if (flag === '--verify') {
+    verify(JSON.parse(await fs.readFile(file, 'utf-8')).items, bills);
+    return;
+  }
+  await fs.writeFile(OUTPUT, `${JSON.stringify(bills, null, 2)}\n`);
+  const count = (rows, plenary) => rows.filter((b) => (b.committee === '본회의') === plenary).length;
+  console.log(`회의록 ${files}건, 안건 ${agenda.length}건 -> 조례 안건 ${bills.length}건 (본회의 ${count(bills, true)}, 위원회 ${count(bills, false)})`);
+  for (const b of bills) console.log(`  ${b.date} ${b.committee} ${b.no}. ${b.title}${b.newName ? ` => ${b.newName}` : ''} [${b.proposer}] ${b.result ?? '결과 불명'}`);
+  for (const row of skipped) console.log(`  해석 못함: ${row.date} ${row.committee} ${row.no}. ${row.title}`);
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
