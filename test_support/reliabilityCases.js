@@ -611,6 +611,60 @@ export function defineReliabilityTests(h) {
     assert.doesNotMatch(JSON.stringify(saved), /OC=|test_oc/);
   });
 
+  // --- i. API 키(OC) 노출 방지 ---
+  const FAKE_OC = 'fake-oc-value';
+  const drfLink = (serial) => `/DRF/lawService.do?OC=${FAKE_OC}&target=ordin&MST=${serial}&type=HTML`;
+
+  test('알림 링크는 상세링크 대신 일련번호로 만든 공개 주소를 쓴다', async () => {
+    h.setEnv('LAW_OC', FAKE_OC);
+    h.setWatchList([ITEM]);
+    world.list['1'] = [];
+    await h.run();
+    world.list['1'] = [{ ...ord({ serial: '77', date: daysAgo(1) }), 자치법규상세링크: drfLink('77') }];
+    await h.run();
+    assert.equal(world.sent.length, 1);
+    assert.match(world.sent[0].text, /href="https:\/\/www\.law\.go\.kr\/LSW\/ordinInfoP\.do\?ordinSeq=77"/);
+    assert.doesNotMatch(world.sent[0].text, /OC=|fake-oc-value/);
+  });
+
+  test('이전 버전이 재시도 대기열에 저장한 상세링크도 발송하지 않는다', async () => {
+    h.setWatchList([ITEM]);
+    const scope = '["1","","","",""]';
+    await h.seedLegacyState({
+      항목: {},
+      __meta: {
+        baselines: { 항목: { at: '2026-01-01T00:00:00Z', scope } },
+        progress: { 항목: {
+          mode: 'normal', scope, nextPage: 2, totalPages: 0, head: '', boundary: '', backfillCursor: '',
+          retry: [{ id: '77', ordinId: '', title: '밀린 조례', promDate: daysAgo(1), promNo: '1', orgName: '전주시', type: '조례', revisionType: '', url: `https://www.law.go.kr${drfLink('77')}` }],
+        } },
+      },
+    });
+    world.list['1'] = [];
+    await h.run();
+    assert.equal(world.sent.length, 1);
+    assert.match(world.sent[0].text, /밀린 조례[^]*ordinInfoP\.do\?ordinSeq=77"/);
+    assert.doesNotMatch(world.sent[0].text, /OC=|fake-oc-value/);
+  });
+
+  for (const [name, onList] of [
+    ['응답 구조를 알 수 없을 때', () => ({ OrdinSearch: { resultCode: '00', totalCnt: '1', 링크: drfLink('1') } })],
+    ['경고 코드가 올 때', () => ({ OrdinSearch: { resultCode: '99', resultMsg: `잘못된 인증키 ${FAKE_OC}`, totalCnt: '0' } })],
+    ['인증에 실패할 때', () => ({ result: '실패', msg: `요청 주소 ${drfLink('1')}` })],
+    ['네트워크 오류가 날 때', () => { throw new Error(`request to https://www.law.go.kr${drfLink('1')} failed`); }],
+  ]) {
+    test(`로그에 API 키를 남기지 않는다: ${name}`, async (t) => {
+      h.setEnv('LAW_OC', FAKE_OC);
+      h.setWatchList([ITEM]);
+      const mocks = ['log', 'warn', 'error'].map((level) => t.mock.method(console, level, () => {}));
+      world.onList = onList;
+      await h.run();
+      const logged = mocks.flatMap((m) => m.mock.calls.map((c) => c.arguments.join(' '))).join('\n');
+      assert.match(logged, /\[LawAPI\] Failed to fetch/);
+      assert.ok(!logged.includes(FAKE_OC), '로그에 API 키가 있음');
+    });
+  }
+
   test('변경 기록: 1년이 지난 기록은 지운다', async (t) => {
     h.setWatchList([ITEM]);
     world.list['1'] = [ord({ serial: '1', date: daysAgo(1) })];

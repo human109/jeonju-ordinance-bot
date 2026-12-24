@@ -208,8 +208,8 @@ test('기존 all 구독자는 전북·전주 구독으로 이관되고, 새 all 
   assert.deepEqual(keys('6'), []);
 });
 
-test('/how 안내에 지역 선택 구독 방법이 있다', async () => {
-  const html = await (await worker.fetch(new Request('https://worker.test/how'), env)).text();
+test('/ 안내에 지역 선택 구독 방법이 있다', async () => {
+  const html = await (await worker.fetch(new Request('https://worker.test/'), env)).text();
   assert.match(html, /창원/);
   assert.match(html, /\/subscribe 창원/);
 });
@@ -346,7 +346,49 @@ test('변경 기록이 상한을 넘으면 공포일자가 오래된 것부터 �
   assert.deepEqual(titles(await api('/api/recent')), ['20260103', '20260102']);
 });
 
-test('/how와 /recent는 서로 링크한다', async () => {
-  assert.match(await page('/how'), /href="\/recent"/);
-  assert.match(await page('/recent'), /href="\/how"/);
+test('/와 /recent는 서로 링크한다', async () => {
+  assert.match(await page('/'), /href="\/recent"/);
+  assert.match(await page('/recent'), /href="\/"/);
+});
+
+// --- 라우팅 ---
+test('GET /는 알림 동작 원리 페이지를 보여준다', async () => {
+  const res = await get('/');
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /text\/html; charset=utf-8/);
+  assert.match(await res.text(), /<title>조례 알림 동작 원리<\/title>/);
+});
+
+test('GET /how와 /how/는 /로 리다이렉트한다', async () => {
+  for (const path of ['/how', '/how/']) {
+    const res = await get(path);
+    assert.equal(res.status, 301);
+    assert.equal(res.headers.get('location'), 'https://worker.test/');
+  }
+});
+
+test('GET /status는 상태 요약을 JSON으로 준다', async () => {
+  config.watchList = [{ name: '항목', org: '1' }];
+  world.list['1'] = [world.ordinance({ serial: '1' })];
+  await agent.monitor();
+  const res = await get('/status');
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /application\/json/);
+  const body = await res.json();
+  assert.equal(body.baselineDone, true);
+  assert.deepEqual(body, JSON.parse(JSON.stringify(agent.getStatus())));
+});
+
+test('GET이 아닌 요청이나 모르는 경로는 404를 준다', async () => {
+  for (const path of ['/', '/how', '/status']) assert.equal((await post(path)).status, 404);
+  assert.equal((await get('/nope')).status, 404);
+});
+
+test('/search 답장 링크에 API 키가 없다', async () => {
+  env.LAW_OC = 'fake-oc-value';
+  config.watchList = [{ name: '항목', org: '1' }];
+  world.list['1'] = [{ ...world.ordinance({ serial: '77' }), 자치법규상세링크: '/DRF/lawService.do?OC=fake-oc-value&target=ordin&MST=77&type=HTML' }];
+  await command(1, '/search 조례');
+  assert.match(lastReply(), /href="https:\/\/www\.law\.go\.kr\/LSW\/ordinInfoP\.do\?ordinSeq=77"/);
+  assert.doesNotMatch(lastReply(), /OC=|fake-oc-value/);
 });

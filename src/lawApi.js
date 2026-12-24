@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { ordinanceUrl, redactOc } from './format.js';
 
 /**
  * Helper function to select a property from an object checking multiple candidate keys
@@ -34,14 +35,8 @@ export function cleanOrdinanceData(rawItems) {
     // 개정돼도 유지될 것으로 기대하는 ID. 실제 응답에 없으면 빈 문자열 (기관+조례명으로 대체 추적).
     const ordinId = pick(item, ['자치법규ID', 'ordinId', 'ordinid']);
     const revisionType = pick(item, ['제개정구분명', 'rrClsNm', 'rrclsnm']);
-    const detailLink = pick(item, ['자치법규상세링크']);
 
-    // Prefer API-provided link; fall back to constructing from sequence ID
-    const url = detailLink
-      ? (detailLink.startsWith('http') ? detailLink : `https://www.law.go.kr${detailLink}`)
-      : (id ? `https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=${id}` : '');
-
-    return { id, ordinId, title, promDate, promNo, orgName, type, revisionType, url };
+    return { id, ordinId, title, promDate, promNo, orgName, type, revisionType, url: ordinanceUrl(id) };
   });
 }
 
@@ -103,7 +98,7 @@ async function requestOrdinancePage(oc, queryParams, page) {
   const resultCode = searchResult.resultCode ?? searchResult.Result?.Code;
   const resultMsg  = searchResult.resultMsg  ?? searchResult.Result?.Msg;
   if (resultCode && resultCode !== '00' && resultCode !== '1' && resultCode !== '0') {
-    console.warn(`[LawAPI] API warning (code ${resultCode}): ${resultMsg}`);
+    console.warn(`[LawAPI] API warning (code ${resultCode}): ${redactOc(resultMsg, oc)}`);
   }
 
   const totalCnt = parseInt(searchResult.totalCnt, 10);
@@ -144,7 +139,7 @@ async function requestOrdinancePage(oc, queryParams, page) {
   }
   if (!ordin) {
     console.warn('[LawAPI] totalCnt > 0 but no array field found. searchResult keys:', Object.keys(searchResult).join(', '));
-    console.warn('[LawAPI] searchResult sample:', JSON.stringify(searchResult).substring(0, 500));
+    console.warn('[LawAPI] searchResult sample:', redactOc(JSON.stringify(searchResult), oc).substring(0, 500));
     throw new Error('totalCnt > 0 but no array field found.');
   }
 
@@ -172,7 +167,7 @@ export async function fetchOrdinanceList(oc, queryParams = {}) {
     return (await requestOrdinancePage(oc, queryParams, 1)).items;
   } catch (error) {
     // Return empty array instead of throwing to prevent crashing the caller
-    console.error('[LawAPI] Failed to fetch ordinance list:', error.message);
+    console.error('[LawAPI] Failed to fetch ordinance list:', redactOc(error.message, oc));
     return [];
   }
 }
@@ -193,8 +188,9 @@ export async function fetchOrdinancePage(oc, queryParams, page) {
     if (totalCnt > 0 && items.length === 0) throw new Error(`Page ${page} is empty (totalCnt ${totalCnt}).`);
     return { totalCnt, items, error: null };
   } catch (error) {
-    console.error(`[LawAPI] Failed to fetch ordinance list page ${page}:`, error.message);
-    return { totalCnt: 0, items: [], error: error.message };
+    const message = redactOc(error.message, oc);
+    console.error(`[LawAPI] Failed to fetch ordinance list page ${page}:`, message);
+    return { totalCnt: 0, items: [], error: message };
   }
 }
 
@@ -242,7 +238,7 @@ export async function fetchOrdinanceDetail(oc, ordinanceId) {
       })
       .filter((a) => a.no);
   } catch (error) {
-    console.error('[LawAPI] Failed to fetch ordinance detail:', error.message);
+    console.error('[LawAPI] Failed to fetch ordinance detail:', redactOc(error.message, oc));
     return null;
   }
 }

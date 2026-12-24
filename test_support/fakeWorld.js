@@ -16,6 +16,7 @@ export function createFakeWorld() {
       world.listCalls = [];
       world.detailCalls = [];
       world.onSend = null;
+      world.onList = null;          // 목록 응답을 통째로 바꿀 때 쓴다 (예외를 던질 수도 있다)
     },
     /** 지금까지의 외부 요청 수 (목록 + 본문 + 텔레그램, 실패 포함) */
     requests() { return world.listCalls.length + world.detailCalls.length + world.attempts.length; },
@@ -37,6 +38,7 @@ export function createFakeWorld() {
       const page = Number(params.page);
       const size = Number(params.display);
       world.listCalls.push({ org: params.org, sborg: params.sborg, query: params.query, page, size });
+      if (world.onList) return world.onList(params);
       if (world.failListPages.has(`${params.org}:${page}`)) throw new Error('mock network failure');
       const all = world.list[`${params.org}/${params.sborg ?? params.query}`] ?? world.list[params.org];
       if (all === undefined) return { result: '사용자 정보 검증에 실패하였습니다.', msg: 'mock' };

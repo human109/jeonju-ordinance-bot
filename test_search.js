@@ -78,7 +78,8 @@ async function runSearchTest() {
                   공포일자: '20260601',
                   공포번호: '제45호',
                   지자체명: '전주시',
-                  법령종류명: '조례'
+                  법령종류명: '조례',
+                  자치법규상세링크: '/DRF/lawService.do?OC=test_oc_key&target=ordin&MST=5001&type=HTML'
                 }
               ]
             }
@@ -118,6 +119,14 @@ async function runSearchTest() {
     
     if (!response.text.includes('국가법령정보센터에서 확인하기')) {
       throw new Error('FAIL: Link text is missing or wrong format!');
+    }
+
+    if (/OC=|test_oc_key/.test(response.text)) {
+      throw new Error('FAIL: Link exposes the API key (OC)!');
+    }
+
+    if (!response.text.includes('href="https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=5001"')) {
+      throw new Error('FAIL: Link does not use the public serial-number URL!');
     }
 
     console.log('PASS: Search request was parsed, queries made, and formatting done correctly.');

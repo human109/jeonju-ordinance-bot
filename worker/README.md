@@ -6,7 +6,7 @@ SQLite에 모든 상태를 저장하고, 크론 트리거가 매시 모니터링
 
 ## 구조
 
-- `src/index.js` — Worker 진입점. HTTP 라우팅(`/`, `/how`, `/recent`, `/api/recent`, `/telegram`, `/admin/*`) + 크론 `scheduled` 핸들러.
+- `src/index.js` — Worker 진입점. HTTP 라우팅(`/`, `/recent`, `/api/recent`, `/status`, `/telegram`, `/admin/*`) + 크론 `scheduled` 핸들러.
 - `src/councilAgent.js` — 에이전트 본체. `monitor()`(조례 변경 감지·알림), `handleTelegramUpdate()`
   (`/search`·`/subscribe`·`/unsubscribe`·`/member`(`/의원`) 명령), `importLegacyState()`(기존 JSON
   상태 이관), `getStatus()`.
@@ -52,7 +52,7 @@ npm install
 cp .dev.vars.example .dev.vars   # 값 채우기 (로컬 테스트 시 TELEGRAM_BOT_TOKEN은 더미 권장 — 실제 발송 방지)
 npm run dev                      # wrangler dev --test-scheduled
 curl "http://127.0.0.1:8787/__scheduled?cron=0+*+*+*+*"   # 크론 수동 발화
-curl "http://127.0.0.1:8787/"                             # 상태 확인
+curl "http://127.0.0.1:8787/status"                       # 상태 확인
 ```
 
 ## 배포 절차
@@ -96,7 +96,7 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
    첫날에는 Cloudflare 대시보드에서 Durable Objects 사용량이 Free 한도 안인지 확인하고, 가까우면
    `LIST_MAX_PAGES`를 3 정도로 낮춘다.
 
-배포 후에는 `GET /`에서 `scan`(항목별 진행 페이지), `baselines`(완료 시각), `lastRun.requests`(사용한 요청 수)를
+배포 후에는 `GET /status`에서 `scan`(항목별 진행 페이지), `baselines`(완료 시각), `lastRun.requests`(사용한 요청 수)를
 보고, 기준선이 끝나면 `trackedOrdinances`가 네 항목의 `totalCnt` 합과 비슷한지 확인한다.
 
 배포 후 1회 설정:
@@ -119,10 +119,11 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 
 | 경로 | 인증 | 설명 |
 |---|---|---|
-| `GET /how` | 없음 | 알림 동작 원리 설명 페이지 (HTML) |
+| `GET /` | 없음 | 알림 동작 원리 설명 페이지 (HTML) |
+| `GET /how`, `GET /how/` | 없음 | `/`로 리다이렉트 (301, 예전 주소 호환) |
 | `GET /recent` | 없음 | 최근 변경된 조례 목록 (HTML, 공포일자 최신순 최대 100건). `?region=전북\|전주\|경남\|창원`, 없으면 전체 |
 | `GET /api/recent` | 없음 | 위 목록의 JSON. `region` 동일, 모르는 지역은 400. `kind`: `new`(신규 감지) / `amended`(개정 감지) / `recent`(최근 공포, `detectedAt`은 `null`) |
-| `GET /` | 없음 | 상태 요약 (베이스라인 여부, 마지막 실행, 카운트) |
+| `GET /status` | 없음 | 상태 요약 (베이스라인 여부, 마지막 실행, 카운트) |
 | `POST /telegram` | 텔레그램 `secret_token` 헤더 | 웹훅 수신 |
 | `POST /admin/run-monitor` | `x-admin-key` | 모니터링 1회 수동 실행 (`npm run once` 대응) |
 | `POST /admin/import` | `x-admin-key` | 레거시 JSON 상태 이관 |

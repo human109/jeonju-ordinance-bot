@@ -18,6 +18,27 @@ export function escapeHtml(str) {
 }
 
 /**
+ * 사용자에게 보여줄 조례 원문 주소. API의 자치법규상세링크에는 API 키(OC)가 들어 있고,
+ * 키를 빼면 인증이 필요한 주소라 열리지 않을 수 있으므로 일련번호로 공개 주소를 만든다.
+ * @param {string} id 자치법규일련번호
+ * @returns {string} 일련번호가 없으면 빈 문자열
+ */
+export function ordinanceUrl(id) {
+  return id ? `https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=${encodeURIComponent(id)}` : '';
+}
+
+/**
+ * 로그에 남길 문자열에서 API 키를 가린다 (OC 파라미터와 키 값 자체).
+ * @param {string} text
+ * @param {string} [oc] API 키
+ * @returns {string}
+ */
+export function redactOc(text, oc) {
+  const masked = String(text ?? '').replace(/\bOC=[^&"'\s<]*/gi, 'OC=***');
+  return oc ? masked.replaceAll(oc, '***').replaceAll(encodeURIComponent(oc), '***') : masked;
+}
+
+/**
  * Convert an articleDiff preview string (using {+added+} / [-removed-] markers)
  * into Telegram-safe HTML, escaping the surrounding text while rendering the
  * markers as <b>/<s> tags.

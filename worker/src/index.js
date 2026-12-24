@@ -26,8 +26,13 @@ export default {
     const url = new URL(request.url);
 
     // Static explainer: how a change becomes a Telegram alert
-    if ((url.pathname === '/how' || url.pathname === '/how/') && request.method === 'GET') {
+    if (url.pathname === '/' && request.method === 'GET') {
       return new Response(GUIDE_HTML, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+    }
+
+    // 설명 페이지의 예전 주소. 이미 공유된 링크가 깨지지 않게 한다.
+    if ((url.pathname === '/how' || url.pathname === '/how/') && request.method === 'GET') {
+      return Response.redirect(`${url.origin}/`, 301);
     }
 
     // 최근 변경된 조례 (?region=전북|전주|경남|창원, 없으면 전체)
@@ -46,7 +51,7 @@ export default {
     }
 
     // Status (no secrets exposed)
-    if (url.pathname === '/' && request.method === 'GET') {
+    if (url.pathname === '/status' && request.method === 'GET') {
       const agent = await getAgent(env);
       return Response.json(await agent.getStatus());
     }

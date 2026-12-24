@@ -1,4 +1,4 @@
-// /how와 /recent가 함께 쓰는 색, 글꼴, 여백.
+// /와 /recent가 함께 쓰는 색, 글꼴, 여백.
 export const BASE_CSS = `  :root {
     --bg: #f7f8fa; --card: #ffffff; --text: #1c2330; --muted: #5d6778;
     --line: #dde2ea; --accent: #2563eb; --accent-bg: #e8f0fe;
@@ -30,7 +30,7 @@ export const BASE_CSS = `  :root {
   footer { margin-top: 40px; color: var(--muted); font-size: .88rem; }
 `;
 
-// Static explainer page served at GET /how — how an ordinance change becomes a Telegram alert.
+// Static explainer page served at GET / — how an ordinance change becomes a Telegram alert.
 export const GUIDE_HTML = `<!doctype html>
 <html lang="ko">
 <head>

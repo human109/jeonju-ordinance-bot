@@ -5,7 +5,7 @@
 import { fetchOrdinancePage, fetchOrdinanceDetail } from './lawApi.js';
 import { toSnapshot, diffArticles } from './articleDiff.js';
 import { sendTelegramMessage, sleep } from './telegram.js';
-import { escapeHtml, formatArticleChangesSummary } from './format.js';
+import { escapeHtml, formatArticleChangesSummary, ordinanceUrl } from './format.js';
 
 // 기본값은 Cloudflare Workers Free 플랜(호출당 외부 요청 50개)에 맞춘다. 계산 근거는 ARCHITECTURE.md 3.5 참고.
 const DEFAULT_MAX_REQUESTS = 45;
@@ -60,7 +60,6 @@ function toRecord(ordinance) {
 
 /**
  * 공개 페이지(/recent)에 보여줄 변경 기록.
- * API의 자치법규상세링크에는 API 키(OC)가 들어 있을 수 있으므로 쓰지 않고, 일련번호로 링크를 만든다.
  * @param {'new'|'amended'|'recent'} kind 감지한 신규 / 감지한 개정 / 감지하지 않았지만 최근에 공포된 조례
  */
 function toChange(ordinance, kind, detectedAt) {
@@ -73,7 +72,7 @@ function toChange(ordinance, kind, detectedAt) {
     revision: ordinance.revisionType || '',
     promDate: ordinance.promDate || '',
     promNo: ordinance.promNo || '',
-    url: `https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=${encodeURIComponent(ordinance.id)}`,
+    url: ordinanceUrl(ordinance.id),
     detectedAt,
   };
 }
@@ -160,6 +159,7 @@ function classify(ordinance, { item, mode, boundary, records, page, rank, confir
   return { type: 'change', previous };
 }
 
+// 이전 버전이 저장한 재시도 항목의 url에는 API 키가 있을 수 있으므로, 링크는 ordinance.url이 아니라 일련번호로 만든다.
 function buildMessage(item, itemKey, ordinance, isAmendment, changesSummary) {
   const label = isAmendment ? '✏️ 개정' : '🆕 신규 제정';
   const itemName = item.name || itemKey;
@@ -168,7 +168,7 @@ function buildMessage(item, itemKey, ordinance, isAmendment, changesSummary) {
     `• <b>지자체</b>: ${escapeHtml(ordinance.orgName || itemName)}\n` +
     `• <b>구분</b>: ${escapeHtml(ordinance.type || '자치법규')}\n` +
     `• <b>공포일자</b>: ${escapeHtml(ordinance.promDate) || '미지정'} (공포번호: ${escapeHtml(ordinance.promNo) || '미지정'})\n\n` +
-    `🔗 <a href="${escapeHtml(ordinance.url)}">국가법령정보센터에서 확인하기</a>`;
+    `🔗 <a href="${escapeHtml(ordinanceUrl(ordinance.id))}">국가법령정보센터에서 확인하기</a>`;
   return changesSummary ? `${message}\n\n${changesSummary}` : message;
 }
 
