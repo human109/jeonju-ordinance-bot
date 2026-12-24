@@ -9,9 +9,9 @@ function getAgent(env) {
   return getAgentByName(env.COUNCIL_AGENT, 'main');
 }
 
-/** ADMIN_API_KEY가 있으면 그 값만, 없으면 기존처럼 웹훅 시크릿을 관리자 키로 받는다. */
+/** ADMIN_API_KEY(또는 기존 ADMIN_KEY)가 있으면 그 값만, 없으면 웹훅 시크릿을 관리자 키로 받는다. */
 function isAdmin(request, env) {
-  const adminKey = env.ADMIN_API_KEY || env.TELEGRAM_WEBHOOK_SECRET;
+  const adminKey = env.ADMIN_API_KEY || env.ADMIN_KEY || env.TELEGRAM_WEBHOOK_SECRET;
   if (!adminKey) return false;
   if (adminKey === env.TELEGRAM_WEBHOOK_SECRET) {
     console.warn('[Admin] 관리자 키로 웹훅 시크릿을 함께 쓰고 있습니다. 별도의 ADMIN_API_KEY 설정을 권장합니다.');
