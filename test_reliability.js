@@ -22,6 +22,7 @@ beforeEach(async () => {
   process.env.TELEGRAM_CHAT_ID = 'chat_a';
   delete process.env.LIST_MAX_PAGES;
   delete process.env.ARTICLE_BACKFILL_LIMIT;
+  delete process.env.MAX_EXTERNAL_REQUESTS;
   world.reset();
   config = { watchList: [] };
 });
@@ -39,6 +40,7 @@ defineReliabilityTests({
     return monitor();
   },
   async seedLegacyState(state) { await fs.writeFile('state.json', JSON.stringify(state)); },
+  async seedSubscribers(subscribers) { await fs.writeFile('subscribers.json', JSON.stringify(subscribers)); },
   async savedPromKey(itemKey, serial) { return (await readJson('state.json'))[itemKey]?.[serial]; },
   async savedSnapshot(serial) { return (await readJson('articles_state.json').catch(() => ({})))[serial]; },
 });
@@ -53,8 +55,17 @@ test('로컬: 상태 파일의 __meta는 감시 항목 데이터와 섞이지 �
   assert.ok(state.__meta.baselines['항목'].at);
 });
 
+test('로컬: 기본 설정에서는 외부 요청 한도 없이 한 번에 기준선을 완료한다', async () => {
+  config.watchList = [{ name: '항목', org: '1' }];
+  world.list['1'] = Array.from({ length: 6000 }, (_, i) => world.ordinance({ serial: `s${i}` }));
+  await fs.writeFile('config.json', JSON.stringify(config));
+  const summary = await monitor();
+  assert.deepEqual(summary.baselined, ['항목']);
+  assert.equal(world.listCalls.length, 60);
+});
+
 test('로컬판과 Worker판의 공용 모듈은 내용이 같다', async () => {
-  for (const file of ['monitorCore.js', 'format.js', 'articleDiff.js']) {
+  for (const file of ['monitorCore.js', 'format.js', 'articleDiff.js', 'subscriptions.js']) {
     const read = (dir) => fs.readFile(new URL(`./${dir}/${file}`, import.meta.url), 'utf-8');
     assert.equal(await read('worker/src'), await read('src'), file);
   }

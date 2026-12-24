@@ -16,6 +16,7 @@ registerHooks({
 const { default: worker, CouncilAgent } = await import('./src/index.js');
 const { default: config } = await import('./src/config.js');
 
+const deployedWatchList = config.watchList;
 const world = createFakeWorld();
 let env;
 let agent;
@@ -29,7 +30,7 @@ globalThis.fetch = async (input, init) => {
   }
   if (url.hostname === 'api.telegram.org') {
     try { return Response.json(world.handleTelegram(JSON.parse(init.body))); }
-    catch { return Response.json({ ok: false }, { status: 500 }); }
+    catch (error) { return Response.json({ ok: false }, { status: error.status ?? 500 }); }
   }
   if (url.hostname === 'www.law.go.kr') return Response.json(world.handleLawApi(url.href, Object.fromEntries(url.searchParams)));
   throw new Error(`예상하지 못한 외부 호출: ${url.hostname}`);
@@ -55,6 +56,7 @@ defineReliabilityTests({
   setEnv(key, value) { env[key] = value; },
   run() { return agent.monitor(); },
   async seedLegacyState(state) { agent.importLegacyState({ state }); },
+  async seedSubscribers(subscribers) { agent.importLegacyState({ subscribers }); },
   async savedPromKey(itemKey, serial) {
     return agent.sql`SELECT prom_key FROM ordinance_state WHERE item_key = ${itemKey} AND ordinance_id = ${serial}`[0]?.prom_key;
   },
@@ -67,17 +69,29 @@ defineReliabilityTests({
 const post = (path, headers = {}, body = {}) => worker.fetch(
   new Request(`https://worker.test${path}`, { method: 'POST', headers, body: JSON.stringify(body) }), env);
 
-test('관리자 API는 ADMIN_API_KEY만 받고 웹훅 시크릿은 거부한다', async () => {
+test('관리자 API: ADMIN_API_KEY가 있으면 그 값만 받는다', async () => {
   assert.equal((await post('/admin/import', { 'x-admin-key': 'webhook-value' })).status, 403);
   assert.equal((await post('/admin/import', { 'x-admin-key': 'admin-value' })).status, 200);
 });
 
-test('ADMIN_API_KEY가 없거나 웹훅 시크릿과 같으면 관리자 API를 닫는다', async () => {
+test('관리자 API: ADMIN_API_KEY가 없으면 기존 키로 동작하고, 값 노출 없이 분리를 권장한다', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
   delete env.ADMIN_API_KEY;
-  assert.equal((await post('/admin/import', { 'x-admin-key': 'webhook-value' })).status, 403);
+  assert.equal((await post('/admin/import', { 'x-admin-key': 'webhook-value' })).status, 200);
+  assert.equal((await post('/admin/import', { 'x-admin-key': 'other' })).status, 403);
   assert.equal((await post('/admin/import')).status, 403);
   env.ADMIN_API_KEY = env.TELEGRAM_WEBHOOK_SECRET;
-  assert.equal((await post('/admin/import', { 'x-admin-key': 'webhook-value' })).status, 403);
+  assert.equal((await post('/admin/import', { 'x-admin-key': 'webhook-value' })).status, 200);
+  const logged = warn.mock.calls.map((c) => c.arguments.join(' '));
+  assert.ok(logged.length > 0 && logged.every((line) => /ADMIN_API_KEY/.test(line) && !line.includes('webhook-value')));
+});
+
+test('관리자 API: 키가 하나도 설정되지 않았으면 닫는다', async () => {
+  delete env.ADMIN_API_KEY;
+  delete env.TELEGRAM_WEBHOOK_SECRET;
+  assert.equal((await post('/admin/import')).status, 403);
+  assert.equal((await post('/admin/import', { 'x-admin-key': 'undefined' })).status, 403);
+  assert.equal((await post('/admin/import', { 'x-admin-key': '' })).status, 403);
 });
 
 test('웹훅은 웹훅 시크릿만 받고, 등록할 때도 웹훅 시크릿을 보낸다', async () => {
@@ -102,4 +116,106 @@ test('로컬 새 형식 state.json(__meta 포함)을 이관하면 기준선과 �
   await agent.monitor();
   assert.equal(world.sent.length, 0);
   assert.equal(agent.sql`SELECT COUNT(*) AS n FROM ordinance_state WHERE item_key = '__meta'`[0].n, 0);
+});
+
+// --- 실제 배포 설정 (전북·전주·경남·창원) ---
+const [JEONBUK, JEONJU, GYEONGNAM, CHANGWON] = ['6540000', '6540000/전주시', '6480000', '6480000/5670000'];
+const bulk = (count, prefix, org) => Array.from({ length: count }, (_, i) => world.ordinance({
+  serial: `${prefix}${10000 + i}`, title: `${org} 조례 ${i}`, org, date: String(20251231 - i), no: String(90000 - i),
+}));
+const useDeployedConfig = () => {
+  config.watchList = deployedWatchList;
+  world.list[JEONBUK] = bulk(3000, 'jb', '전북특별자치도');
+  world.list[JEONJU] = bulk(700, 'jj', '전주시');
+  world.list[GYEONGNAM] = bulk(3000, 'gn', '경상남도');
+  world.list[CHANGWON] = bulk(600, 'cw', '창원시');
+};
+const command = (chatId, text) => agent.handleTelegramUpdate({ message: { text, chat: { id: chatId } } });
+const lastReply = () => world.sent.at(-1).text;
+const seedAll = async () => { for (let i = 0; i < 12; i++) await agent.monitor(); };
+
+test('배포 설정: 네 지역 기준선을 기본값으로 실행당 45건 이하로 나눠 수집하고 알림은 없다', async () => {
+  useDeployedConfig();
+  const done = [];
+  for (let i = 0; i < 12; i++) {
+    const before = world.requests();
+    done.push(...(await agent.monitor()).baselined);
+    assert.ok(world.requests() - before <= 45, `${world.requests() - before}건`);
+  }
+  assert.equal(done.length, 4);
+  assert.equal(world.attempts.length, 0);
+  assert.equal(agent.getStatus().baselineDone, true);
+  const changwon = world.listCalls.find((c) => c.sborg);
+  assert.deepEqual([changwon.org, changwon.sborg], ['6480000', '5670000']);
+});
+
+test('배포 설정: 수신자가 많은 알림이 몰려도 기본 한도 45건을 넘지 않는다', async () => {
+  useDeployedConfig();
+  await seedAll();
+  env.TELEGRAM_CHAT_ID = Array.from({ length: 30 }, (_, i) => `c${i}`).join();
+  world.list[JEONJU] = [1, 2].map((n) => world.ordinance({ serial: `n${n}`, date: `2026030${n}` })).concat(world.list[JEONJU]);
+  for (let i = 0; i < 3; i++) {
+    const before = world.requests();
+    await agent.monitor();
+    assert.ok(world.requests() - before <= 45);
+  }
+  assert.equal(world.sent.length, 60);
+});
+
+test('잘못된 MAX_EXTERNAL_REQUESTS 값은 안전한 기본값으로 처리한다', async () => {
+  useDeployedConfig();
+  env.MAX_EXTERNAL_REQUESTS = 'abc';
+  assert.equal((await agent.monitor()).requests.limit, 45);
+});
+
+test('구독 명령: 지역 이름으로 구독하고 그 지역만 받는다', async () => {
+  useDeployedConfig();
+  await seedAll();
+  await command(7, '/subscribe 창원');
+  assert.match(lastReply(), /창원시 전체 조례/);
+  await command(8, '/구독 경남');
+  assert.match(lastReply(), /경상남도 전체 조례/);
+  await command(9, '/subscribe 전주시');
+  assert.match(lastReply(), /전주시 전체 조례/);
+  await command(9, '/subscribe 없는지역');
+  assert.match(lastReply(), /번호나 지역/);
+  world.sent.length = 0;
+  world.list[CHANGWON].unshift(world.ordinance({ serial: 'cwnew', title: '창원시 새 조례', org: '창원시', date: '20260301' }));
+  await agent.monitor();
+  assert.deepEqual(world.sent.map((m) => String(m.chat_id)), ['7']);
+  await command(7, '/unsubscribe 창원');
+  assert.match(lastReply(), /해지/);
+});
+
+test('기존 all 구독자는 전북·전주 구독으로 이관되고, 새 all 구독은 네 지역 모두를 뜻한다', async () => {
+  config.watchList = deployedWatchList;
+  agent.importLegacyState({ subscribers: { all: ['5'] } });
+  await command(5, '/subscribe');
+  assert.match(lastReply(), /✅ 1\. 전북[^\n]*\n✅ 2\. 전주[^\n]*\n3\. 경상남도[^\n]*\n4\. 창원시/);
+  await command(5, '/unsubscribe 전북');
+  assert.match(lastReply(), /해지/);
+  await command(6, '/subscribe all');
+  const keys = (id) => agent.sql`SELECT item_key FROM subscriptions WHERE chat_id = ${id}`.map((r) => r.item_key).sort();
+  assert.deepEqual(keys('5'), ['전주시 전체 조례']);
+  assert.equal(keys('6').length, 4);
+  await command(6, '/unsubscribe all');
+  assert.deepEqual(keys('6'), []);
+});
+
+test('/how 안내에 지역 선택 구독 방법이 있다', async () => {
+  const html = await (await worker.fetch(new Request('https://worker.test/how'), env)).text();
+  assert.match(html, /창원/);
+  assert.match(html, /\/subscribe 창원/);
+});
+
+test('수집 도중의 로컬 state.json을 이관하면 진행 위치부터 이어받는다', async () => {
+  config.watchList = [{ name: '항목', org: '1' }];
+  world.list['1'] = bulk(300, 'x', '전주시');
+  const records = Object.fromEntries(world.list['1'].slice(0, 200).map((o) => [o.자치법규일련번호, `${o.공포일자}-${o.공포번호}`]));
+  agent.importLegacyState({ state: { 항목: records, __meta: { progress: { 항목: {
+    mode: 'baseline', scope: '["1","","","",""]', nextPage: 3, totalPages: 3, boundary: '20251132',
+    head: '300|x10000|20251231-90000', retry: [], backfillCursor: '',
+  } } } } });
+  assert.deepEqual((await agent.monitor()).baselined, ['항목']);
+  assert.deepEqual(world.listCalls.map((c) => c.page), [1, 3]);
 });

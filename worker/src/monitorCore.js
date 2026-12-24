@@ -2,13 +2,18 @@
 //
 // ⚠️ src/monitorCore.js 와 worker/src/monitorCore.js 는 내용이 완전히 같아야 한다.
 //    한쪽을 고치면 다른 쪽에도 복사할 것 (test_reliability.js가 일치 여부를 검사).
-import { fetchOrdinancePages, fetchOrdinanceDetail } from './lawApi.js';
+import { fetchOrdinancePage, fetchOrdinanceDetail } from './lawApi.js';
 import { toSnapshot, diffArticles } from './articleDiff.js';
 import { sendTelegramMessage, sleep } from './telegram.js';
 import { escapeHtml, formatArticleChangesSummary } from './format.js';
 
-const DEFAULT_MAX_PAGES = 200;
-const DEFAULT_BACKFILL_LIMIT = 20;
+// 기본값은 Cloudflare Workers Free 플랜(호출당 외부 요청 50개)에 맞춘다. 계산 근거는 ARCHITECTURE.md 3.5 참고.
+const DEFAULT_MAX_REQUESTS = 45;
+const DEFAULT_MAX_PAGES = 6;
+const DEFAULT_BACKFILL_LIMIT = 10;
+const REQUESTS_PER_ALERT = 3;          // 본문 조회 최대 2건(새 본문, 개정 전 본문) + 발송 1건
+const MAX_CONSECUTIVE_SEND_FAILURES = 2;
+const MAX_RETRY_BACKLOG = 100;         // 미발송 변경이 이만큼 쌓인 항목은 뒤 페이지 조회를 멈춘다
 const MAX_CONSECUTIVE_BACKFILL_FAILURES = 3;
 const SEND_INTERVAL_MS = 200;
 const DELIVERY_RETENTION_DAYS = 365;
@@ -74,48 +79,56 @@ function isOlder(promKey, thanPromKey) {
 }
 
 /**
- * 조회 결과를 이전 기록과 비교해 조용히 기록할 것과 알릴 것으로 나눈다.
- *
+ * 항목별 진행 상태. 목록 조회를 여러 실행에 나눠 이어받기 위해 저장한다.
+ *  - mode, scope: 진행 중인 수집의 종류와 감시 범위
+ *  - nextPage:    다음에 조회할 페이지 (1페이지는 매 실행 조회하므로 2부터 순환)
+ *  - totalPages:  마지막으로 확인한 전체 페이지 수
+ *  - head:        마지막으로 본 1페이지의 맨 앞. 바뀌었으면 페이지 경계가 밀렸을 수 있다.
+ *  - boundary:    수집을 시작할 때 1페이지에서 가장 늦은 순위의 공포일자.
+ *                 이보다 늦은 날짜는 그때 1페이지에 모두 있었으므로, 처음 보이면 새로 등록된 것이다.
+ *  - retry:       감지했지만 아직 모든 수신자에게 보내지 못한 조례
+ *  - backfillCursor: 마지막으로 조문을 저장하려 한 일련번호
+ */
+function newProgress(mode, scope, previous) {
+  return {
+    mode, scope, nextPage: 2, totalPages: 0, head: '', boundary: '',
+    retry: previous?.retry ?? [], backfillCursor: previous?.backfillCursor ?? '',
+  };
+}
+
+/**
  * mode:
- *  - baseline: 기록이 전혀 없는 항목. 전체 조회가 끝나야 무음으로 기록한다.
+ *  - baseline: 기록이 전혀 없는 항목. 모든 페이지를 볼 때까지 무음으로 기록한다.
  *  - migrate:  첫 페이지만 기록하던 이전 버전의 상태. 이전 버전이 보던 범위(display) 안의
  *              새 조례만 알리고 그 뒤는 무음으로 기록한다.
  *  - extend:   감시 조건이 바뀐 항목. 처음 보는 조례는 무음으로 기록한다.
  *  - normal:   기준선이 완료된 항목.
  */
-function planItem({ item, baseline, records, fetched }) {
-  let mode = 'normal';
-  if (!baseline) mode = records.size > 0 ? 'migrate' : 'baseline';
-  else if (baseline.scope !== scopeOf(item)) mode = 'extend';
+function modeOf({ baseline, progress, records, scope }) {
+  if (baseline) return baseline.scope === scope ? 'normal' : 'extend';
+  if (progress) return progress.mode === 'baseline' ? 'baseline' : 'migrate';
+  return records.size > 0 ? 'migrate' : 'baseline';
+}
 
-  const plan = { mode, silent: [], changes: [], completesBaseline: mode !== 'normal' && fetched.complete };
-  if (mode === 'baseline' && !fetched.complete) return plan;
+/** 조례 하나를 무음 기록('silent') / 알림('change') / 변화 없음(null)으로 나눈다. */
+function classify(ordinance, { item, mode, boundary, records, page, rank, confirmed }) {
+  const promKey = promKeyOf(ordinance);
+  const known = records.get(ordinance.id);
+  if (known) {
+    if (known.promKey !== promKey) return { type: 'change', previous: known };
+    const record = toRecord(ordinance);
+    return record.ordinId !== known.ordinId || record.nameKey !== known.nameKey ? { type: 'silent' } : null;
+  }
 
-  const legacyRange = item.display || 50;
-  fetched.items.forEach((ordinance, rank) => {
-    const promKey = promKeyOf(ordinance);
-    const known = records.get(ordinance.id);
+  const isNew = confirmed || mode === 'normal'
+    || (page === 1 && Boolean(boundary) && ordinance.promDate > boundary)
+    || (page === 1 && mode === 'migrate' && rank < (item.display || 50));
+  if (!isNew && mode === 'baseline') return { type: 'silent' };
 
-    if (known) {
-      if (known.promKey !== promKey) {
-        plan.changes.push({ ordinance, previous: known });
-      } else {
-        const record = toRecord(ordinance);
-        if (record.ordinId !== known.ordinId || record.nameKey !== known.nameKey) plan.silent.push(record);
-      }
-      return;
-    }
-
-    const previous = mode === 'baseline' ? null : findPreviousRevision(ordinance, records);
-    const alreadyKnownRevision = previous
-      && (previous.promKey === promKey || isOlder(promKey, previous.promKey));
-    const preexisting = !previous
-      && (mode === 'baseline' || mode === 'extend' || (mode === 'migrate' && rank >= legacyRange));
-
-    if (alreadyKnownRevision || preexisting) plan.silent.push(toRecord(ordinance));
-    else plan.changes.push({ ordinance, previous });
-  });
-  return plan;
+  const previous = findPreviousRevision(ordinance, records);
+  if (previous && (previous.promKey === promKey || isOlder(promKey, previous.promKey))) return { type: 'silent' };
+  if (!isNew && !(previous && isOlder(previous.promKey, promKey))) return { type: 'silent' };
+  return { type: 'change', previous };
 }
 
 function buildMessage(item, itemKey, ordinance, isAmendment, changesSummary) {
@@ -136,36 +149,59 @@ function parseLimit(value, fallback, min) {
   return Number.isInteger(parsed) && parsed >= min ? parsed : fallback;
 }
 
+/** 실행당 외부 요청 수를 센다. 외부 요청을 하기 전에 반드시 take()가 true인지 확인한다. */
+function createBudget(limit) {
+  return {
+    limit,
+    used: 0,
+    get remaining() { return limit - this.used; },
+    take() {
+      if (this.used >= limit) return false;
+      this.used++;
+      return true;
+    },
+  };
+}
+
+const rotate = (list, start) => [...list.slice(start), ...list.slice(0, start)];
+
 /**
- * 모니터링 1회 실행.
+ * 모니터링 1회 실행. 외부 요청은 아래 순서로 쓰고, 한도에 닿으면 멈춘 곳을 저장해 다음 실행이 이어받는다.
+ *   1) 모든 항목의 첫 페이지(최신순)  2) 변경 알림  3) 나머지 페이지  4) 뒤 페이지에서 찾은 알림  5) 조문 저장
+ *
  * @param {Object} options
  * @param {Object[]} options.watchList
  * @param {Object} options.store 상태 저장소 (src/fileStore.js, worker/src/sqlStore.js 참고)
  * @param {string} options.lawOc
  * @param {string} options.token
  * @param {(item: Object, itemKey: string) => string[]} options.recipientsFor
- * @param {string|number} [options.maxPages] 항목당 최대 조회 페이지 (100건/페이지)
+ * @param {string|number} [options.maxRequests] 실행당 외부 요청 상한 (0 = 무제한)
+ * @param {string|number} [options.maxPages] 실행당·항목당 조회 페이지 상한 (100건/페이지, 첫 페이지 포함)
  * @param {string|number} [options.backfillLimit] 실행당 조문 스냅샷 저장 건수
  * @returns {Promise<Object>} 실행 요약
  */
 export async function runMonitor({ watchList, store, lawOc, token, recipientsFor, ...limits }) {
-  const maxPages = parseLimit(limits.maxPages, DEFAULT_MAX_PAGES, 1);
+  const budget = createBudget(parseLimit(limits.maxRequests, DEFAULT_MAX_REQUESTS, 0) || Infinity);
+  const maxPages = parseLimit(limits.maxPages, DEFAULT_MAX_PAGES, 2);
   const backfillLimit = parseLimit(limits.backfillLimit, DEFAULT_BACKFILL_LIMIT, 0);
 
-  const fetchedByItem = new Map();
   const details = new Map();  // 같은 조례가 여러 항목에 걸려도 본문 비교는 한 번만
   const pending = new Set();  // 이번 실행에서 일부라도 발송하지 못한 변경
   const changed = new Set();
   const baselined = [];
+  const failedItems = [];
+  const blockedChats = new Set();
+  const sendFailures = new Map(); // chatId -> 연속 실패 횟수
   let alertsSent = 0;
   let alertsFailed = 0;
+  let alertsDeferred = 0;
 
   async function describeChange(eventKey, ordinance, previous) {
     if (details.has(eventKey)) return details.get(eventKey);
     let before = await store.getSnapshot(previous?.serial ?? ordinance.id);
-    const articles = await fetchOrdinanceDetail(lawOc, ordinance.id);
+    const articles = budget.take() ? await fetchOrdinanceDetail(lawOc, ordinance.id) : null;
     const after = articles ? toSnapshot(articles) : null;
-    if (previous && previous.serial !== ordinance.id && isEmpty(before)) {
+    if (previous && previous.serial !== ordinance.id && isEmpty(before) && budget.take()) {
       // 일련번호가 바뀌었다면 이전 일련번호로 개정 전 본문을 조회해 볼 수 있다.
       before = toSnapshot((await fetchOrdinanceDetail(lawOc, previous.serial)) ?? []);
     }
@@ -175,140 +211,291 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
     return detail;
   }
 
-  /** 모든 수신자에게 보낸 뒤에만 상태를 확정한다. 실패한 수신자는 다음 실행에서 다시 시도한다. */
+  /** @returns {Promise<'sent'|'blocked'|'failed'>} */
+  async function send(chatId, text) {
+    let outcome = 'failed';
+    try {
+      if ((await sendTelegramMessage(token, chatId, text))?.ok === true) outcome = 'sent';
+    } catch (error) {
+      // sendTelegramMessage가 이미 로그를 남겼다. 403은 봇 차단·추방이라 재시도해도 소용없다.
+      if ((error.status ?? error.response?.status) === 403) outcome = 'blocked';
+    }
+    await sleep(SEND_INTERVAL_MS);
+    return outcome;
+  }
+
+  /** 모든 수신자에게 보낸 뒤에만 상태를 확정한다. 남은 수신자는 다음 실행에서 다시 시도한다. */
   async function deliver(eventKey, { ordinance, hits }) {
+    hits.sort((a, b) => a.target.index - b.target.index);
     const previous = hits.find((hit) => hit.previous)?.previous ?? null;
     const isAmendment = Boolean(previous) || /개정/.test(ordinance.revisionType || '');
     console.log(`[Monitor] ✨ UPDATE DETECTED (${isAmendment ? '개정' : '신규'}): [${ordinance.orgName}] ${ordinance.title} (${promKeyOf(ordinance)})`);
     changed.add(eventKey);
 
-    const { after, summary } = await describeChange(eventKey, ordinance, previous);
-    const recipients = new Map();
-    for (const { item, itemKey } of hits) {
-      for (const chatId of recipientsFor(item, itemKey)) {
-        if (!recipients.has(String(chatId))) recipients.set(String(chatId), { item, itemKey });
-      }
-    }
-
     const ordinanceKey = ordinanceKeyOf(ordinance);
     const promKey = promKeyOf(ordinance);
-    let failed = 0;
-    for (const [chatId, { item, itemKey }] of recipients) {
-      if (await store.hasDelivery(chatId, ordinanceKey, promKey)) continue;
-      let delivered = false;
-      try {
-        const result = await sendTelegramMessage(token, chatId, buildMessage(item, itemKey, ordinance, isAmendment, summary));
-        delivered = result?.ok === true;
-      } catch {
-        // sendTelegramMessage가 이미 로그를 남겼다.
+    const waiting = new Map(); // 아직 받지 못한 수신자 -> 감시 항목
+    for (const { target } of hits) {
+      for (const chatId of recipientsFor(target.item, target.itemKey).map(String)) {
+        if (waiting.has(chatId) || blockedChats.has(chatId)) continue;
+        if (!(await store.hasDelivery(chatId, ordinanceKey, promKey))) waiting.set(chatId, target);
       }
-      if (delivered) {
-        alertsSent++;
-        await store.addDelivery(chatId, ordinanceKey, promKey, new Date().toISOString());
-        await store.flush();
-      } else {
-        failed++;
-      }
-      await sleep(SEND_INTERVAL_MS);
     }
 
-    if (failed > 0) {
-      alertsFailed += failed;
+    const hadRecipients = waiting.size > 0;
+    let deferred = false;
+    for (const [chatId, { item, itemKey }] of waiting) {
+      // 계속 실패하는 수신자가 예산을 다 쓰지 않도록 이번 실행에서는 그만 시도한다.
+      if ((sendFailures.get(chatId) ?? 0) >= MAX_CONSECUTIVE_SEND_FAILURES) continue;
+      if (budget.remaining < (details.has(eventKey) ? 1 : REQUESTS_PER_ALERT)) {
+        deferred = true;
+        break;
+      }
+      const { summary } = await describeChange(eventKey, ordinance, previous);
+      budget.take();
+      const outcome = await send(chatId, buildMessage(item, itemKey, ordinance, isAmendment, summary));
+      if (outcome === 'failed') {
+        sendFailures.set(chatId, (sendFailures.get(chatId) ?? 0) + 1);
+        continue;
+      }
+      waiting.delete(chatId);
+      if (outcome === 'blocked') {
+        blockedChats.add(chatId);
+        console.warn('[Monitor] 봇을 차단했거나 내보낸 수신자를 건너뜁니다 (403).');
+        continue;
+      }
+      alertsSent++;
+      sendFailures.delete(chatId);
+      await store.addDelivery(chatId, ordinanceKey, promKey, new Date().toISOString());
+      await store.flush();
+    }
+
+    if (waiting.size > 0) {
       pending.add(eventKey);
-      console.error(`[Monitor] ❌ ${failed}명에게 발송 실패 — 다음 실행에서 재시도: ${ordinance.title}`);
+      if (deferred) {
+        alertsDeferred += waiting.size;
+        console.log(`[Monitor] ⏸️ 외부 요청 한도 — ${waiting.size}명은 다음 실행에서 발송: ${ordinance.title}`);
+      } else {
+        alertsFailed += waiting.size;
+        console.error(`[Monitor] ❌ ${waiting.size}명에게 발송 실패 — 다음 실행에서 재시도: ${ordinance.title}`);
+      }
       return;
     }
 
+    const after = details.get(eventKey)?.after;
     if (!isEmpty(after)) await store.putSnapshot(ordinance.id, after);
-    // 본문 조회 실패: 낡은 스냅샷을 지워 아래 backfill이 새 본문을 채우게 한다.
-    else if (after === null && previous?.serial === ordinance.id) await store.deleteSnapshot(ordinance.id);
-    for (const { itemKey } of hits) await store.putRecords(itemKey, [toRecord(ordinance)]);
+    // 새 본문을 받지 못했거나(조회 실패) 받을 사람이 없어 조회하지 않았다면,
+    // 낡은 스냅샷을 지워 아래 조문 저장 단계가 새 본문을 채우게 한다.
+    else if (previous?.serial === ordinance.id && (after === null || (!hadRecipients && !details.has(eventKey)))) {
+      await store.deleteSnapshot(ordinance.id);
+    }
+    const record = toRecord(ordinance);
+    for (const { target } of hits) {
+      await store.putRecords(target.itemKey, [record]);
+      target.records.set(record.serial, record);
+      target.progress.retry = target.progress.retry.filter((o) => o.id !== ordinance.id || promKeyOf(o) !== promKey);
+      await store.setProgress(target.itemKey, target.progress);
+    }
     await store.flush();
   }
 
-  // 1차로 항목마다 첫 페이지(최신순)만 보고 알림을 먼저 보낸 뒤, 2차로 나머지 페이지를 조회한다.
-  // 뒤 페이지 조회가 실패하거나 호출 한도에 걸려도 최신 변경 알림은 나간다.
-  for (const pageLimit of [1, maxPages]) {
-    const events = new Map();
-    for (const [index, item] of watchList.entries()) {
-      const itemKey = item.name || `watch_${index}`;
-      const prior = fetchedByItem.get(index);
-      if (prior?.complete || prior?.error) continue;
-
-      const fetched = await fetchOrdinancePages(lawOc, item, { maxPages: pageLimit, resume: prior });
-      fetchedByItem.set(index, fetched);
-      const plan = planItem({
-        item,
-        fetched,
-        baseline: await store.getBaseline(itemKey),
-        records: await store.getRecords(itemKey),
-      });
-
-      await store.putRecords(itemKey, plan.silent);
-      if (plan.completesBaseline) {
-        await store.setBaseline(itemKey, { at: new Date().toISOString(), scope: scopeOf(item) });
-        baselined.push(itemKey);
-        console.log(`[Monitor] 🛡️ "${itemKey}" 기준선 완료 (${fetched.items.length}건, ${plan.mode})`);
-      }
-      for (const { ordinance, previous } of plan.changes) {
-        const eventKey = `${ordinance.id}|${promKeyOf(ordinance)}`;
-        if (!events.has(eventKey)) events.set(eventKey, { ordinance, hits: [] });
-        events.get(eventKey).hits.push({ item, itemKey, previous });
-      }
-    }
-    await store.flush();
-
-    const ordered = [...events].sort(([, a], [, b]) =>
-      (a.ordinance.promDate || '').localeCompare(b.ordinance.promDate || ''));
+  /** 새로 찾은 변경부터, 그다음 지난 실행에서 못 보낸 변경을 각각 공포일자 순으로 보낸다. */
+  async function deliverAll(events) {
+    const ordered = [...events].sort(([, a], [, b]) => Number(a.isRetry) - Number(b.isRetry)
+      || (a.ordinance.promDate || '').localeCompare(b.ordinance.promDate || ''));
     for (const [eventKey, event] of ordered) {
       if (!pending.has(eventKey)) await deliver(eventKey, event);
     }
   }
 
-  // 첫 개정부터 조문을 비교할 수 있도록 현재 본문을 조금씩 저장한다.
+  /** 조회한 한 페이지를 분류해 무음 기록은 저장하고 변경은 events에 모은다. */
+  async function absorb(target, page, ordinances, events) {
+    const { item, itemKey, records, progress, seen } = target;
+    const oldRetryKeys = new Set(progress.retry.map((o) => `${o.id}|${promKeyOf(o)}`));
+    // 못 보낸 변경은 목록 위치와 상관없이 매 실행 다시 확인한다.
+    const candidates = page === 1 ? [...ordinances, ...progress.retry] : ordinances;
+    const silent = [];
+    const changes = [];
+    candidates.forEach((ordinance, rank) => {
+      if (!ordinance.id || seen.has(ordinance.id)) return;
+      seen.add(ordinance.id);
+      const eventKey = `${ordinance.id}|${promKeyOf(ordinance)}`;
+      const isRetry = oldRetryKeys.has(eventKey);
+      const result = classify(ordinance, {
+        item, records, page, rank, mode: target.mode, boundary: progress.boundary, confirmed: isRetry,
+      });
+      if (result?.type === 'silent') silent.push(toRecord(ordinance));
+      if (result?.type !== 'change') return;
+      changes.push(ordinance);
+      if (!events.has(eventKey)) events.set(eventKey, { ordinance, isRetry, hits: [] });
+      events.get(eventKey).hits.push({ target, previous: result.previous });
+    });
+
+    await store.putRecords(itemKey, silent);
+    for (const record of silent) records.set(record.serial, record);
+    progress.retry = page === 1 ? changes : [...progress.retry, ...changes];
+  }
+
+  /** 마지막 페이지까지 봤으면 기준선을 완료하고, 다음 순환을 위해 처음으로 돌린다. */
+  async function finishCycle(target) {
+    const { itemKey, progress, mode, scope } = target;
+    target.scanDone = true;
+    if (mode !== 'normal') {
+      await store.setBaseline(itemKey, { at: new Date().toISOString(), scope });
+      baselined.push(itemKey);
+      console.log(`[Monitor] 🛡️ "${itemKey}" 기준선 완료 (${target.records.size}건, ${mode})`);
+    }
+    target.progress = newProgress('normal', scope, progress);
+    target.progress.totalPages = progress.totalPages;
+  }
+
+  async function readFirstPage(target, events) {
+    const { item, itemKey, scope } = target;
+    const result = await fetchOrdinancePage(lawOc, item, 1);
+    if (result.error) {
+      failedItems.push(itemKey);
+      return;
+    }
+    target.records = await store.getRecords(itemKey);
+    const saved = await store.getProgress(itemKey);
+    target.mode = modeOf({ baseline: await store.getBaseline(itemKey), progress: saved, records: target.records, scope });
+    const resuming = saved?.scope === scope && saved.mode === target.mode;
+    target.progress = resuming ? saved : newProgress(target.mode, scope, saved);
+    target.ready = true;
+
+    const { totalCnt, items } = result;
+    const { progress } = target;
+    target.firstPage = { size: items.length, ids: new Set(items.map((o) => o.id)) };
+    progress.totalPages = Math.ceil(totalCnt / Math.max(1, items.length));
+    const head = `${totalCnt}|${items[0]?.id ?? ''}|${items[0] ? promKeyOf(items[0]) : ''}`;
+    if (target.mode !== 'normal' && progress.head && progress.head !== head) {
+      // 그사이 목록이 바뀌어 다음 페이지의 조례가 앞 페이지로 당겨졌을 수 있다. 한 페이지 겹쳐 읽는다.
+      progress.nextPage = Math.max(2, progress.nextPage - 1);
+    }
+    progress.head = head;
+
+    await absorb(target, 1, items, events);
+    progress.boundary ||= items.at(-1)?.promDate ?? '';
+    if (progress.nextPage > progress.totalPages) await finishCycle(target);
+    await store.setProgress(itemKey, target.progress);
+  }
+
+  async function readNextPage(target, events) {
+    const { item, itemKey, progress, firstPage } = target;
+    const page = progress.nextPage;
+    const { items, error } = await fetchOrdinancePage(lawOc, item, page);
+    const problem = error
+      ?? (items.every((o) => firstPage.ids.has(o.id)) ? '새 조례가 없음' : null)
+      ?? (page < progress.totalPages && items.length < firstPage.size ? `${items.length}건만 반환됨` : null);
+    if (problem) {
+      console.error(`[Monitor] "${itemKey}" ${page}/${progress.totalPages}페이지 조회 실패: ${problem}`);
+      failedItems.push(itemKey);
+      target.scanDone = true;
+      return;
+    }
+    await absorb(target, page, items, events);
+    progress.nextPage = page + 1;
+    target.pagesRead++;
+    if (progress.nextPage > progress.totalPages) await finishCycle(target);
+    await store.setProgress(itemKey, target.progress);
+  }
+
+  // 한도에 걸릴 때 늘 같은 항목이 밀리지 않도록 시작 항목을 실행마다 바꾼다.
+  const start = (Number(await store.getRotation()) || 0) % watchList.length;
+  const targets = rotate(watchList.map((item, index) => ({
+    index, item, itemKey: item.name || `watch_${index}`, scope: scopeOf(item),
+    seen: new Set(), pagesRead: 1, ready: false, scanDone: false,
+  })), start);
+
+  // 1) 첫 페이지. 항목이 아주 많아도 알림에 쓸 몫(절반)은 남긴다.
+  const firstPages = targets.slice(0, Math.max(1, Math.min(targets.length, Math.ceil(budget.limit / 2))));
+  await store.setRotation((start + (firstPages.length < targets.length ? firstPages.length : 1)) % watchList.length);
+  let events = new Map();
+  for (const target of firstPages) {
+    if (budget.take()) await readFirstPage(target, events);
+  }
+  await store.flush();
+
+  // 2) 최신 변경 알림
+  await deliverAll(events);
+
+  // 3) 나머지 페이지를 항목마다 한 장씩 번갈아 조회한다. 조문 저장 몫은 남겨 둔다.
+  const backfillReserve = Math.min(backfillLimit, Math.floor(budget.limit / 4));
+  const canScan = (t) => t.ready && !t.scanDone && t.pagesRead < maxPages
+    && !(Number.isFinite(budget.limit) && t.progress.retry.length >= MAX_RETRY_BACKLOG);
+  events = new Map();
+  for (let active = firstPages.filter(canScan); active.length > 0; active = active.filter(canScan)) {
+    for (const target of active) {
+      if (budget.remaining <= backfillReserve || !budget.take()) {
+        target.scanDone = true;
+        continue;
+      }
+      await readNextPage(target, events);
+    }
+  }
+  await store.flush();
+
+  // 4) 뒤 페이지에서 찾은 변경 알림
+  await deliverAll(events);
+
+  // 5) 첫 개정부터 조문을 비교할 수 있도록 현재 본문을 항목마다 한 건씩 번갈아 저장한다.
+  const ready = firstPages.filter((t) => t.ready);
   const snapshotIds = await store.getSnapshotIds();
+  const pendingIds = new Set(ready.flatMap((t) => t.progress.retry.map((o) => o.id)));
   const missing = new Set();
-  let checked = 0;
-  const failedItems = [];
-  for (const [index, fetched] of fetchedByItem) {
-    checked += fetched.items.length;
-    if (!fetched.complete) failedItems.push(watchList[index].name || `watch_${index}`);
-    for (const ordinance of fetched.items) {
-      if (!snapshotIds.has(ordinance.id) && !pending.has(`${ordinance.id}|${promKeyOf(ordinance)}`)) {
-        missing.add(ordinance.id);
+  const queues = ready.map((target) => {
+    const ids = [...target.records.keys()].filter((id) => !snapshotIds.has(id) && !pendingIds.has(id)).sort();
+    for (const id of ids) missing.add(id);
+    // 계속 실패하는 조례가 뒤를 막지 않도록 지난번에 멈춘 곳 다음부터 순환한다.
+    const { backfillCursor } = target.progress;
+    const next = ids.findIndex((id) => id > backfillCursor);
+    return { target, ids: next > 0 ? rotate(ids, next) : ids, at: 0 };
+  });
+  const tried = new Set();
+  let snapshotsSaved = 0;
+  let consecutiveFailures = 0;
+  const canSave = () => tried.size < backfillLimit && consecutiveFailures < MAX_CONSECUTIVE_BACKFILL_FAILURES;
+  for (let active = queues; active.length > 0 && canSave(); active = active.filter((q) => q.at < q.ids.length)) {
+    for (const queue of active) {
+      while (tried.has(queue.ids[queue.at])) queue.at++;
+      const id = queue.ids[queue.at];
+      if (id === undefined) continue;
+      if (!canSave() || !budget.take()) {
+        queue.at = queue.ids.length;
+        continue;
+      }
+      tried.add(id);
+      queue.at++;
+      queue.target.progress.backfillCursor = id;
+      const articles = await fetchOrdinanceDetail(lawOc, id);
+      if (articles) {
+        await store.putSnapshot(id, toSnapshot(articles));
+        snapshotsSaved++;
+        consecutiveFailures = 0;
+      } else {
+        consecutiveFailures++;
       }
     }
   }
-  // 계속 실패하는 조례가 뒤를 막지 않도록 지난번에 멈춘 곳 다음부터 순환한다.
-  const cursor = await store.getBackfillCursor();
-  const sorted = [...missing].sort();
-  const queue = [...sorted.filter((id) => id > cursor), ...sorted.filter((id) => id <= cursor)].slice(0, backfillLimit);
-  let snapshotsSaved = 0;
-  let consecutiveFailures = 0;
-  for (const id of queue) {
-    const articles = await fetchOrdinanceDetail(lawOc, id);
-    await store.setBackfillCursor(id);
-    if (articles) {
-      await store.putSnapshot(id, toSnapshot(articles));
-      snapshotsSaved++;
-      consecutiveFailures = 0;
-    } else if (++consecutiveFailures >= MAX_CONSECUTIVE_BACKFILL_FAILURES) {
-      break;
-    }
+  if (tried.size > 0) {
+    for (const { itemKey, progress } of ready) await store.setProgress(itemKey, progress);
   }
 
   await store.pruneDeliveries(new Date(Date.now() - DELIVERY_RETENTION_DAYS * 86400000).toISOString());
   await store.flush();
 
-  if (failedItems.length > 0) console.error(`[Monitor] ⚠️ 전체 조회를 마치지 못한 항목: ${failedItems.join(', ')}`);
+  if (failedItems.length > 0) console.error(`[Monitor] ⚠️ 조회에 실패한 항목: ${failedItems.join(', ')}`);
   return {
     ok: failedItems.length === 0 && alertsFailed === 0,
-    checked,
+    requests: { used: budget.used, limit: Number.isFinite(budget.limit) ? budget.limit : null },
+    checked: ready.reduce((sum, t) => sum + t.seen.size, 0),
     changes: changed.size,
     alertsSent,
     alertsFailed,
+    alertsDeferred,
     pendingChanges: pending.size,
     baselined,
+    seeding: ready.filter((t) => t.progress.mode !== 'normal').map((t) => t.itemKey),
     failedItems,
     snapshotsSaved,
     snapshotsRemaining: missing.size - snapshotsSaved,

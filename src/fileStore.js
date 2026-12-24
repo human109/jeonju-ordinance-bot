@@ -9,7 +9,8 @@ const META_KEY = '__meta';
  *   baselines:  { [itemKey]: { at, scope } },
  *   identities: { [itemKey]: { [일련번호]: { ordinId, nameKey } } },
  *   deliveries: { '["chatId","조례키","공포일자-공포번호"]': 발송시각 },
- *   backfillCursor } }
+ *   progress:   { [itemKey]: monitorCore.js의 newProgress() 참고 },
+ *   rotation:   다음 실행에서 먼저 점검할 항목 번호 } }
  * articles_state.json: { [일련번호]: { [조문번호]: { title, content } } }
  */
 export async function openFileStore(statePath, articlesPath) {
@@ -19,6 +20,7 @@ export async function openFileStore(statePath, articlesPath) {
   meta.baselines ??= {};
   meta.identities ??= {};
   meta.deliveries ??= {};
+  meta.progress ??= {};
   let stateDirty = false;
   let articlesDirty = false;
 
@@ -70,9 +72,14 @@ export async function openFileStore(statePath, articlesPath) {
         }
       }
     },
-    getBackfillCursor: () => meta.backfillCursor ?? '',
-    setBackfillCursor(serial) {
-      meta.backfillCursor = serial;
+    getProgress: (itemKey) => structuredClone(meta.progress[itemKey] ?? null),
+    setProgress(itemKey, progress) {
+      meta.progress[itemKey] = structuredClone(progress);
+      stateDirty = true;
+    },
+    getRotation: () => meta.rotation ?? 0,
+    setRotation(index) {
+      meta.rotation = index;
       stateDirty = true;
     },
     // 조문을 먼저 쓴다: 그 사이에 죽으면 다음 실행이 변경을 다시 감지하고, 발송 이력이 중복을 막는다.

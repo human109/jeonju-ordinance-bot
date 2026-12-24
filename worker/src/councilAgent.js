@@ -4,6 +4,9 @@ import { searchOrdinanceList } from './lawApi.js';
 import { runMonitor } from './monitorCore.js';
 import { createSqlStore, ensureMonitorSchema } from './sqlStore.js';
 import { sendTelegramMessage } from './telegram.js';
+import {
+  itemKeyOf, legacyAllItemKeys, resolveSubscriptionTarget, formatSubscriptionMenu, INVALID_TARGET_TEXT,
+} from './subscriptions.js';
 import { escapeHtml } from './format.js';
 import { findMembers, allMembers } from './members.js';
 import { speechesFor, totalSpeeches } from './speeches.js';
@@ -14,8 +17,8 @@ import { speechesFor, totalSpeeches } from './speeches.js';
  * Tables mirror the legacy JSON files:
  *  - ordinance_state   ⇔ state.json          ({ itemKey: { ordinanceId: "promDate-promNo" } })
  *  - article_snapshots ⇔ articles_state.json ({ ordinanceId: { no: { title, content } } })
- *  - subscriptions     ⇔ subscribers.json    ({ itemKey|'all': [chatId] })
- *  - ordinance_identity, item_baselines, deliveries ⇔ state.json의 __meta (sqlStore.js 참고)
+ *  - subscriptions     ⇔ subscribers.json    ({ itemKey: [chatId] })
+ *  - ordinance_identity, item_baselines, item_progress, deliveries ⇔ state.json의 __meta (sqlStore.js 참고)
  *  - meta              — last run bookkeeping.
  */
 export class CouncilAgent extends Agent {
@@ -32,6 +35,18 @@ export class CouncilAgent extends Agent {
       PRIMARY KEY (item_key, chat_id)
     )`;
     this.#schemaReady = true;
+    this.#migrateLegacyAll();
+  }
+
+  /** 이전 버전의 'all' 구독을 기존 지역(전북·전주) 항목별 구독으로 옮긴다. 옮길 것이 없으면 아무 일도 하지 않는다. */
+  #migrateLegacyAll() {
+    const keys = legacyAllItemKeys(config.watchList);
+    if (keys.length === 0) return;
+    for (const itemKey of keys) {
+      this.sql`INSERT OR IGNORE INTO subscriptions (item_key, chat_id)
+               SELECT ${itemKey}, chat_id FROM subscriptions WHERE item_key = 'all'`;
+    }
+    this.sql`DELETE FROM subscriptions WHERE item_key = 'all'`;
   }
 
   #getMeta(key) {
@@ -44,7 +59,7 @@ export class CouncilAgent extends Agent {
   }
 
   #subscribersFor(itemKey) {
-    const rows = this.sql`SELECT chat_id FROM subscriptions WHERE item_key = ${itemKey} OR item_key = 'all'`;
+    const rows = this.sql`SELECT chat_id FROM subscriptions WHERE item_key = ${itemKey}`;
     return rows.map((r) => String(r.chat_id));
   }
 
@@ -77,10 +92,11 @@ export class CouncilAgent extends Agent {
         store: createSqlStore(this.#sql),
         lawOc: this.env.LAW_OC,
         token: this.env.TELEGRAM_BOT_TOKEN,
+        maxRequests: this.env.MAX_EXTERNAL_REQUESTS,
         maxPages: this.env.LIST_MAX_PAGES,
         backfillLimit: this.env.ARTICLE_BACKFILL_LIMIT,
         recipientsFor: (item, itemKey) => [
-          ...(item.chatIds?.length > 0 ? item.chatIds : this.#defaultChatIds()),
+          ...(item.chatIds?.length > 0 ? item.chatIds : item.optIn ? [] : this.#defaultChatIds()),
           ...this.#subscribersFor(itemKey),
         ],
       });
@@ -240,64 +256,33 @@ export class CouncilAgent extends Agent {
     if (!arg) {
       const rows = this.sql`SELECT item_key FROM subscriptions WHERE chat_id = ${chatIdStr}`;
       const subscribedKeys = new Set(rows.map((r) => r.item_key));
-      await sendTelegramMessage(token, chatId, this.#formatSubscriptionMenu(watchList, subscribedKeys));
+      await sendTelegramMessage(token, chatId, formatSubscriptionMenu(watchList, subscribedKeys));
       return;
     }
 
-    const target = this.#resolveSubscriptionTarget(arg, watchList);
+    const target = resolveSubscriptionTarget(arg, watchList);
     if (!target) {
-      await sendTelegramMessage(token, chatId,
-        `⚠️ 올바른 번호를 입력해 주세요. 목록을 보려면 <code>/subscribe</code>라고만 입력하세요.`);
+      await sendTelegramMessage(token, chatId, INVALID_TARGET_TEXT);
       return;
     }
 
-    const existing = this.sql`SELECT 1 AS x FROM subscriptions
-                              WHERE item_key = ${target.key} AND chat_id = ${chatIdStr}`;
-    const alreadyIn = existing.length > 0;
-
+    const label = escapeHtml(target.label);
     if (isSubscribe) {
-      if (!alreadyIn) {
-        this.sql`INSERT OR IGNORE INTO subscriptions (item_key, chat_id) VALUES (${target.key}, ${chatIdStr})`;
+      for (const key of target.keys) {
+        this.sql`INSERT OR IGNORE INTO subscriptions (item_key, chat_id) VALUES (${key}, ${chatIdStr})`;
       }
-      await sendTelegramMessage(token, chatId, `✅ '${escapeHtml(target.label)}' 알림을 구독했습니다.`);
-    } else {
-      if (alreadyIn) {
-        this.sql`DELETE FROM subscriptions WHERE item_key = ${target.key} AND chat_id = ${chatIdStr}`;
-        await sendTelegramMessage(token, chatId, `🔕 '${escapeHtml(target.label)}' 구독을 해지했습니다.`);
-      } else {
-        await sendTelegramMessage(token, chatId, `'${escapeHtml(target.label)}'은(는) 구독하고 있지 않습니다.`);
-      }
+      await sendTelegramMessage(token, chatId, `✅ '${label}' 알림을 구독했습니다.`);
+      return;
     }
-  }
 
-  #resolveSubscriptionTarget(arg, watchList) {
-    const normalized = (arg || '').trim().toLowerCase();
-    if (normalized === 'all' || normalized === '전체') {
-      return { key: 'all', label: '전체 항목' };
+    let removed = 0;
+    for (const key of target.keys) {
+      removed += this.sql`DELETE FROM subscriptions WHERE item_key = ${key} AND chat_id = ${chatIdStr}
+                          RETURNING item_key`.length;
     }
-    const idx = parseInt(normalized, 10);
-    if (!Number.isInteger(idx) || idx < 1 || idx > watchList.length) {
-      return null;
-    }
-    const item = watchList[idx - 1];
-    const itemKey = item.name || `watch_${idx - 1}`;
-    return { key: itemKey, label: item.name || itemKey };
-  }
-
-  #formatSubscriptionMenu(watchList, subscribedKeys) {
-    if (watchList.length === 0) {
-      return '⚠️ 감시 항목(watchList)이 설정되어 있지 않습니다.';
-    }
-    const lines = watchList.map((item, idx) => {
-      const itemKey = item.name || `watch_${idx}`;
-      const mark = subscribedKeys.has(itemKey) ? '✅ ' : '';
-      return `${mark}${idx + 1}. ${escapeHtml(item.name || itemKey)}`;
-    });
-    const allMark = subscribedKeys.has('all') ? '✅ ' : '';
-
-    return `📋 <b>구독 가능한 항목</b>\n\n${lines.join('\n')}\n${allMark}전체 항목 한 번에 구독: <code>all</code>\n\n` +
-      `구독: <code>/subscribe 번호</code> (예: <code>/subscribe 2</code>, <code>/subscribe all</code>)\n` +
-      `해지: <code>/unsubscribe 번호</code>`;
+    await sendTelegramMessage(token, chatId, removed > 0
+      ? `🔕 '${label}' 구독을 해지했습니다.`
+      : `'${label}'은(는) 구독하고 있지 않습니다.`);
   }
 
   /**
@@ -326,6 +311,9 @@ export class CouncilAgent extends Agent {
       for (const [itemKey, baseline] of Object.entries(monitorMeta.baselines ?? {})) {
         store.setBaseline(itemKey, baseline);
       }
+      for (const [itemKey, progress] of Object.entries(monitorMeta.progress ?? {})) {
+        store.setProgress(itemKey, progress);
+      }
       for (const [key, sentAt] of Object.entries(monitorMeta.deliveries ?? {})) {
         store.addDelivery(...JSON.parse(key), sentAt);
       }
@@ -346,6 +334,7 @@ export class CouncilAgent extends Agent {
           counts.subscriptions++;
         }
       }
+      this.#migrateLegacyAll();
     }
 
     console.log('[Import]', JSON.stringify(counts));
@@ -357,13 +346,16 @@ export class CouncilAgent extends Agent {
     this.#ensureSchema();
     const count = (rows) => Number(rows[0]?.n ?? 0);
     const store = createSqlStore(this.#sql);
-    const baselines = Object.fromEntries(config.watchList.map((item, i) => {
-      const itemKey = item.name || `watch_${i}`;
-      return [itemKey, store.getBaseline(itemKey)?.at ?? null];
+    const keys = config.watchList.map(itemKeyOf);
+    const baselines = Object.fromEntries(keys.map((key) => [key, store.getBaseline(key)?.at ?? null]));
+    const scan = Object.fromEntries(keys.map((key) => {
+      const { nextPage, totalPages, retry } = store.getProgress(key) ?? {};
+      return [key, { nextPage: nextPage ?? null, totalPages: totalPages ?? null, pendingAlerts: retry?.length ?? 0 }];
     }));
     return {
       baselineDone: Object.values(baselines).every(Boolean),
       baselines,
+      scan,
       lastRun: JSON.parse(this.#getMeta('last_run_summary') ?? 'null'),
       trackedOrdinances: count(this.sql`SELECT COUNT(*) AS n FROM ordinance_state`),
       articleSnapshots: count(this.sql`SELECT COUNT(*) AS n FROM article_snapshots`),

@@ -33,7 +33,7 @@ export async function sendTelegramMessage(token, chatId, text) {
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     console.error('[Telegram] Failed to send message:', JSON.stringify(data));
-    throw new Error(`sendMessage failed with HTTP ${response.status}`);
+    throw Object.assign(new Error(`sendMessage failed with HTTP ${response.status}`), { status: response.status });
   }
   return data;
 }

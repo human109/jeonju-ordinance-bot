@@ -184,47 +184,22 @@ export async function fetchOrdinanceList(oc, queryParams = {}) {
 const PAGE_SIZE = 100; // API maximum
 
 /**
- * Fetch the list page by page (100 per page) until totalCnt is reached.
- * Never throws: on failure `error` is set and `complete` stays false, with the
- * pages fetched so far kept in `items`.
+ * Fetch one page (100 per page) of the ordinance list for the monitor. Makes
+ * exactly one request and never throws: on failure `error` is set.
  * @param {string} oc
  * @param {Object} queryParams Same as fetchOrdinanceList (`display` is ignored)
- * @param {Object} options
- * @param {number} options.maxPages Stop after this many pages in total
- * @param {Object} [options.resume] Previous result to continue from
- * @returns {Promise<{ items: Object[], page: number, rawCount: number, complete: boolean, error: string|null }>}
+ * @param {number} page 1-based page number
+ * @returns {Promise<{ totalCnt: number, items: Object[], error: string|null }>}
  */
-export async function fetchOrdinancePages(oc, queryParams, { maxPages, resume }) {
-  const result = resume
-    ? { ...resume, items: [...resume.items] }
-    : { items: [], page: 0, rawCount: 0, complete: false, error: null };
-  const seen = new Set(result.items.map((item) => item.id));
-
-  while (!result.complete && result.page < maxPages) {
-    try {
-      const { totalCnt, items } = await requestOrdinancePage(oc, { ...queryParams, display: PAGE_SIZE }, result.page + 1);
-      result.page++;
-      result.rawCount += items.length;
-      const countBefore = result.items.length;
-      for (const item of items) {
-        if (!item.id || seen.has(item.id)) continue;
-        seen.add(item.id);
-        result.items.push(item);
-      }
-      if (result.page === 1 && totalCnt === 0) {
-        result.complete = true;
-      } else if (result.items.length === countBefore) {
-        throw new Error(`Page ${result.page} returned no new ordinances (${result.items.length}/${totalCnt}).`);
-      } else {
-        result.complete = result.rawCount >= totalCnt;
-      }
-    } catch (error) {
-      result.error = error.message;
-      console.error(`[LawAPI] Failed to fetch full ordinance list (${result.items.length} fetched):`, error.message);
-      break;
-    }
+export async function fetchOrdinancePage(oc, queryParams, page) {
+  try {
+    const { totalCnt, items } = await requestOrdinancePage(oc, { ...queryParams, display: PAGE_SIZE }, page);
+    if (totalCnt > 0 && items.length === 0) throw new Error(`Page ${page} is empty (totalCnt ${totalCnt}).`);
+    return { totalCnt, items, error: null };
+  } catch (error) {
+    console.error(`[LawAPI] Failed to fetch ordinance list page ${page}:`, error.message);
+    return { totalCnt: 0, items: [], error: error.message };
   }
-  return result;
 }
 
 /**

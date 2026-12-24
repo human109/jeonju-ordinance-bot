@@ -2,6 +2,7 @@ import fs from 'fs/promises';
 import { loadState } from './store.js';
 import { openFileStore } from './fileStore.js';
 import { runMonitor } from './monitorCore.js';
+import { expandLegacyAll } from './subscriptions.js';
 
 const CONFIG_PATH = 'config.json';
 const STATE_PATH = 'state.json';
@@ -49,19 +50,20 @@ async function monitorOnce() {
     .map((s) => s.trim())
     .filter(Boolean);
   // Written only by the Telegram /subscribe listener; read-only here.
-  const subscribers = (await loadState(SUBSCRIBERS_PATH)) || {};
+  const subscribers = expandLegacyAll((await loadState(SUBSCRIBERS_PATH)) || {}, watchList);
 
   const summary = await runMonitor({
     watchList,
     store: await openFileStore(STATE_PATH, ARTICLES_STATE_PATH),
     lawOc: process.env.LAW_OC,
     token: process.env.TELEGRAM_BOT_TOKEN,
-    maxPages: process.env.LIST_MAX_PAGES,
-    backfillLimit: process.env.ARTICLE_BACKFILL_LIMIT,
+    // 로컬은 플랫폼의 요청 한도가 없으므로 넉넉하게 잡는다 (0 = 무제한).
+    maxRequests: process.env.MAX_EXTERNAL_REQUESTS || 0,
+    maxPages: process.env.LIST_MAX_PAGES || 200,
+    backfillLimit: process.env.ARTICLE_BACKFILL_LIMIT || 20,
     recipientsFor: (item, itemKey) => [
-      ...(item.chatIds?.length > 0 ? item.chatIds : defaultChatIds),
+      ...(item.chatIds?.length > 0 ? item.chatIds : item.optIn ? [] : defaultChatIds),
       ...(subscribers[itemKey] || []),
-      ...(subscribers.all || []),
     ],
   });
   console.log('[Monitor]', JSON.stringify(summary));

@@ -124,7 +124,7 @@ export const GUIDE_HTML = `<!doctype html>
     <li><b>매시 정각에 깨어납니다</b>
       <span>Cloudflare 크론 트리거(<code>0 * * * *</code>)가 Worker의 <code>monitor()</code>를 실행합니다.</span></li>
     <li><b>감시 목록의 조례를 조회합니다</b>
-      <span>설정된 지자체·키워드(<code>watchList</code>)별로 법제처 Open API에서 최신 조례 목록을 가져옵니다.</span></li>
+      <span>전북특별자치도·전주시·경상남도·창원시별로 법제처 Open API에서 최신 조례 목록을 가져옵니다. 최신 목록은 매번 확인하고, 오래된 목록은 여러 번에 나눠 차례로 확인합니다.</span></li>
     <li><b>이전 기록과 비교합니다</b>
       <span>조례마다 <code>공포일자-공포번호</code> 값을 만들어 저장된 값과 비교합니다.
         기록이 아예 없으면 <span class="tag new">🆕 신규 제정</span>,
@@ -133,7 +133,7 @@ export const GUIDE_HTML = `<!doctype html>
       <span>변경된 조례만 본문을 다시 받아 지난번에 저장해 둔 조문 스냅샷과 단어 단위로 비교합니다.
         조문별로 신설·개정·삭제를 구분하고, 개정은 추가/삭제된 단어를 표시합니다.</span></li>
     <li><b>받을 사람을 정합니다</b>
-      <span>해당 감시 항목의 지정 수신자(없으면 기본 수신자)에, <code>/subscribe</code>로 구독한 사람(항목별 또는 전체)을 합칩니다. 중복은 한 번만 보냅니다.</span></li>
+      <span>조례가 속한 지역을 <code>/subscribe</code>로 구독한 사람에게 보냅니다. 전북·전주는 기본 수신자에게도 보내고, 경남·창원은 직접 구독한 사람에게만 보냅니다. 여러 지역에 걸려도 한 번만 보냅니다.</span></li>
     <li><b>텔레그램으로 보냅니다</b>
       <span>수신자별로 메시지를 모아 200ms 간격으로 차례로 보내 텔레그램 전송 제한을 피합니다.</span></li>
     <li><b>상태를 저장합니다</b>
@@ -157,11 +157,12 @@ export const GUIDE_HTML = `<!doctype html>
   <h2>알아두면 좋은 점</h2>
   <div class="card">
     <table>
-      <tr><th>첫 실행</th><td>이미 있는 조례를 전부 "신규"로 알리면 폭탄 알림이 되므로, 첫 실행에서는 현재 상태만 기록하고 알림은 보내지 않습니다.</td></tr>
-      <tr><th>알림 지연</th><td>최대 약 1시간입니다. 법제처에 공포 정보가 올라온 뒤 다음 정각 점검에서 감지됩니다.</td></tr>
+      <tr><th>지역 선택</th><td><code>/subscribe</code>로 목록을 보고 <code>/subscribe 창원</code>처럼 지역 이름이나 번호로 구독합니다. 해지는 <code>/unsubscribe 창원</code>입니다. 지역은 전북·전주·경남·창원 중에서 고를 수 있습니다.</td></tr>
+      <tr><th>지역을 추가할 때</th><td>이미 있는 조례를 전부 "신규"로 알리면 폭탄 알림이 되므로, 처음에는 몇 시간에서 하루 정도에 걸쳐 현재 상태만 기록하고 기존 조례는 알리지 않습니다.</td></tr>
+      <tr><th>알림 지연</th><td>보통 최대 약 1시간입니다. 법제처에 공포 정보가 올라온 뒤 다음 정각 점검에서 감지됩니다. 보낼 알림이 한꺼번에 몰리면 나머지는 다음 정각에 이어서 보냅니다.</td></tr>
       <tr><th>처음 보는 조례</th><td>스냅샷이 없으면 조문 비교 없이 기본 정보만 보냅니다.</td></tr>
       <tr><th>API 오류</th><td>조회에 실패하면 그 회차는 빈 결과로 넘어가고, 상태를 갱신하지 않아 다음 정각에 다시 시도합니다.</td></tr>
-      <tr><th>명령어</th><td><code>/search</code> 조례 검색, <code>/subscribe</code> 구독, <code>/unsubscribe</code> 구독 취소, <code>/의원</code> 의원 정보</td></tr>
+      <tr><th>명령어</th><td><code>/search</code> 조례 검색, <code>/subscribe</code> 지역 구독, <code>/unsubscribe</code> 구독 취소, <code>/의원</code> 전주시의회 의원 정보</td></tr>
     </table>
   </div>
 

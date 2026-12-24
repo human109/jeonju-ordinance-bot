@@ -22,6 +22,10 @@ export function ensureMonitorSchema(sql) {
     completed_at TEXT NOT NULL,
     scope TEXT NOT NULL
   )`;
+  sql`CREATE TABLE IF NOT EXISTS item_progress (
+    item_key TEXT PRIMARY KEY,
+    progress TEXT NOT NULL
+  )`;
   sql`CREATE TABLE IF NOT EXISTS deliveries (
     chat_id TEXT NOT NULL,
     ordinance_key TEXT NOT NULL,
@@ -90,11 +94,18 @@ export function createSqlStore(sql) {
     pruneDeliveries(before) {
       sql`DELETE FROM deliveries WHERE sent_at < ${before}`;
     },
-    getBackfillCursor() {
-      return sql`SELECT value FROM meta WHERE key = 'backfill_cursor'`[0]?.value ?? '';
+    getProgress(itemKey) {
+      const row = sql`SELECT progress FROM item_progress WHERE item_key = ${itemKey}`[0];
+      return row ? JSON.parse(row.progress) : null;
     },
-    setBackfillCursor(serial) {
-      sql`INSERT OR REPLACE INTO meta (key, value) VALUES ('backfill_cursor', ${serial})`;
+    setProgress(itemKey, progress) {
+      sql`INSERT OR REPLACE INTO item_progress (item_key, progress) VALUES (${itemKey}, ${JSON.stringify(progress)})`;
+    },
+    getRotation() {
+      return Number(sql`SELECT value FROM meta WHERE key = 'rotation'`[0]?.value ?? 0);
+    },
+    setRotation(index) {
+      sql`INSERT OR REPLACE INTO meta (key, value) VALUES ('rotation', ${String(index)})`;
     },
     flush() {}, // 각 SQL 문이 즉시 반영된다.
   };

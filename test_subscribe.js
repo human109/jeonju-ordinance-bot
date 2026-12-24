@@ -34,10 +34,12 @@ async function runSubscribeTest() {
       watchList: [
         { name: "전북특별자치도 전체 조례", org: "6540000" },
         { name: "전주시 전체 조례", org: "6540000", query: "전주시" },
+        { name: "창원시 전체 조례", region: "창원", org: "6480000", sborg: "5670000", optIn: true },
       ]
     };
     await fs.writeFile(configPath, JSON.stringify(testConfig, null, 2), 'utf-8');
-    try { await fs.unlink(subscribersPath); } catch (e) {}
+    // 이전 버전에서 'all'을 구독한 사람: 기존 지역만 이어받아야 한다.
+    await fs.writeFile(subscribersPath, JSON.stringify({ all: ['33333'] }), 'utf-8');
 
     // 2. Sequence of incoming Telegram messages to feed through getUpdates
     const chatA = 11111;
@@ -48,6 +50,7 @@ async function runSubscribeTest() {
       updateWith(30003, chatB, '/subscribe all'),        // subscribe chatB to everything
       updateWith(30004, chatA, '/subscribe 99'),         // invalid number
       updateWith(30005, chatA, '/unsubscribe 2'),        // unsubscribe chatA from item 2
+      updateWith(30006, chatA, '/subscribe 창원'),       // subscribe by region name
     ];
     let cursor = 0;
     const sentMessages = [];
@@ -79,8 +82,8 @@ async function runSubscribeTest() {
 
     // 4. Verify responses
     console.log('\n--- Verifying Subscribe Responses ---');
-    if (sentMessages.length !== 5) {
-      throw new Error(`FAIL: Expected 5 reply messages, but got ${sentMessages.length}`);
+    if (sentMessages.length !== 6) {
+      throw new Error(`FAIL: Expected 6 reply messages, but got ${sentMessages.length}`);
     }
 
     if (!sentMessages[0].text.includes('1. 전북특별자치도 전체 조례') || !sentMessages[0].text.includes('2. 전주시 전체 조례')) {
@@ -116,8 +119,16 @@ async function runSubscribeTest() {
     if ((subscribersData['전주시 전체 조례'] || []).includes(chatAStr)) {
       throw new Error('FAIL: chatA should have been removed from 전주시 전체 조례 after /unsubscribe.');
     }
-    if (!(subscribersData['all'] || []).includes(chatBStr)) {
-      throw new Error('FAIL: chatB should be present in the "all" subscriber list.');
+    const itemNames = ['전북특별자치도 전체 조례', '전주시 전체 조례', '창원시 전체 조례'];
+    if (!itemNames.every((name) => (subscribersData[name] || []).includes(chatBStr))) {
+      throw new Error('FAIL: /subscribe all should subscribe chatB to every item.');
+    }
+    if (!(subscribersData['창원시 전체 조례'] || []).includes(chatAStr)) {
+      throw new Error('FAIL: /subscribe 창원 should subscribe chatA to 창원시.');
+    }
+    const legacyItems = itemNames.filter((name) => (subscribersData[name] || []).includes('33333'));
+    if (subscribersData.all || legacyItems.join() !== itemNames.slice(0, 2).join()) {
+      throw new Error(`FAIL: legacy "all" subscriber should keep only the original regions. Got: ${legacyItems}`);
     }
     if ((subscribersData['전북특별자치도 전체 조례'] || []).includes(chatAStr)) {
       throw new Error('FAIL: invalid /subscribe 99 should not have modified any subscriber list.');

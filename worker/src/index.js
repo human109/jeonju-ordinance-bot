@@ -9,13 +9,14 @@ function getAgent(env) {
   return getAgentByName(env.COUNCIL_AGENT, 'main');
 }
 
+/** ADMIN_API_KEY가 있으면 그 값만, 없으면 기존처럼 웹훅 시크릿을 관리자 키로 받는다. */
 function isAdmin(request, env) {
-  if (!env.ADMIN_API_KEY) return false;
-  if (env.ADMIN_API_KEY === env.TELEGRAM_WEBHOOK_SECRET) {
-    console.error('[Admin] ADMIN_API_KEY must differ from TELEGRAM_WEBHOOK_SECRET; admin endpoints are disabled.');
-    return false;
+  const adminKey = env.ADMIN_API_KEY || env.TELEGRAM_WEBHOOK_SECRET;
+  if (!adminKey) return false;
+  if (adminKey === env.TELEGRAM_WEBHOOK_SECRET) {
+    console.warn('[Admin] 관리자 키로 웹훅 시크릿을 함께 쓰고 있습니다. 별도의 ADMIN_API_KEY 설정을 권장합니다.');
   }
-  return request.headers.get('x-admin-key') === env.ADMIN_API_KEY;
+  return request.headers.get('x-admin-key') === adminKey;
 }
 
 export default {
@@ -47,7 +48,7 @@ export default {
       return Response.json({ ok: true, ...result });
     }
 
-    // --- Admin endpoints (x-admin-key: ADMIN_API_KEY) ---
+    // --- Admin endpoints (x-admin-key: ADMIN_API_KEY, 없으면 TELEGRAM_WEBHOOK_SECRET) ---
 
     // Trigger one monitoring pass manually (equivalent of `npm run once`)
     if (url.pathname === '/admin/run-monitor' && request.method === 'POST') {

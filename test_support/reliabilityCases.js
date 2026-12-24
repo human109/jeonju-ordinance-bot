@@ -162,14 +162,13 @@ export function defineReliabilityTests(h) {
     assert.equal(world.sent.length, 1);
   });
 
-  test('조회 상한(LIST_MAX_PAGES)에 걸리면 기준선을 완료하지 않는다', async () => {
+  test('조회 상한(LIST_MAX_PAGES)에 걸리면 기준선을 완료하지 않고 다음 실행에서 이어받는다', async () => {
     h.setWatchList([ITEM]);
     h.setEnv('LIST_MAX_PAGES', '2');
     world.list['1'] = many(250);
-    await h.run();
-    assert.equal(await h.savedPromKey('항목', '1000'), undefined);
-    h.setEnv('LIST_MAX_PAGES', '3');
-    await h.run();
+    assert.deepEqual((await h.run()).baselined, []);
+    assert.deepEqual((await h.run()).baselined, ['항목']);
+    assert.deepEqual(world.listCalls.map((c) => c.page), [1, 2, 1, 3]);
     assert.ok(await h.savedPromKey('항목', '1249'));
     assert.equal(world.sent.length, 0);
   });
@@ -214,8 +213,9 @@ export function defineReliabilityTests(h) {
     const all = many(150);
     const repeated = [...all.slice(0, 100), ...all.slice(0, 50)];
     world.list['1'] = repeated;
-    await h.run();
-    assert.equal(await h.savedPromKey('항목', '1000'), undefined);
+    const summary = await h.run();
+    assert.deepEqual(summary.baselined, []);
+    assert.deepEqual(summary.failedItems, ['항목']);
   });
 
   test('기준선에 조문을 저장해 첫 개정부터 조문 비교를 보여준다', async () => {
@@ -305,5 +305,212 @@ export function defineReliabilityTests(h) {
     world.list['1'] = [ord({ serial: '1', revision: '일부개정' })];
     await h.run();
     assert.match(world.sent[0].text, /✏️ 개정/);
+  });
+
+  // --- e. 외부 요청 예산 ---
+  const FOUR = ['1', '2', '3', '4'].map((org) => ({ name: `항목${org}`, org }));
+  const runCounted = async () => {
+    const before = world.requests();
+    const summary = await h.run();
+    const used = world.requests() - before;
+    assert.equal(summary.requests.used, used, '집계한 요청 수가 실제와 같아야 한다');
+    return { summary, used };
+  };
+
+  test('예산: 큰 항목 4개의 기준선을 한도 안에서 나눠 수집하고 알림은 보내지 않는다', async () => {
+    h.setWatchList(FOUR);
+    h.setEnv('MAX_EXTERNAL_REQUESTS', '20');
+    h.setEnv('LIST_MAX_PAGES', '6');
+    h.setEnv('ARTICLE_BACKFILL_LIMIT', '3');
+    for (const { org } of FOUR) world.list[org] = many(1050, `${org}-`);
+    const done = [];
+    for (let i = 0; i < 6; i++) {
+      const { summary, used } = await runCounted();
+      assert.ok(used <= 20, `${used}건`);
+      done.push(...summary.baselined);
+    }
+    assert.deepEqual(done.sort(), FOUR.map((item) => item.name));
+    assert.equal(world.sent.length, 0);
+    assert.ok(await h.savedPromKey('항목4', '4-2049'));
+    assert.ok(world.detailCalls.length > 0, '목록 수집 중에도 조문 저장 몫이 남아야 한다');
+  });
+
+  test('예산: 남은 요청은 항목마다 고르게 나눠 쓴다', async () => {
+    h.setWatchList(FOUR);
+    h.setEnv('MAX_EXTERNAL_REQUESTS', '15');
+    h.setEnv('LIST_MAX_PAGES', '200');
+    h.setEnv('ARTICLE_BACKFILL_LIMIT', '0');
+    for (const { org } of FOUR) world.list[org] = many(2000, `${org}-`);
+    await runCounted();
+    const pages = FOUR.map(({ org }) => world.listCalls.filter((c) => c.org === org).length);
+    assert.ok(Math.max(...pages) - Math.min(...pages) <= 1, pages.join());
+  });
+
+  test('예산: 감시 항목이 한도보다 많아도 돌아가며 모두 점검한다', async () => {
+    const items = Array.from({ length: 12 }, (_, i) => ({ name: `항목${i}`, org: `o${i}` }));
+    h.setWatchList(items);
+    h.setEnv('MAX_EXTERNAL_REQUESTS', '10');
+    for (const { org } of items) world.list[org] = [ord({ serial: org })];
+    for (let i = 0; i < 3; i++) assert.ok((await runCounted()).used <= 10);
+    assert.equal(new Set(world.listCalls.map((c) => c.org)).size, 12);
+  });
+
+  test('예산: 조문 저장도 항목마다 고르게 나눈다', async () => {
+    h.setWatchList(FOUR);
+    h.setEnv('ARTICLE_BACKFILL_LIMIT', '4');
+    for (const { org } of FOUR) world.list[org] = many(20, `${org}-`);
+    await h.run();
+    assert.deepEqual(world.detailCalls.map((id) => id[0]).sort(), ['1', '2', '3', '4']);
+  });
+
+  test('예산: 수신자가 한도보다 많으면 나눠 보내고 모두 한 번씩 받는다', async () => {
+    h.setWatchList([ITEM]);
+    world.list['1'] = [];
+    await h.run();
+    h.setEnv('MAX_EXTERNAL_REQUESTS', '8');
+    h.setRecipients(Array.from({ length: 12 }, (_, i) => `c${i}`));
+    world.list['1'] = [ord({ serial: '1' })];
+    for (let i = 0; i < 4; i++) assert.ok((await runCounted()).used <= 8);
+    assert.equal(world.sent.length, 12);
+    assert.equal(new Set(chats()).size, 12);
+    assert.equal(await h.savedPromKey('항목', '1'), '20260101-1');
+  });
+
+  test('예산: 최신 변경 알림을 기준선 수집보다 먼저 보낸다', async () => {
+    h.setWatchList([ITEM, { name: '큰항목', org: '2' }]);
+    world.list['1'] = [];
+    delete world.list['2'];
+    await h.run();
+    h.setEnv('MAX_EXTERNAL_REQUESTS', '8');
+    world.list['1'] = [ord({ serial: '1' })];
+    world.list['2'] = many(3000, 'b');
+    let pagesAtSend;
+    world.onSend = () => { pagesAtSend ??= world.listCalls.map((c) => c.page).filter((p) => p > 1).length; };
+    assert.ok((await runCounted()).used <= 8);
+    assert.equal(world.sent.length, 1);
+    assert.equal(pagesAtSend, 0);
+  });
+
+  test('예산: 뒤 페이지에서 찾은 변경의 발송이 실패하면 다음 실행에서 바로 재시도한다', async () => {
+    h.setWatchList([ITEM]);
+    const all = many(650);
+    world.list['1'] = all;
+    h.setEnv('LIST_MAX_PAGES', '3');
+    for (let i = 0; i < 4; i++) await h.run();
+    // 뒤늦게 등록된 옛 날짜 조례 (4번째 페이지)
+    world.list['1'] = [...all.slice(0, 350), ord({ serial: 'late', date: '20250000' }), ...all.slice(350)];
+    world.failChats.add('chat_a');
+    for (let i = 0; i < 3 && world.attempts.length === 0; i++) await h.run();
+    assert.equal(world.attempts.length, 1);
+    world.failChats.clear();
+    await h.run();
+    assert.equal(world.sent.length, 1);
+    for (let i = 0; i < 4; i++) await h.run();
+    assert.equal(world.sent.length, 1);
+  });
+
+  test('예산: 실패가 이어지는 수신자는 그 실행에서 더 시도하지 않고 다른 수신자는 계속 받는다', async () => {
+    h.setWatchList([ITEM]);
+    h.setRecipients(['bad', 'good']);
+    world.list['1'] = [];
+    await h.run();
+    world.list['1'] = many(5);
+    world.failChats.add('bad');
+    await h.run();
+    assert.equal(world.attempts.filter((m) => m.chat_id === 'bad').length, 2);
+    assert.equal(world.sent.length, 5);
+  });
+
+  test('봇을 차단한 수신자(403)는 재시도하지 않고 상태를 확정한다', async () => {
+    h.setWatchList([ITEM]);
+    h.setRecipients(['gone', 'chat_a']);
+    world.list['1'] = [];
+    await h.run();
+    world.list['1'] = many(3);
+    world.blockedChats.add('gone');
+    await h.run();
+    await h.run();
+    assert.equal(world.attempts.filter((m) => m.chat_id === 'gone').length, 1);
+    assert.equal(world.sent.length, 3);
+    assert.ok(await h.savedPromKey('항목', '1000'));
+  });
+
+  // --- f. 기준선 분할 수집 ---
+  test('분할 수집: 수집 중에 새로 공포된 조례와 개정은 놓치지 않고 알린다', async () => {
+    h.setWatchList([ITEM]);
+    h.setEnv('LIST_MAX_PAGES', '2');
+    const all = many(450);
+    world.list['1'] = all;
+    await h.run();
+    world.list['1'] = [
+      ord({ serial: 'new', date: '20260301' }),
+      ord({ serial: '1005', title: '조례 5', date: '20260228', no: '1' }),
+      ...all.filter((o) => o.자치법규일련번호 !== '1005'),
+    ];
+    const done = [];
+    for (let i = 0; i < 6; i++) done.push(...(await h.run()).baselined);
+    assert.deepEqual(done, ['항목']);
+    assert.equal(world.sent.length, 2);
+  });
+
+  test('분할 수집: 중간에 조례가 폐지돼 목록이 당겨져도 빠뜨리거나 신규로 알리지 않는다', async () => {
+    h.setWatchList([ITEM]);
+    h.setEnv('LIST_MAX_PAGES', '2');
+    const all = many(450);
+    world.list['1'] = all;
+    await h.run();
+    world.list['1'] = all.filter((_, i) => i % 40 !== 7);
+    for (let i = 0; i < 12; i++) await h.run();
+    assert.equal(world.sent.length, 0);
+    assert.ok(await h.savedPromKey('항목', '1200'));
+  });
+
+  test('분할 수집: 이전 버전 상태를 이어받는 동안에도 옛 조례를 알리지 않는다', async () => {
+    const all = many(450);
+    h.setWatchList([ITEM]);
+    h.setEnv('LIST_MAX_PAGES', '2');
+    await h.seedLegacyState({ 항목: Object.fromEntries(all.slice(0, 50).map((o) => [o.자치법규일련번호, `${o.공포일자}-${o.공포번호}`])) });
+    world.list['1'] = [ord({ serial: 'new', date: '20260301' }), ...all];
+    const done = [];
+    for (let i = 0; i < 6; i++) done.push(...(await h.run()).baselined);
+    assert.deepEqual(done, ['항목']);
+    assert.equal(world.sent.length, 1);
+  });
+
+  // --- g. 지역별 구독 ---
+  const REGIONS = [
+    { name: '전북 조례', org: '1' }, { name: '전주 조례', org: '2' },
+    { name: '경남 조례', org: '3', optIn: true }, { name: '창원 조례', org: '4', optIn: true },
+  ];
+
+  test('지역 구독: 신규 지역은 명시적으로 구독한 사람에게만, 기존 구독자에게는 기존 지역만 보낸다', async () => {
+    h.setWatchList(REGIONS);
+    h.setRecipients(['default']);
+    await h.seedSubscribers({ all: ['legacy'], '창원 조례': ['cw'] });
+    for (const { org } of REGIONS) world.list[org] = [ord({ serial: `${org}-0` })];
+    await h.run();
+    assert.equal(world.sent.length, 0);
+    for (const { org } of REGIONS) world.list[org].unshift(ord({ serial: `${org}-9`, title: `새 조례 ${org}`, date: '20260201' }));
+    await h.run();
+    const got = (chat) => world.sent.filter((m) => m.chat_id === chat).map((m) => /새 조례 (\d)/.exec(m.text)[1]).sort().join();
+    assert.equal(got('default'), '1,2');
+    assert.equal(got('legacy'), '1,2');
+    assert.equal(got('cw'), '4');
+    assert.equal(await h.savedPromKey('경남 조례', '3-9'), '20260201-1', '받을 사람이 없어도 기록은 확정한다');
+    await h.seedSubscribers({ '경남 조례': ['late'] });
+    await h.run();
+    assert.equal(got('late'), '', '구독 이전의 변경을 뒤늦게 보내지 않는다');
+  });
+
+  test('지역 구독: 받을 사람이 없는 변경에는 비교용 본문을 조회하지 않되 스냅샷은 새 본문으로 바꾼다', async () => {
+    h.setWatchList([REGIONS[2]]);
+    world.list['3'] = [ord({ serial: '1' })];
+    world.articles['1'] = '옛 본문';
+    await h.run();
+    world.list['3'] = [ord({ serial: '1', date: '20260202', no: '2' })];
+    world.articles['1'] = '새 본문';
+    await h.run();
+    assert.equal(world.detailCalls.length, 2);
+    assert.equal((await h.savedSnapshot('1'))['3'].content, '새 본문');
   });
 }
