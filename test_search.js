@@ -126,6 +126,7 @@ async function runSearchTest() {
     console.log('\n🎉 SEARCH TEST PASSED SUCCESSFULLY! 🎉');
 
   } catch (error) {
+    process.exitCode = 1;
     console.error('\n❌ Search Test Failed:', error);
   } finally {
     // Restore config

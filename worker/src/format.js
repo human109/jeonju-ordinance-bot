@@ -1,4 +1,4 @@
-// Telegram HTML formatting helpers, ported from src/index.js.
+// Telegram HTML formatting helpers (src/format.js and worker/src/format.js are identical).
 
 const MAX_ARTICLE_CHANGES_SHOWN = 5;
 

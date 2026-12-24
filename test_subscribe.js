@@ -127,6 +127,7 @@ async function runSubscribeTest() {
     console.log('\n🎉 SUBSCRIBE TEST PASSED SUCCESSFULLY! 🎉');
 
   } catch (error) {
+    process.exitCode = 1;
     console.error('\n❌ Subscribe Test Failed:', error);
   } finally {
     if (originalConfig !== null) {

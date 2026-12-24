@@ -1,9 +1,10 @@
 import { Agent } from 'agents';
 import config from './config.js';
-import { fetchOrdinanceList, fetchOrdinanceDetail, searchOrdinanceList } from './lawApi.js';
-import { toSnapshot, diffArticles } from './articleDiff.js';
-import { sendTelegramMessage, sendTelegramMessagesSequentially } from './telegram.js';
-import { escapeHtml, formatArticleChangesSummary } from './format.js';
+import { searchOrdinanceList } from './lawApi.js';
+import { runMonitor } from './monitorCore.js';
+import { createSqlStore, ensureMonitorSchema } from './sqlStore.js';
+import { sendTelegramMessage } from './telegram.js';
+import { escapeHtml } from './format.js';
 import { findMembers, allMembers } from './members.js';
 import { speechesFor, totalSpeeches } from './speeches.js';
 
@@ -14,32 +15,21 @@ import { speechesFor, totalSpeeches } from './speeches.js';
  *  - ordinance_state   ⇔ state.json          ({ itemKey: { ordinanceId: "promDate-promNo" } })
  *  - article_snapshots ⇔ articles_state.json ({ ordinanceId: { no: { title, content } } })
  *  - subscriptions     ⇔ subscribers.json    ({ itemKey|'all': [chatId] })
- *  - meta              — baseline_done flag (replaces the "state.json missing" initial-run sentinel),
- *                        last run bookkeeping.
+ *  - ordinance_identity, item_baselines, deliveries ⇔ state.json의 __meta (sqlStore.js 참고)
+ *  - meta              — last run bookkeeping.
  */
 export class CouncilAgent extends Agent {
   #schemaReady = false;
+  #monitoring = false;
+  #sql = (strings, ...values) => this.sql(strings, ...values);
 
   #ensureSchema() {
     if (this.#schemaReady) return;
-    this.sql`CREATE TABLE IF NOT EXISTS ordinance_state (
-      item_key TEXT NOT NULL,
-      ordinance_id TEXT NOT NULL,
-      prom_key TEXT NOT NULL,
-      PRIMARY KEY (item_key, ordinance_id)
-    )`;
-    this.sql`CREATE TABLE IF NOT EXISTS article_snapshots (
-      ordinance_id TEXT PRIMARY KEY,
-      snapshot TEXT NOT NULL
-    )`;
+    ensureMonitorSchema(this.#sql);
     this.sql`CREATE TABLE IF NOT EXISTS subscriptions (
       item_key TEXT NOT NULL,
       chat_id TEXT NOT NULL,
       PRIMARY KEY (item_key, chat_id)
-    )`;
-    this.sql`CREATE TABLE IF NOT EXISTS meta (
-      key TEXT PRIMARY KEY,
-      value TEXT NOT NULL
     )`;
     this.#schemaReady = true;
   }
@@ -66,124 +56,40 @@ export class CouncilAgent extends Agent {
   }
 
   /**
-   * One monitoring pass — direct port of the legacy monitor() in src/index.js.
-   * Called by the cron trigger (see src/index.js scheduled handler).
+   * One monitoring pass (see monitorCore.js for the algorithm).
+   * Called by the cron trigger (see src/index.js scheduled handler). A cron run and
+   * /admin/run-monitor can interleave at awaits, so overlapping calls are skipped.
    * @returns {Promise<Object>} Run summary (also stored in meta.last_run_summary)
    */
   async monitor() {
-    this.#ensureSchema();
-
-    const LAW_OC = this.env.LAW_OC;
-    const token = this.env.TELEGRAM_BOT_TOKEN;
-    const watchList = config.watchList;
-
-    if (!watchList || watchList.length === 0) {
-      console.warn('[Monitor] watchList is empty.');
-      return { ok: false, reason: 'watchList empty' };
-    }
-
-    // Initial-run shield: on the very first run only record a baseline, send nothing.
-    const isInitialRun = !this.#getMeta('baseline_done');
-    console.log(isInitialRun
-      ? '[Monitor] 🛡️ Initial run detected. Setting baseline...'
-      : '[Monitor] 🔄 Subsequent run. Detecting updates...');
-
-    const alertsByChat = new Map();
-    let checkedCount = 0;
-    let changeCount = 0;
-
-    for (let i = 0; i < watchList.length; i++) {
-      const item = watchList[i];
-      const itemKey = item.name || `watch_${i}`;
-
-      const ordinances = await fetchOrdinanceList(LAW_OC, item);
-      console.log(`[Monitor] "${itemKey}": fetched ${ordinances.length} ordinances.`);
-      checkedCount += ordinances.length;
-
-      for (const ordinance of ordinances) {
-        if (!ordinance.id) continue;
-
-        // promDate + promNo detects both new ordinances and amendments
-        const stateValue = `${ordinance.promDate || ''}-${ordinance.promNo || ''}`;
-
-        if (isInitialRun) {
-          this.sql`INSERT OR REPLACE INTO ordinance_state (item_key, ordinance_id, prom_key)
-                   VALUES (${itemKey}, ${ordinance.id}, ${stateValue})`;
-          continue;
-        }
-
-        const rows = this.sql`SELECT prom_key FROM ordinance_state
-                              WHERE item_key = ${itemKey} AND ordinance_id = ${ordinance.id}`;
-        const previousValue = rows[0]?.prom_key;
-        if (previousValue !== undefined && previousValue === stateValue) continue;
-
-        // No row at all means this ordinance was never tracked before
-        // (신규 제정); a row with a different promDate-promNo means it
-        // already existed and was amended (개정).
-        const isNewOrdinance = previousValue === undefined;
-        const changeLabel = isNewOrdinance ? '🆕 신규 제정' : '✏️ 개정';
-        changeCount++;
-        console.log(`[Monitor] ✨ UPDATE DETECTED (${changeLabel}): [${ordinance.orgName || ''}] ${ordinance.title} (${stateValue})`);
-
-        let message = `🔔 <b>[${changeLabel}] ${escapeHtml(item.name)}</b>\n\n` +
-          `• <b>조례명</b>: ${escapeHtml(ordinance.title)}\n` +
-          `• <b>지자체</b>: ${escapeHtml(ordinance.orgName || item.name)}\n` +
-          `• <b>구분</b>: ${escapeHtml(ordinance.type || '자치법규')}\n` +
-          `• <b>공포일자</b>: ${ordinance.promDate || '미지정'} (공포번호: ${ordinance.promNo || '미지정'})\n\n` +
-          `🔗 <a href="${ordinance.url}">국가법령정보센터에서 확인하기</a>`;
-
-        // Diff full article text against the last snapshot to show what changed
-        const articles = await fetchOrdinanceDetail(LAW_OC, ordinance.id);
-        if (articles.length > 0) {
-          const currentSnapshot = toSnapshot(articles);
-          const prevRows = this.sql`SELECT snapshot FROM article_snapshots WHERE ordinance_id = ${ordinance.id}`;
-          const previousSnapshot = prevRows[0] ? JSON.parse(prevRows[0].snapshot) : undefined;
-          const changes = diffArticles(previousSnapshot, currentSnapshot);
-          const changesSummary = formatArticleChangesSummary(changes);
-          if (changesSummary) {
-            message += `\n\n${changesSummary}`;
-          }
-          this.sql`INSERT OR REPLACE INTO article_snapshots (ordinance_id, snapshot)
-                   VALUES (${ordinance.id}, ${JSON.stringify(currentSnapshot)})`;
-        }
-
-        const staticRecipients = (item.chatIds && item.chatIds.length > 0) ? item.chatIds : this.#defaultChatIds();
-        const dynamicRecipients = this.#subscribersFor(itemKey);
-        const recipients = [...new Set([...staticRecipients, ...dynamicRecipients])];
-        for (const chatId of recipients) {
-          if (!alertsByChat.has(chatId)) alertsByChat.set(chatId, []);
-          alertsByChat.get(chatId).push(message);
-        }
-
-        this.sql`INSERT OR REPLACE INTO ordinance_state (item_key, ordinance_id, prom_key)
-                 VALUES (${itemKey}, ${ordinance.id}, ${stateValue})`;
+    if (this.#monitoring) return { ok: false, reason: 'already running' };
+    this.#monitoring = true;
+    try {
+      this.#ensureSchema();
+      const watchList = config.watchList;
+      if (!watchList || watchList.length === 0) {
+        console.warn('[Monitor] watchList is empty.');
+        return { ok: false, reason: 'watchList empty' };
       }
-    }
 
-    if (isInitialRun) {
-      this.#setMeta('baseline_done', new Date().toISOString());
+      const summary = await runMonitor({
+        watchList,
+        store: createSqlStore(this.#sql),
+        lawOc: this.env.LAW_OC,
+        token: this.env.TELEGRAM_BOT_TOKEN,
+        maxPages: this.env.LIST_MAX_PAGES,
+        backfillLimit: this.env.ARTICLE_BACKFILL_LIMIT,
+        recipientsFor: (item, itemKey) => [
+          ...(item.chatIds?.length > 0 ? item.chatIds : this.#defaultChatIds()),
+          ...this.#subscribersFor(itemKey),
+        ],
+      });
+      this.#setMeta('last_run_summary', JSON.stringify(summary));
+      console.log('[Monitor]', JSON.stringify(summary));
+      return summary;
+    } finally {
+      this.#monitoring = false;
     }
-
-    let alertsSent = 0;
-    if (!isInitialRun) {
-      for (const [chatId, messages] of alertsByChat) {
-        await sendTelegramMessagesSequentially(token, chatId, messages);
-        alertsSent += messages.length;
-      }
-    }
-
-    const summary = {
-      ok: true,
-      isInitialRun,
-      checked: checkedCount,
-      changes: changeCount,
-      alertsSent,
-      chats: alertsByChat.size,
-      at: new Date().toISOString(),
-    };
-    this.#setMeta('last_run_summary', JSON.stringify(summary));
-    console.log('[Monitor]', JSON.stringify(summary));
-    return summary;
   }
 
   /**
@@ -403,23 +309,31 @@ export class CouncilAgent extends Agent {
   importLegacyState(payload = {}) {
     this.#ensureSchema();
     const counts = { ordinances: 0, snapshots: 0, subscriptions: 0 };
+    const store = createSqlStore(this.#sql);
 
     if (payload.state && typeof payload.state === 'object') {
-      for (const [itemKey, tracked] of Object.entries(payload.state)) {
+      const { __meta: monitorMeta = {}, ...items } = payload.state;
+      for (const [itemKey, tracked] of Object.entries(items)) {
         for (const [ordinanceId, promKey] of Object.entries(tracked || {})) {
-          this.sql`INSERT OR REPLACE INTO ordinance_state (item_key, ordinance_id, prom_key)
-                   VALUES (${itemKey}, ${ordinanceId}, ${String(promKey)})`;
+          const identity = monitorMeta.identities?.[itemKey]?.[ordinanceId];
+          store.putRecords(itemKey, [{
+            serial: ordinanceId, promKey: String(promKey), ordinId: identity?.ordinId ?? '', nameKey: identity?.nameKey ?? '',
+          }]);
           counts.ordinances++;
         }
       }
-      // A legacy state file existing means the baseline was already established.
-      this.#setMeta('baseline_done', `imported ${new Date().toISOString()}`);
+      // 이전 형식(__meta 없음)은 기준선 기록 없이 들어가고, 다음 monitor()가 이어받아 완료한다.
+      for (const [itemKey, baseline] of Object.entries(monitorMeta.baselines ?? {})) {
+        store.setBaseline(itemKey, baseline);
+      }
+      for (const [key, sentAt] of Object.entries(monitorMeta.deliveries ?? {})) {
+        store.addDelivery(...JSON.parse(key), sentAt);
+      }
     }
 
     if (payload.articlesState && typeof payload.articlesState === 'object') {
       for (const [ordinanceId, snapshot] of Object.entries(payload.articlesState)) {
-        this.sql`INSERT OR REPLACE INTO article_snapshots (ordinance_id, snapshot)
-                 VALUES (${ordinanceId}, ${JSON.stringify(snapshot)})`;
+        store.putSnapshot(ordinanceId, snapshot);
         counts.snapshots++;
       }
     }
@@ -442,8 +356,14 @@ export class CouncilAgent extends Agent {
   getStatus() {
     this.#ensureSchema();
     const count = (rows) => Number(rows[0]?.n ?? 0);
+    const store = createSqlStore(this.#sql);
+    const baselines = Object.fromEntries(config.watchList.map((item, i) => {
+      const itemKey = item.name || `watch_${i}`;
+      return [itemKey, store.getBaseline(itemKey)?.at ?? null];
+    }));
     return {
-      baselineDone: this.#getMeta('baseline_done') ?? null,
+      baselineDone: Object.values(baselines).every(Boolean),
+      baselines,
       lastRun: JSON.parse(this.#getMeta('last_run_summary') ?? 'null'),
       trackedOrdinances: count(this.sql`SELECT COUNT(*) AS n FROM ordinance_state`),
       articleSnapshots: count(this.sql`SELECT COUNT(*) AS n FROM article_snapshots`),

@@ -38,21 +38,3 @@ export async function sendTelegramMessage(token, chatId, text) {
     throw error;
   }
 }
-
-/**
- * Send multiple Telegram messages with a delay to avoid rate limiting
- * @param {string} token Telegram bot token
- * @param {string} chatId Target chat ID
- * @param {string[]} messages Array of HTML formatted texts
- */
-export async function sendTelegramMessagesSequentially(token, chatId, messages) {
-  for (const message of messages) {
-    try {
-      await sendTelegramMessage(token, chatId, message);
-    } catch (error) {
-      console.error('[Telegram] Sequential sender encountered an error, continuing next message...');
-    }
-    // Sleep 200ms between messages to comply with Telegram rate limits
-    await sleep(200);
-  }
-}

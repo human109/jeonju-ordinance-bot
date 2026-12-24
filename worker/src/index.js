@@ -10,8 +10,12 @@ function getAgent(env) {
 }
 
 function isAdmin(request, env) {
-  const key = request.headers.get('x-admin-key');
-  return Boolean(env.TELEGRAM_WEBHOOK_SECRET) && key === env.TELEGRAM_WEBHOOK_SECRET;
+  if (!env.ADMIN_API_KEY) return false;
+  if (env.ADMIN_API_KEY === env.TELEGRAM_WEBHOOK_SECRET) {
+    console.error('[Admin] ADMIN_API_KEY must differ from TELEGRAM_WEBHOOK_SECRET; admin endpoints are disabled.');
+    return false;
+  }
+  return request.headers.get('x-admin-key') === env.ADMIN_API_KEY;
 }
 
 export default {
@@ -43,7 +47,7 @@ export default {
       return Response.json({ ok: true, ...result });
     }
 
-    // --- Admin endpoints (x-admin-key: TELEGRAM_WEBHOOK_SECRET) ---
+    // --- Admin endpoints (x-admin-key: ADMIN_API_KEY) ---
 
     // Trigger one monitoring pass manually (equivalent of `npm run once`)
     if (url.pathname === '/admin/run-monitor' && request.method === 'POST') {

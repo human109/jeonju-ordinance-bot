@@ -1,0 +1,61 @@
+// 로컬판(src/) 알림 안정성 회귀 테스트. 임시 디렉터리에서 실행하며 axios를 모킹한다.
+import { test, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import axios from 'axios';
+import { monitor } from './src/monitor.js';
+import { defineReliabilityTests } from './test_support/reliabilityCases.js';
+import { createFakeWorld } from './test_support/fakeWorld.js';
+
+const world = createFakeWorld();
+let config;
+
+axios.get = async (url, cfg) => ({ data: world.handleLawApi(url, cfg.params) });
+axios.post = async (url, body) => ({ data: world.handleTelegram(body) });
+
+beforeEach(async () => {
+  process.chdir(await fs.mkdtemp(path.join(os.tmpdir(), 'ordinance-test-')));
+  process.env.LAW_OC = 'test_oc';
+  process.env.TELEGRAM_BOT_TOKEN = 'test_token';
+  process.env.TELEGRAM_CHAT_ID = 'chat_a';
+  delete process.env.LIST_MAX_PAGES;
+  delete process.env.ARTICLE_BACKFILL_LIMIT;
+  world.reset();
+  config = { watchList: [] };
+});
+
+const readJson = async (file) => JSON.parse(await fs.readFile(file, 'utf-8'));
+
+defineReliabilityTests({
+  test,
+  world,
+  setWatchList(watchList) { config.watchList = watchList; },
+  setRecipients(ids) { process.env.TELEGRAM_CHAT_ID = ids.join(','); },
+  setEnv(key, value) { process.env[key] = value; },
+  async run() {
+    await fs.writeFile('config.json', JSON.stringify(config));
+    return monitor();
+  },
+  async seedLegacyState(state) { await fs.writeFile('state.json', JSON.stringify(state)); },
+  async savedPromKey(itemKey, serial) { return (await readJson('state.json'))[itemKey]?.[serial]; },
+  async savedSnapshot(serial) { return (await readJson('articles_state.json').catch(() => ({})))[serial]; },
+});
+
+test('로컬: 상태 파일의 __meta는 감시 항목 데이터와 섞이지 않는다', async () => {
+  config.watchList = [{ name: '항목', org: '1' }];
+  world.list['1'] = [world.ordinance({ serial: '1' })];
+  await fs.writeFile('config.json', JSON.stringify(config));
+  await monitor();
+  const state = await readJson('state.json');
+  assert.deepEqual(Object.keys(state).sort(), ['__meta', '항목']);
+  assert.ok(state.__meta.baselines['항목'].at);
+});
+
+test('로컬판과 Worker판의 공용 모듈은 내용이 같다', async () => {
+  for (const file of ['monitorCore.js', 'format.js', 'articleDiff.js']) {
+    const read = (dir) => fs.readFile(new URL(`./${dir}/${file}`, import.meta.url), 'utf-8');
+    assert.equal(await read('worker/src'), await read('src'), file);
+  }
+});

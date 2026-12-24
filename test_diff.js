@@ -1,6 +1,6 @@
 import fs from 'fs/promises';
 import axios from 'axios';
-import { monitor } from './src/index.js';
+import { monitor } from './src/monitor.js';
 
 // Override process env variables for testing
 process.env.LAW_OC = 'test_oc_key';
@@ -250,6 +250,7 @@ async function runTests() {
     console.log('\n🎉 ALL TESTS PASSED SUCCESSFULLY! 🎉');
 
   } catch (error) {
+    process.exitCode = 1;
     console.error('\n❌ Test execution failed:', error);
   } finally {
     // Restore original config and state files

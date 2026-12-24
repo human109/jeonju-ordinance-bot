@@ -7,7 +7,8 @@
   "scripts": {
     "start": "node src/index.js",
     "once": "node src/index.js --once",
-    "chatid": "node src/getChatId.js"
+    "chatid": "node src/getChatId.js",
+    "test": "node test_diff.js && node test_search.js && node test_subscribe.js && node --test test_reliability.js worker/test_worker.js"
   },
   "dependencies": {
     "axios": "^1.7.2",
