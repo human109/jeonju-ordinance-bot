@@ -20,7 +20,7 @@
 
 ```
 src/                 Node.js 봇 (스케줄러 + 텔레그램 리스너)
-scripts/             회의록 스크래퍼 (scrapeMinutes.mjs), 조례 안건 추출 (extractBills.mjs)
+scripts/             회의록 스크래퍼 (scrapeMinutes.mjs), 조례 안건 추출 (extractBills.mjs), 요약 근거 검사 (reviewWhy.mjs)
 minutes/             수집된 회의록 (제<대수>대/제<회기>회/*.md)
 worker/              Cloudflare Workers(Durable Object) 이식 버전
 test_*.js            axios를 모킹하는 단독 실행 테스트 스크립트
@@ -132,7 +132,10 @@ node scripts/scrapeMinutes.mjs [--daesu=13] 432 433   # 회기 번호를 지정
 
 ```bash
 node scripts/extractBills.mjs   # worker/src/bills.json 갱신 (잊으면 npm test가 실패합니다)
+node scripts/reviewWhy.mjs      # "왜 바뀌었나" 요약의 근거를 대조하고 WHY_REVIEW.md 갱신, 요약이 없는 안건 표시
 ```
+
+`/recent`에 보이는 "왜 바뀌었나" 요약은 회의록을 읽고 미리 써 둔 `worker/src/why.json`입니다. 새 요약을 추가하고 검수하는 절차는 [ARCHITECTURE.md 2.7](ARCHITECTURE.md)에 있습니다.
 
 ## Cloudflare Workers 버전
 

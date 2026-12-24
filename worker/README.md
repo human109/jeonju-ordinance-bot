@@ -15,6 +15,8 @@ SQLite에 모든 상태를 저장하고, 크론 트리거가 매시 모니터링
 - `src/recent.js` — 최근 변경된 조례 페이지(`/recent`)와 조문 비교 상세(`/recent/:id`)의 지역 필터, 항목별 기록 병합, HTML. 색·글꼴은 `src/guide.js`와 공유.
 - `src/bills.json` / `src/bills.js` — 전주시의회 회의록의 조례 안건 정보와, 공포된 조례에 관련 회의를 잇는 규칙
   (`ARCHITECTURE.md` 2.6). JSON은 저장소 루트에서 `node scripts/extractBills.mjs`로 만든다.
+- `src/why.json` / `src/why.js` — 회의록을 근거로 미리 써 둔 "왜 바뀌었나" 요약과 표시 규칙 (`ARCHITECTURE.md` 2.7).
+  Worker는 LLM을 부르지 않는다. 고친 뒤에는 저장소 루트에서 `node scripts/reviewWhy.mjs`를 실행한다.
 - `src/lawApi.js`, `src/telegram.js` — 레거시 소스의 이식 (axios → fetch 외 로직 동일).
 - `src/config.js` — watchList (레거시 `config.json`과 동일 필드). 전북·전주·경남·창원. 경남·창원은 `optIn`이라
   기본 수신자에게 가지 않고 `/subscribe 창원`처럼 직접 구독한 사람에게만 간다.
@@ -142,7 +144,7 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 | `GET /` | 없음 | 알림 동작 원리 설명 페이지 (HTML) |
 | `GET /how`, `GET /how/` | 없음 | `/`로 리다이렉트 (301, 예전 주소 호환) |
 | `GET /recent` | 없음 | 최근 변경된 조례 목록 (HTML, 공포일자 최신순 최대 100건). `?region=전북\|전주\|경남\|창원`, 없으면 전체 |
-| `GET /api/recent` | 없음 | 위 목록의 JSON. `region` 동일, 모르는 지역은 400. `kind`: `new`(신규 감지) / `amended`(개정 감지) / `recent`(최근 공포, `detectedAt`은 `null`). 항목마다 상세 조회용 `id`와 `comparison: { status, articleCount }`가 있고 조문 전문은 없다. `meetings`는 관련 회의 배열(`meeting`·`date`·`billTitle`·`proposer`·`result`·`url`)로, 전주 외 지역이나 확실하지 않은 경우 빈 배열 |
+| `GET /api/recent` | 없음 | 위 목록의 JSON. `region` 동일, 모르는 지역은 400. `kind`: `new`(신규 감지) / `amended`(개정 감지) / `recent`(최근 공포, `detectedAt`은 `null`). 항목마다 상세 조회용 `id`와 `comparison: { status, articleCount }`가 있고 조문 전문은 없다. `meetings`는 관련 회의 배열(`meeting`·`date`·`billTitle`·`proposer`·`result`·`url`)로, 전주 외 지역이나 확실하지 않은 경우 빈 배열. `why`는 회의록 요약 `{ reasonFound, proposal, review }`로 문장마다 `text`와 `sources`(`speaker`·`meeting`·`date`·`url`)가 있고, 요약이 없으면 `null` |
 | `GET /api/recent/:id` | 없음 | 변경 한 건의 상세 JSON. `comparison.articles`에 조문별 `type`·`preview`·`before`·`after`. `status` 값은 `ARCHITECTURE.md` 2.5 참고. 없는 `id`는 404 |
 | `GET /recent/:id` | 없음 | 위 상세의 HTML (조문 비교 페이지) |
 | `GET /status` | 없음 | 상태 요약 (베이스라인 여부, 마지막 실행, 카운트) |

@@ -4,6 +4,8 @@ import bills from './bills.json';
 import { escapeHtml, formatArticlePreviewHtml } from './format.js';
 import { BASE_CSS } from './guide.js';
 import { itemKeyOf } from './subscriptions.js';
+import { REASON_NOT_FOUND, whyFor } from './why.js';
+import whySummaries from './why.json';
 
 export const RECENT_LIMIT = 100;
 const ALL = '전체';
@@ -70,11 +72,12 @@ export function toItems(rows, watchList) {
     const detected = group.filter((row) => row.kind !== 'recent')
       .sort((a, b) => a.detectedAt.localeCompare(b.detectedAt))[0];
     const { title, orgName, kind, revision, promDate, promNo, url, comparisonStatus, articleCount } = detected ?? group[0];
+    const meetings = meetingsFor({ title, orgName, revision, promDate }, bills);
     return {
       id: changeIdOf(group[0]), title, orgName, regions: regionNames(watchList).filter((region) => found.has(region)),
       kind, revision, promDate, promNo, url, detectedAt: detected?.detectedAt ?? null,
       comparison: detected ? { status: comparisonStatus ?? 'not_recorded', articleCount } : null,
-      meetings: meetingsFor({ title, orgName, revision, promDate }, bills),
+      meetings, why: whyFor(meetings, whySummaries),
     };
   });
   return items.sort((a, b) => b.promDate.localeCompare(a.promDate)
@@ -109,8 +112,12 @@ const LIST_CSS = `  .card, .change { background: var(--card); border: 1px solid 
   .tag.recent { background: var(--accent-bg); color: var(--accent); }
   .tag.plain { background: var(--code-bg); color: var(--muted); font-weight: 400; }
   .facts { display: flex; flex-wrap: wrap; gap: 0 14px; margin: 0; color: var(--muted); font-size: .9rem; }
-  .compare, .meetings { margin: 6px 0 0; font-size: .92rem; }
-  .meetings ul { margin: 0; padding-left: 20px; }`;
+  .compare, .meetings, .why { margin: 6px 0 0; font-size: .92rem; }
+  .meetings ul, .why ul { margin: 0; padding-left: 20px; }
+  .why summary { cursor: pointer; color: var(--accent); }
+  .why h3 { font-size: .9rem; margin: 8px 0 2px; }
+  .why p { margin: 6px 0 0; }
+  .why small { color: var(--muted); }`;
 
 const linkTo = (url, html) => (/^https?:\/\//.test(url)
   ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${html}</a>` : html);
@@ -123,7 +130,21 @@ function renderMeetings(meetings) {
       <div class="meetings">관련 회의<ul>${rows.join('')}</ul></div>`;
 }
 
-function renderItem(item) {
+const renderSource = ({ speaker, meeting, date, url }) => `${escapeHtml(speaker)}, ${linkTo(url, escapeHtml(meeting))}, ${escapeHtml(date)}`;
+
+/** "왜 바뀌었나" 요약. 제안자의 주장과 심사 과정을 나누고 문장마다 발언자와 회의를 밝힌다. */
+function renderWhy(why, open) {
+  if (!why) return '';
+  const list = (lines) => `<ul>${lines.map(({ text, sources }) => `<li>${escapeHtml(text)} <small>(${sources.map(renderSource).join(' / ')})</small></li>`).join('')}</ul>`;
+  return `
+      <details class="why"${open ? ' open' : ''}><summary>왜 바뀌었나</summary>
+        <h3>제안 이유 (제안자 설명)</h3>${why.reasonFound ? list(why.proposal) : `<p>${REASON_NOT_FOUND}</p>`}${
+  why.review.length > 0 ? `<h3>심사 과정</h3>${list(why.review)}` : ''}
+        <p><small>AI가 회의록을 읽고 요약했습니다. 정확한 내용은 회의록 원문에서 확인하세요.</small></p>
+      </details>`;
+}
+
+function renderItem(item, { open = false } = {}) {
   const { label, css } = KINDS[item.kind] ?? KINDS.recent;
   const title = escapeHtml(item.title) || '(조례명 없음)';
   const facts = [
@@ -136,7 +157,7 @@ function renderItem(item) {
   item.regions.map((region) => `<span class="tag plain">${escapeHtml(region)}</span>`).join('')}</div>
       <h2>${linkTo(item.url, title)}</h2>
       <p class="facts">${facts}</p>${item.comparison?.status === 'compared' ? `
-      <p class="compare"><a href="/recent/${item.id}">바뀐 조문 ${item.comparison.articleCount}건 비교 보기</a></p>` : ''}${renderMeetings(item.meetings)}
+      <p class="compare"><a href="/recent/${item.id}">바뀐 조문 ${item.comparison.articleCount}건 비교 보기</a></p>` : ''}${renderWhy(item.why, open)}${renderMeetings(item.meetings)}
     </li>`;
 }
 
@@ -173,7 +194,7 @@ ${LIST_CSS}
 <main>
   <h1>조문 비교</h1>
   <ul class="changes">
-    ${renderItem({ ...item, comparison: null })}
+    ${renderItem({ ...item, comparison: null }, { open: true })}
   </ul>
   ${note ? `<p class="card">${note}</p>` : ''}${comparison?.textOmitted ? '<p class="card">본문이 너무 길어 조문 전문은 저장하지 않았습니다.</p>' : ''}
   ${(comparison?.articles ?? []).map(renderArticle).join('\n  ')}
@@ -189,7 +210,7 @@ export function renderRecentPage({ region, regions, items }) {
     return `<a href="${escapeHtml(href)}"${name === region ? ' aria-current="page"' : ''}>${escapeHtml(name)}</a>`;
   }).join('\n    ');
   const list = items.length > 0
-    ? `<ol class="changes">\n    ${items.map(renderItem).join('\n    ')}\n  </ol>`
+    ? `<ol class="changes">\n    ${items.map((item) => renderItem(item)).join('\n    ')}\n  </ol>`
     : '<div class="card">아직 기록된 변경이 없습니다. 매시 정각 점검에서 새로 공포된 조례를 찾으면 여기에 나타납니다.</div>';
 
   return `<!doctype html>
@@ -214,6 +235,7 @@ ${LIST_CSS}
   <footer>
     <p><b>신규 제정</b>과 <b>개정</b>은 매시 점검에서 직접 감지한 변경입니다. <b>최근 공포</b>는 최근 90일 안에 공포되었지만 기록을 시작할 때 이미 등록돼 있어, 신규인지 개정인지 직접 확인하지 못한 조례입니다.</p>
     <p><b>관련 회의</b>는 전주시의회 회의록에서 조례명과 의결일이 분명히 맞는 안건만 보여줍니다. 회의록이 아직 올라오지 않았거나 확실하지 않으면 표시하지 않습니다.</p>
+    <p><b>왜 바뀌었나</b>는 관련 회의의 회의록을 AI로 미리 요약한 것입니다. <b>제안 이유</b>는 제안자의 주장이고, <b>심사 과정</b>은 위원의 질의와 답변, 위원회의 판단입니다.</p>
     <p><a href="/">조례 알림 동작 원리</a> · 데이터 출처: 법제처 국가법령정보 Open API</p>
   </footer>
 </main>

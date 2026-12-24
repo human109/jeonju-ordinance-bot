@@ -397,6 +397,50 @@ test('/recent: 관련 회의 값을 이스케이프하고 http(s)가 아닌 링�
   assert.doesNotMatch(html, /<img|<script|javascript:/);
 });
 
+// --- 왜 바뀌었나 (why.json 실제 자료 사용) ---
+test('/recent: 연결된 전주 조례에 제안 이유와 심사 과정을 출처와 함께 보여주고 외부 요청은 하지 않는다', async () => {
+  seedChanges({ [JJ]: [passedBill] });
+  const [item] = (await api('/api/recent')).items;
+  assert.equal(item.why.reasonFound, true);
+  assert.match(item.why.proposal[0].text, /핀테크육성지구/);
+  assert.deepEqual(item.why.proposal[0].sources, [{
+    speaker: '신유정 의원', meeting: '제435회 전주시의회 도시건설위원회 제1차', date: '2026-10-22',
+    url: 'https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=13C1500435001.html&daesu=13',
+  }]);
+  assert.match(item.why.review.at(-1).text, /원안가결/);
+  assert.deepEqual((await api(`/api/recent/${item.id}`)).why, item.why);
+  assert.doesNotMatch(JSON.stringify(item), /"quote"|reviewNote/);
+  const card = await page('/recent');
+  const detail = await page(`/recent/${item.id}`);
+  assert.match(card, /<details class="why"><summary>왜 바뀌었나/);
+  assert.match(detail, /<details class="why" open>/);
+  for (const html of [card, detail]) {
+    assert.match(html, /제안 이유 \(제안자 설명\)<\/h3><ul><li>신유정 의원은/);
+    assert.match(html, /<h3>심사 과정<\/h3>/);
+    assert.match(html, /신유정 의원, <a href="https:\/\/council[^"]*hfile=13C1500435001\.html&amp;daesu=13"[^>]*>제435회 전주시의회 도시건설위원회 제1차<\/a>, 2026-10-22/);
+  }
+  assert.equal(world.requests(), 0);
+});
+
+test('/recent: 연결할 회의가 없는 조례에는 요약도 없다', async () => {
+  seedChanges({ [CW]: [{ ...passedBill, orgName: '경상남도 창원시' }], [JJ]: [{ ...passedBill, promDate: '20271110' }] });
+  for (const item of (await api('/api/recent')).items) assert.equal(item.why, null);
+  assert.doesNotMatch(await page('/recent'), /<details class="why"/);
+});
+
+test('/recent: 요약 값을 이스케이프하고, 이유를 못 찾았으면 그렇게 표시한다', () => {
+  const bad = '<img src=x onerror=alert(1)>"';
+  const line = { text: bad, sources: [{ speaker: bad, meeting: bad, date: bad, url: 'javascript:alert(1)' }, { speaker: 'A', meeting: 'B', date: 'C', url: 'https://council.jeonju.go.kr/"><script>' }] };
+  const item = (why) => ({
+    id: 'x', title: 'A', orgName: '전주시', regions: ['전주'], kind: 'new', revision: '', promDate: '20260101', promNo: '1', url: '', detectedAt: null, comparison: null, meetings: [], why,
+  });
+  const render = (why) => renderRecentPage({ region: '전체', regions: ['전주'], items: [item(why)] });
+  const html = render({ reasonFound: true, proposal: [line], review: [line] });
+  assert.equal(html.split('&lt;img src=x onerror=alert(1)&gt;&quot;').length - 1, 8);
+  assert.doesNotMatch(html, /<img|<script|javascript:/);
+  assert.match(render({ reasonFound: false, proposal: [], review: [] }), /회의록에서 이유를 확인하지 못함/);
+});
+
 // --- 조문 비교 상세 (/api/recent/:id, /recent/:id) ---
 /** 실제 감지 흐름으로 전주시 개정 1건과 비교를 만든다. */
 const detectAmendment = async (before, after) => {
