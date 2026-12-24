@@ -6,12 +6,13 @@ SQLite에 모든 상태를 저장하고, 크론 트리거가 매시 모니터링
 
 ## 구조
 
-- `src/index.js` — Worker 진입점. HTTP 라우팅(`/`, `/telegram`, `/admin/*`) + 크론 `scheduled` 핸들러.
+- `src/index.js` — Worker 진입점. HTTP 라우팅(`/`, `/how`, `/recent`, `/api/recent`, `/telegram`, `/admin/*`) + 크론 `scheduled` 핸들러.
 - `src/councilAgent.js` — 에이전트 본체. `monitor()`(조례 변경 감지·알림), `handleTelegramUpdate()`
   (`/search`·`/subscribe`·`/unsubscribe`·`/member`(`/의원`) 명령), `importLegacyState()`(기존 JSON
   상태 이관), `getStatus()`.
 - `src/monitorCore.js`, `src/articleDiff.js`, `src/format.js`, `src/subscriptions.js` — 로컬판과 내용이 같은 공용 모듈(함께 수정할 것).
 - `src/sqlStore.js` — `monitorCore.js`용 SQLite 저장소.
+- `src/recent.js` — 최근 변경된 조례 페이지(`/recent`)의 지역 필터, 항목별 기록 병합, HTML. 색·글꼴은 `src/guide.js`와 공유.
 - `src/lawApi.js`, `src/telegram.js` — 레거시 소스의 이식 (axios → fetch 외 로직 동일).
 - `src/config.js` — watchList (레거시 `config.json`과 동일 필드). 전북·전주·경남·창원. 경남·창원은 `optIn`이라
   기본 수신자에게 가지 않고 `/subscribe 창원`처럼 직접 구독한 사람에게만 간다.
@@ -22,7 +23,8 @@ SQLite에 모든 상태를 저장하고, 크론 트리거가 매시 모니터링
   뒤에 자동으로 붙는다.
 
 SQLite 테이블 ⇔ 레거시 JSON 파일 대응: `ordinance_state` ⇔ `state.json`,
-`article_snapshots` ⇔ `articles_state.json`, `subscriptions` ⇔ `subscribers.json`.
+`article_snapshots` ⇔ `articles_state.json`, `subscriptions` ⇔ `subscribers.json`,
+`ordinance_changes` ⇔ `recent_changes.json`(이관 대상 아님. 첫 실행이 최근 90일 공포분으로 채운다).
 `item_baselines`·`item_progress`·`ordinance_identity`·`deliveries` ⇔ `state.json`의 `__meta`.
 최초 실행 보호막(베이스라인만 저장, 알림 없음)은 감시 항목별로 `item_baselines`에 기록한다.
 
@@ -118,6 +120,8 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 | 경로 | 인증 | 설명 |
 |---|---|---|
 | `GET /how` | 없음 | 알림 동작 원리 설명 페이지 (HTML) |
+| `GET /recent` | 없음 | 최근 변경된 조례 목록 (HTML, 공포일자 최신순 최대 100건). `?region=전북\|전주\|경남\|창원`, 없으면 전체 |
+| `GET /api/recent` | 없음 | 위 목록의 JSON. `region` 동일, 모르는 지역은 400. `kind`: `new`(신규 감지) / `amended`(개정 감지) / `recent`(최근 공포, `detectedAt`은 `null`) |
 | `GET /` | 없음 | 상태 요약 (베이스라인 여부, 마지막 실행, 카운트) |
 | `POST /telegram` | 텔레그램 `secret_token` 헤더 | 웹훅 수신 |
 | `POST /admin/run-monitor` | `x-admin-key` | 모니터링 1회 수동 실행 (`npm run once` 대응) |

@@ -1,6 +1,8 @@
 import { getAgentByName } from 'agents';
 import { CouncilAgent } from './councilAgent.js';
+import config from './config.js';
 import { GUIDE_HTML } from './guide.js';
+import { regionNames, renderRecentPage, resolveRegion } from './recent.js';
 
 export { CouncilAgent };
 
@@ -26,6 +28,21 @@ export default {
     // Static explainer: how a change becomes a Telegram alert
     if ((url.pathname === '/how' || url.pathname === '/how/') && request.method === 'GET') {
       return new Response(GUIDE_HTML, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+    }
+
+    // 최근 변경된 조례 (?region=전북|전주|경남|창원, 없으면 전체)
+    if (/^\/(api\/)?recent\/?$/.test(url.pathname) && request.method === 'GET') {
+      const isApi = url.pathname.startsWith('/api/');
+      const regions = regionNames(config.watchList);
+      let target = resolveRegion(url.searchParams.get('region'), config.watchList);
+      if (!target && isApi) return Response.json({ error: 'unknown region', regions }, { status: 400 });
+      target ??= resolveRegion('', config.watchList);
+      const agent = await getAgent(env);
+      const items = await agent.getRecentChanges(target.itemKeys);
+      if (isApi) return Response.json({ region: target.region, regions, items });
+      return new Response(renderRecentPage({ region: target.region, regions, items }), {
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      });
     }
 
     // Status (no secrets exposed)

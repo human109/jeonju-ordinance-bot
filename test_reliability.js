@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import axios from 'axios';
 import { monitor } from './src/monitor.js';
+import { openFileStore } from './src/fileStore.js';
 import { defineReliabilityTests } from './test_support/reliabilityCases.js';
 import { createFakeWorld } from './test_support/fakeWorld.js';
 
@@ -43,6 +44,7 @@ defineReliabilityTests({
   async seedSubscribers(subscribers) { await fs.writeFile('subscribers.json', JSON.stringify(subscribers)); },
   async savedPromKey(itemKey, serial) { return (await readJson('state.json'))[itemKey]?.[serial]; },
   async savedSnapshot(serial) { return (await readJson('articles_state.json').catch(() => ({})))[serial]; },
+  async savedChanges() { return Object.values(await readJson('recent_changes.json').catch(() => ({}))); },
 });
 
 test('로컬: 상태 파일의 __meta는 감시 항목 데이터와 섞이지 않는다', async () => {
@@ -62,6 +64,17 @@ test('로컬: 기본 설정에서는 외부 요청 한도 없이 한 번에 기�
   const summary = await monitor();
   assert.deepEqual(summary.baselined, ['항목']);
   assert.equal(world.listCalls.length, 60);
+});
+
+test('로컬: 변경 기록이 상한을 넘으면 공포일자가 오래된 것부터 지운다', async () => {
+  const store = await openFileStore('state.json', 'articles_state.json', 'recent_changes.json');
+  store.addChanges('항목', ['20260103', '20260101', '20260102'].map((promDate) => ({
+    ordinanceKey: promDate, promKey: `${promDate}-1`, promDate, detectedAt: '2026-01-05T00:00:00Z',
+  })));
+  store.pruneChanges('2026-01-01T00:00:00Z', 2);
+  await store.flush();
+  const saved = Object.values(await readJson('recent_changes.json'));
+  assert.deepEqual(saved.map((c) => c.promDate).sort(), ['20260102', '20260103']);
 });
 
 test('로컬판과 Worker판의 공용 모듈은 내용이 같다', async () => {

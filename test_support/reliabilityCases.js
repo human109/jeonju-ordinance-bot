@@ -1,6 +1,9 @@
 // 로컬판과 Worker판에 똑같이 적용하는 알림 안정성 회귀 시나리오.
 import assert from 'node:assert/strict';
 
+/** 한국 시간 기준 n일 전 날짜 (YYYYMMDD) */
+export const daysAgo = (n) => new Date(Date.now() + 9 * 3600000 - n * 86400000).toISOString().slice(0, 10).replaceAll('-', '');
+
 const ITEM = { name: '항목', org: '1' };
 
 export function defineReliabilityTests(h) {
@@ -512,5 +515,109 @@ export function defineReliabilityTests(h) {
     await h.run();
     assert.equal(world.detailCalls.length, 2);
     assert.equal((await h.savedSnapshot('1'))['3'].content, '새 본문');
+  });
+
+  // --- h. 최근 변경 기록 (/recent) ---
+  const kinds = async () => (await h.savedChanges()).map((c) => [c.title, c.kind]).sort();
+
+  test('변경 기록: 신규와 개정을 필요한 정보와 함께 한 번만 저장한다', async () => {
+    h.setWatchList([ITEM]);
+    world.list['1'] = [ord({ serial: '1', title: '고친 조례', date: '20200101' })];
+    await h.run();
+    assert.deepEqual(await h.savedChanges(), []);
+    world.list['1'] = [
+      ord({ serial: '2', title: '새 조례', date: daysAgo(1), no: '20', org: '전주시' }),
+      ord({ serial: '1', title: '고친 조례', date: daysAgo(2), no: '19', revision: '일부개정' }),
+    ];
+    await h.run();
+    await h.run();
+    assert.deepEqual(await kinds(), [['고친 조례', 'amended'], ['새 조례', 'new']]);
+    const { detectedAt, ordinanceKey, ...saved } = (await h.savedChanges()).find((c) => c.kind === 'new');
+    assert.ok(Math.abs(Date.now() - Date.parse(detectedAt)) < 60000);
+    assert.ok(ordinanceKey);
+    assert.deepEqual(saved, {
+      itemKey: '항목', promKey: `${daysAgo(1)}-20`, title: '새 조례', orgName: '전주시', kind: 'new', revision: '',
+      promDate: daysAgo(1), promNo: '20', url: 'https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=2',
+    });
+  });
+
+  test('변경 기록: 발송에 실패해도 감지한 때에 기록하고, 재시도해도 중복되거나 시각이 바뀌지 않는다', async () => {
+    h.setWatchList([ITEM]);
+    world.list['1'] = [];
+    await h.run();
+    world.list['1'] = [ord({ serial: '1', date: daysAgo(1) })];
+    world.failChats.add('chat_a');
+    await h.run();
+    const first = await h.savedChanges();
+    assert.equal(first.length, 1);
+    world.failChats.clear();
+    await h.run();
+    assert.equal(world.sent.length, 1);
+    assert.deepEqual(await h.savedChanges(), first);
+  });
+
+  test('변경 기록: 여러 항목에 걸린 조례는 항목마다 기록한다', async () => {
+    h.setWatchList([ITEM, { name: '항목2', org: '2' }]);
+    world.list['1'] = [];
+    world.list['2'] = [];
+    await h.run();
+    world.list['1'] = [ord({ serial: '1' })];
+    world.list['2'] = [ord({ serial: '1' })];
+    await h.run();
+    assert.deepEqual((await h.savedChanges()).map((c) => c.itemKey).sort(), ['항목', '항목2']);
+  });
+
+  test('변경 기록: 기준선 수집 중에는 최근 90일 안에 공포된 조례만 "최근 공포"로 기록한다', async () => {
+    h.setWatchList([ITEM]);
+    world.list['1'] = [
+      ord({ serial: '1', title: '최근', date: daysAgo(10) }), ord({ serial: '2', title: '89일 전', date: daysAgo(89) }),
+      ord({ serial: '3', title: '91일 전', date: daysAgo(91) }), ord({ serial: '4', title: '옛 조례', date: '20100101' }),
+      ord({ serial: '5', title: '날짜 없음', date: '' }),
+    ];
+    await h.run();
+    await h.run();
+    assert.deepEqual(await kinds(), [['89일 전', 'recent'], ['최근', 'recent']]);
+    assert.equal(world.sent.length, 0);
+  });
+
+  test('변경 기록: 기준선이 이미 끝난 배포도 다음 실행에서 최근 공포 조례를 채운다', async () => {
+    h.setWatchList([ITEM]);
+    const date = daysAgo(5);
+    await h.seedLegacyState({
+      항목: { 1: `${date}-1` },
+      __meta: { baselines: { 항목: { at: '2026-01-01T00:00:00Z', scope: '["1","","","",""]' } } },
+    });
+    world.list['1'] = [ord({ serial: '1', title: '이미 아는 조례', date })];
+    await h.run();
+    assert.deepEqual(await kinds(), [['이미 아는 조례', 'recent']]);
+    assert.equal(world.sent.length, 0);
+  });
+
+  test('변경 기록: 최근 공포로 기록한 조례가 다시 개정되면 개정으로 따로 기록한다', async () => {
+    h.setWatchList([ITEM]);
+    world.list['1'] = [ord({ serial: '1', title: '조례', date: daysAgo(20) })];
+    await h.run();
+    world.list['1'] = [ord({ serial: '1', title: '조례', date: daysAgo(1), no: '2' })];
+    await h.run();
+    assert.deepEqual(await kinds(), [['조례', 'amended'], ['조례', 'recent']]);
+  });
+
+  test('변경 기록: 법제처 상세링크에 든 API 키를 저장하지 않는다', async () => {
+    h.setWatchList([ITEM]);
+    world.list['1'] = [{ ...ord({ serial: '1', date: daysAgo(1) }), 자치법규상세링크: '/DRF/lawService.do?OC=test_oc&target=ordin&MST=1' }];
+    await h.run();
+    const saved = await h.savedChanges();
+    assert.equal(saved.length, 1);
+    assert.doesNotMatch(JSON.stringify(saved), /OC=|test_oc/);
+  });
+
+  test('변경 기록: 1년이 지난 기록은 지운다', async (t) => {
+    h.setWatchList([ITEM]);
+    world.list['1'] = [ord({ serial: '1', date: daysAgo(1) })];
+    await h.run();
+    assert.equal((await h.savedChanges()).length, 1);
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 366 * 86400000 });
+    await h.run();
+    assert.equal((await h.savedChanges()).length, 0);
   });
 }

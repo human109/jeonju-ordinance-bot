@@ -47,6 +47,7 @@ Two long-running concerns share one process (`src/index.js`), started together b
 4. Recipients are the item's `chatIds` (or `.env` defaults, except for `optIn` items) plus `subscribers.json` entries for the item. A legacy `all` entry is expanded to the non-`optIn` items. One ordinance matched by several items is sent once per chat.
 5. Each successful send is persisted in `__meta.deliveries` immediately; the ordinance's state and article snapshot are committed only once all recipients succeeded, otherwise the ordinance stays in `progress.retry` and the next run continues with the remaining recipients. HTTP 403 (bot blocked) counts as done.
 6. Missing article snapshots are backfilled, `ARTICLE_BACKFILL_LIMIT` per run.
+7. `store.addChanges()` records detected changes (`new`/`amended`) and, from any list page already fetched, ordinances promulgated within 90 days (`recent`) for the Worker's public `/recent` page (`worker/src/recent.js`); see ARCHITECTURE.md 2.4. Never store or render the API's `자치법규상세링크` there: it can contain the `OC` key.
 
 ### `src/lawApi.js` — API integration quirks worth knowing before touching this file
 - Uses `target=ordin` (자치법규 목록 조회) for `fetchOrdinanceList`/`searchOrdinanceList`, and `target=ordin` with `MST=<id>` against `lawService.do` for `fetchOrdinanceDetail` (fetches full 조문 text). A related but incompatible endpoint, `target=lnkOrd`, does *not* support `org`/`sborg`/`knd`/`search` filters — do not switch to it for anything municipality-scoped (see API_ANALYSIS.md for the full parameter comparison).
@@ -63,7 +64,7 @@ Two long-running concerns share one process (`src/index.js`), started together b
 - `/subscribe` or `/unsubscribe` with no argument shows a numbered menu of `watchList` items (✅ marks ones the requesting chat is already subscribed to). An argument is a 1-based index, a region name (`region`, or a unique substring of `name`), or `all`/`전체` (= every current item). Parsing and menu text live in `subscriptions.js`. Subscriptions are stored in `subscribers.json` as `{ [itemKey]: [chatId, ...] }`, where `itemKey` is the watch item's `name` (or `watch_<index>` if unnamed) — the same key `monitor()` uses in `state.json`.
 
 ### Other modules
-- `src/store.js` — `loadState`/`saveState` against a JSON file path; `null` return from `loadState` is the sentinel meaning "no state file yet," relied on by the initial-run check in `index.js`. Used for `state.json`, `articles_state.json`, and `subscribers.json` alike.
+- `src/store.js` — `loadState`/`saveState` against a JSON file path; `null` return from `loadState` is the sentinel meaning "no state file yet," relied on by the initial-run check in `index.js`. Used for `state.json`, `articles_state.json`, `recent_changes.json`, and `subscribers.json` alike.
 - `src/telegram.js` — `sendTelegramMessage` (HTML parse mode; throws on failure, returns `null` when unconfigured). The 200ms spacing lives in `monitorCore.js`.
 - `src/getChatId.js` — one-off CLI script that reads recent `getUpdates` output and prints candidate chat IDs for `.env`.
 

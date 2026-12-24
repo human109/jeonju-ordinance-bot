@@ -33,6 +33,22 @@ export function ensureMonitorSchema(sql) {
     sent_at TEXT NOT NULL,
     PRIMARY KEY (chat_id, ordinance_key, prom_key)
   )`;
+  sql`CREATE TABLE IF NOT EXISTS ordinance_changes (
+    ordinance_key TEXT NOT NULL,
+    prom_key TEXT NOT NULL,
+    item_key TEXT NOT NULL,
+    title TEXT NOT NULL,
+    org_name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    revision TEXT NOT NULL,
+    prom_date TEXT NOT NULL,
+    prom_no TEXT NOT NULL,
+    url TEXT NOT NULL,
+    detected_at TEXT NOT NULL,
+    PRIMARY KEY (ordinance_key, prom_key, item_key)
+  )`;
+  sql`CREATE INDEX IF NOT EXISTS ordinance_changes_by_date
+      ON ordinance_changes (prom_date, ordinance_key, prom_key, item_key)`;
   sql`CREATE TABLE IF NOT EXISTS article_snapshots (
     ordinance_id TEXT PRIMARY KEY,
     snapshot TEXT NOT NULL
@@ -93,6 +109,36 @@ export function createSqlStore(sql) {
     },
     pruneDeliveries(before) {
       sql`DELETE FROM deliveries WHERE sent_at < ${before}`;
+    },
+    /** 같은 항목·조례·공포 건이 이미 있으면 그대로 둔다. */
+    addChanges(itemKey, changes) {
+      for (const c of changes) {
+        sql`INSERT OR IGNORE INTO ordinance_changes
+              (ordinance_key, prom_key, item_key, title, org_name, kind, revision, prom_date, prom_no, url, detected_at)
+            VALUES (${c.ordinanceKey}, ${c.promKey}, ${itemKey}, ${c.title}, ${c.orgName}, ${c.kind}, ${c.revision},
+                    ${c.promDate}, ${c.promNo}, ${c.url}, ${c.detectedAt})`;
+      }
+    },
+    /** before 이전에 기록한 것과, 공포일자 최신순으로 maxCount건을 넘는 것을 지운다. */
+    pruneChanges(before, maxCount) {
+      sql`DELETE FROM ordinance_changes WHERE detected_at < ${before}`;
+      sql`DELETE FROM ordinance_changes WHERE rowid IN (
+            SELECT rowid FROM ordinance_changes ORDER BY prom_date DESC LIMIT -1 OFFSET ${maxCount})`;
+    },
+    /**
+     * itemKeys에 걸린 조례를 공포일자 최신순으로 limit건 고르고, 그 조례의 기록을 모든 항목에서 가져온다.
+     * runMonitor()는 쓰지 않는다 (/recent 전용).
+     */
+    listChanges(itemKeys, limit) {
+      return sql`WITH picked AS (
+                   SELECT DISTINCT prom_date, ordinance_key, prom_key FROM ordinance_changes
+                   WHERE item_key IN (SELECT value FROM json_each(${JSON.stringify(itemKeys)}))
+                   ORDER BY prom_date DESC, ordinance_key DESC, prom_key DESC LIMIT ${limit})
+                 SELECT c.* FROM picked CROSS JOIN ordinance_changes c
+                   ON c.ordinance_key = picked.ordinance_key AND c.prom_key = picked.prom_key`.map((r) => ({
+        itemKey: r.item_key, ordinanceKey: r.ordinance_key, promKey: r.prom_key, title: r.title, orgName: r.org_name,
+        kind: r.kind, revision: r.revision, promDate: r.prom_date, promNo: r.prom_no, url: r.url, detectedAt: r.detected_at,
+      }));
     },
     getProgress(itemKey) {
       const row = sql`SELECT progress FROM item_progress WHERE item_key = ${itemKey}`[0];

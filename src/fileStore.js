@@ -12,10 +12,12 @@ const META_KEY = '__meta';
  *   progress:   { [itemKey]: monitorCore.js의 newProgress() 참고 },
  *   rotation:   다음 실행에서 먼저 점검할 항목 번호 } }
  * articles_state.json: { [일련번호]: { [조문번호]: { title, content } } }
+ * recent_changes.json: { '["항목","조례키","공포일자-공포번호"]': { itemKey, ...monitorCore.js의 toChange() } }
  */
-export async function openFileStore(statePath, articlesPath) {
+export async function openFileStore(statePath, articlesPath, changesPath) {
   const state = (await loadState(statePath)) || {};
   const articles = (await loadState(articlesPath)) || {};
+  const recentChanges = (await loadState(changesPath)) || {};
   const meta = (state[META_KEY] ??= {});
   meta.baselines ??= {};
   meta.identities ??= {};
@@ -23,6 +25,7 @@ export async function openFileStore(statePath, articlesPath) {
   meta.progress ??= {};
   let stateDirty = false;
   let articlesDirty = false;
+  let changesDirty = false;
 
   const deliveryKey = (...parts) => JSON.stringify(parts);
 
@@ -72,6 +75,24 @@ export async function openFileStore(statePath, articlesPath) {
         }
       }
     },
+    /** 같은 항목·조례·공포 건이 이미 있으면 그대로 둔다. */
+    addChanges(itemKey, changes) {
+      for (const change of changes) {
+        const key = JSON.stringify([itemKey, change.ordinanceKey, change.promKey]);
+        if (key in recentChanges) continue;
+        recentChanges[key] = { itemKey, ...change };
+        changesDirty = true;
+      }
+    },
+    /** before 이전에 기록한 것과, 공포일자 최신순으로 maxCount건을 넘는 것을 지운다. */
+    pruneChanges(before, maxCount) {
+      const newestFirst = Object.entries(recentChanges).sort(([, a], [, b]) => b.promDate.localeCompare(a.promDate));
+      newestFirst.forEach(([key, { detectedAt }], rank) => {
+        if (detectedAt >= before && rank < maxCount) return;
+        delete recentChanges[key];
+        changesDirty = true;
+      });
+    },
     getProgress: (itemKey) => structuredClone(meta.progress[itemKey] ?? null),
     setProgress(itemKey, progress) {
       meta.progress[itemKey] = structuredClone(progress);
@@ -82,11 +103,15 @@ export async function openFileStore(statePath, articlesPath) {
       meta.rotation = index;
       stateDirty = true;
     },
-    // 조문을 먼저 쓴다: 그 사이에 죽으면 다음 실행이 변경을 다시 감지하고, 발송 이력이 중복을 막는다.
+    // 조문과 변경 기록을 먼저 쓴다: 그 사이에 죽으면 다음 실행이 변경을 다시 감지하고, 발송 이력이 중복을 막는다.
     async flush() {
       if (articlesDirty) {
         await saveState(articles, articlesPath);
         articlesDirty = false;
+      }
+      if (changesDirty) {
+        await saveState(recentChanges, changesPath);
+        changesDirty = false;
       }
       if (stateDirty) {
         await saveState(state, statePath);

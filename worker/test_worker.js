@@ -2,7 +2,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
-import { defineReliabilityTests } from '../test_support/reliabilityCases.js';
+import { defineReliabilityTests, daysAgo } from '../test_support/reliabilityCases.js';
 import { createFakeWorld } from '../test_support/fakeWorld.js';
 
 registerHooks({
@@ -15,6 +15,7 @@ registerHooks({
 
 const { default: worker, CouncilAgent } = await import('./src/index.js');
 const { default: config } = await import('./src/config.js');
+const { createSqlStore } = await import('./src/sqlStore.js');
 
 const deployedWatchList = config.watchList;
 const world = createFakeWorld();
@@ -63,6 +64,11 @@ defineReliabilityTests({
   async savedSnapshot(serial) {
     const row = agent.sql`SELECT snapshot FROM article_snapshots WHERE ordinance_id = ${serial}`[0];
     return row && JSON.parse(row.snapshot);
+  },
+  async savedChanges() {
+    return agent.sql`SELECT item_key AS itemKey, ordinance_key AS ordinanceKey, prom_key AS promKey, title, org_name AS orgName,
+                            kind, revision, prom_date AS promDate, prom_no AS promNo, url, detected_at AS detectedAt
+                     FROM ordinance_changes`.map((row) => ({ ...row }));
   },
 });
 
@@ -218,4 +224,129 @@ test('수집 도중의 로컬 state.json을 이관하면 진행 위치부터 이
   } } } } });
   assert.deepEqual((await agent.monitor()).baselined, ['항목']);
   assert.deepEqual(world.listCalls.map((c) => c.page), [1, 3]);
+});
+
+// --- 최근 변경 페이지 (/recent, /api/recent) ---
+const get = (path) => worker.fetch(new Request(`https://worker.test${path}`), env);
+const page = async (path) => (await get(path)).text();
+const api = async (path) => (await get(path)).json();
+const at = (region) => `?region=${encodeURIComponent(region)}`;
+const titles = (body) => body.items.map((i) => i.title);
+const change = (fields) => ({
+  ordinanceKey: `id:${fields.title}`, promKey: `${fields.promDate}-1`, orgName: '전주시', kind: 'new', revision: '',
+  promNo: '1', url: 'https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=1', detectedAt: '2026-01-31T16:30:00.000Z', ...fields,
+});
+const [JB, JJ, GN, CW] = deployedWatchList.map((w) => w.name);
+const seedChanges = (byItem) => {
+  config.watchList = deployedWatchList;
+  agent.getStatus(); // 테이블 생성
+  const store = createSqlStore((...args) => agent.sql(...args));
+  for (const [itemKey, changes] of Object.entries(byItem)) store.addChanges(itemKey, changes.map(change));
+  return store;
+};
+
+test('/recent: 기록이 없어도 안내 문구와 함께 열린다', async () => {
+  config.watchList = deployedWatchList;
+  const res = await get('/recent');
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /text\/html; charset=utf-8/);
+  const html = await res.text();
+  assert.match(html, /아직 기록된 변경이 없습니다/);
+  assert.match(html, /name="viewport"/);
+  assert.deepEqual((await api('/api/recent')).items, []);
+});
+
+test('/recent: 감지부터 페이지까지 이어지고, 페이지 조회는 외부 요청을 하지 않는다', async () => {
+  config.watchList = deployedWatchList;
+  for (const key of [JEONBUK, JEONJU, GYEONGNAM, CHANGWON]) world.list[key] = [];
+  world.list[JEONJU] = [world.ordinance({ serial: '1', title: '공포된 조례', date: daysAgo(30) })];
+  await agent.monitor();
+  world.list[JEONJU] = [world.ordinance({ serial: '2', title: '감지된 조례', date: daysAgo(1) }), ...world.list[JEONJU]];
+  await agent.monitor();
+  const before = world.requests();
+  assert.deepEqual((await api('/api/recent')).items.map((i) => [i.title, i.kind]), [['감지된 조례', 'new'], ['공포된 조례', 'recent']]);
+  const html = await page('/recent');
+  assert.ok(html.indexOf('감지된 조례') < html.indexOf('공포된 조례'));
+  assert.equal(world.requests(), before);
+});
+
+test('/recent: 신규, 개정, 최근 공포를 구분하고 감지 시각은 감지한 변경에만 한국 시간으로 보여준다', async () => {
+  seedChanges({ [JJ]: [
+    { title: 'A', promDate: '20260103' }, { title: 'B', promDate: '20260102', kind: 'amended', revision: '일부개정' },
+    { title: 'C', promDate: '20260101', kind: 'recent' },
+  ] });
+  const cards = (await page('/recent')).split('<li class="change">').slice(1);
+  assert.match(cards[0], /🆕 신규 제정/);
+  assert.match(cards[0], /2026-02-01 01:30 감지/);
+  assert.match(cards[0], /2026-01-03/);
+  assert.match(cards[1], /✏️ 개정[^]*일부개정/);
+  assert.match(cards[2], /📌 최근 공포/);
+  assert.doesNotMatch(cards[2], /2026-02-01/);
+  const { items } = await api('/api/recent');
+  assert.deepEqual(items.map((i) => i.detectedAt), ['2026-01-31T16:30:00.000Z', '2026-01-31T16:30:00.000Z', null]);
+});
+
+test('/recent: 지역 필터는 해당 지역만 보여주고 고른 지역을 표시한다', async () => {
+  seedChanges({
+    [JB]: [{ title: '전북 것', promDate: '20260101' }], [JJ]: [{ title: '전주 것', promDate: '20260102' }],
+    [GN]: [{ title: '경남 것', promDate: '20260103' }], [CW]: [{ title: '창원 것', promDate: '20260104' }],
+  });
+  for (const region of ['전북', '전주', '경남', '창원']) {
+    assert.deepEqual(titles(await api(`/api/recent${at(region)}`)), [`${region} 것`]);
+    const html = await page(`/recent${at(region)}`);
+    assert.match(html, new RegExp(`aria-current="page">${region}</a>`));
+    assert.equal(html.split('<li class="change">').length - 1, 1);
+  }
+  assert.deepEqual(titles(await api('/api/recent')), ['창원 것', '경남 것', '전주 것', '전북 것']);
+  assert.equal((await api(`/api/recent${at('전체')}`)).items.length, 4);
+  assert.match(await page('/recent'), /aria-current="page">전체<\/a>/);
+});
+
+test('/recent: 모르는 지역은 페이지에서는 전체를 보여주고 API에서는 400을 준다', async () => {
+  seedChanges({ [JJ]: [{ title: 'A', promDate: '20260101' }] });
+  const html = await page(`/recent${at('"><script>alert(1)</script>')}`);
+  assert.match(html, /aria-current="page">전체<\/a>/);
+  assert.doesNotMatch(html, /<script/);
+  const res = await get(`/api/recent${at('부산')}`);
+  assert.equal(res.status, 400);
+  assert.deepEqual((await res.json()).regions, ['전북', '전주', '경남', '창원']);
+});
+
+test('/recent: 두 지역에 걸린 조례는 한 번만 보여주고, 어느 지역에서 보든 감지된 구분을 따른다', async () => {
+  const same = { title: '같은 조례', promDate: '20260101' };
+  seedChanges({ [JB]: [{ ...same, kind: 'amended' }], [JJ]: [{ ...same, kind: 'recent' }] });
+  for (const path of ['/api/recent', `/api/recent${at('전주')}`]) {
+    const { items } = await api(path);
+    assert.equal(items.length, 1);
+    assert.deepEqual(items[0].regions, ['전북', '전주']);
+    assert.equal(items[0].kind, 'amended');
+  }
+});
+
+test('/recent: 조례명, 기관명, 링크를 이스케이프하고 http(s)가 아닌 링크는 걸지 않는다', async () => {
+  seedChanges({ [JJ]: [
+    { title: '<img src=x onerror=alert(1)> & "조례"', orgName: "<b>'기관'</b>", revision: '<i>', promNo: '<u>', promDate: '20260102', url: 'https://www.law.go.kr/?a="><script>' },
+    { title: '나쁜 링크', promDate: '20260101', url: 'javascript:alert(1)' },
+  ] });
+  const html = await page('/recent');
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt; &amp; &quot;조례&quot;/);
+  assert.doesNotMatch(html, /<img|<script|<b>'|<i>|<u>|javascript:/);
+});
+
+test('/recent: 최신 100건까지만 보여준다', async () => {
+  seedChanges({ [JB]: Array.from({ length: 130 }, (_, i) => ({ title: `조례${i}`, promDate: String(20260100 + i) })) });
+  const { items } = await api('/api/recent');
+  assert.equal(items.length, 100);
+  assert.equal(items[0].title, '조례129');
+});
+
+test('변경 기록이 상한을 넘으면 공포일자가 오래된 것부터 지운다', async () => {
+  const store = seedChanges({ [JB]: ['20260103', '20260101', '20260102'].map((d) => ({ title: d, promDate: d })) });
+  store.pruneChanges('2026-01-01T00:00:00Z', 2);
+  assert.deepEqual(titles(await api('/api/recent')), ['20260103', '20260102']);
+});
+
+test('/how와 /recent는 서로 링크한다', async () => {
+  assert.match(await page('/how'), /href="\/recent"/);
+  assert.match(await page('/recent'), /href="\/how"/);
 });

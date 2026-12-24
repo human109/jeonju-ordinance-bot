@@ -9,6 +9,7 @@ import {
 } from './subscriptions.js';
 import { escapeHtml } from './format.js';
 import { findMembers, allMembers } from './members.js';
+import { RECENT_LIMIT, toItems } from './recent.js';
 import { speechesFor, totalSpeeches } from './speeches.js';
 
 /**
@@ -19,6 +20,7 @@ import { speechesFor, totalSpeeches } from './speeches.js';
  *  - article_snapshots ⇔ articles_state.json ({ ordinanceId: { no: { title, content } } })
  *  - subscriptions     ⇔ subscribers.json    ({ itemKey: [chatId] })
  *  - ordinance_identity, item_baselines, item_progress, deliveries ⇔ state.json의 __meta (sqlStore.js 참고)
+ *  - ordinance_changes ⇔ recent_changes.json (/recent 페이지용 변경 기록)
  *  - meta              — last run bookkeeping.
  */
 export class CouncilAgent extends Agent {
@@ -339,6 +341,12 @@ export class CouncilAgent extends Agent {
 
     console.log('[Import]', JSON.stringify(counts));
     return counts;
+  }
+
+  /** 감시 항목들의 최근 변경 목록 (recent.js 참고). */
+  getRecentChanges(itemKeys) {
+    this.#ensureSchema();
+    return toItems(createSqlStore(this.#sql).listChanges(itemKeys, RECENT_LIMIT), config.watchList);
   }
 
   /** Lightweight status snapshot for the status endpoint. */

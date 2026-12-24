@@ -7,6 +7,7 @@ import { expandLegacyAll } from './subscriptions.js';
 const CONFIG_PATH = 'config.json';
 const STATE_PATH = 'state.json';
 const ARTICLES_STATE_PATH = 'articles_state.json';
+const RECENT_CHANGES_PATH = 'recent_changes.json';
 const SUBSCRIBERS_PATH = 'subscribers.json';
 
 let running = false;
@@ -54,7 +55,7 @@ async function monitorOnce() {
 
   const summary = await runMonitor({
     watchList,
-    store: await openFileStore(STATE_PATH, ARTICLES_STATE_PATH),
+    store: await openFileStore(STATE_PATH, ARTICLES_STATE_PATH, RECENT_CHANGES_PATH),
     lawOc: process.env.LAW_OC,
     token: process.env.TELEGRAM_BOT_TOKEN,
     // 로컬은 플랫폼의 요청 한도가 없으므로 넉넉하게 잡는다 (0 = 무제한).

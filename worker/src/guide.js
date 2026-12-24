@@ -1,12 +1,5 @@
-// Static explainer page served at GET /how — how an ordinance change becomes a Telegram alert.
-export const GUIDE_HTML = `<!doctype html>
-<html lang="ko">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>조례 알림 동작 원리</title>
-<style>
-  :root {
+// /how와 /recent가 함께 쓰는 색, 글꼴, 여백.
+export const BASE_CSS = `  :root {
     --bg: #f7f8fa; --card: #ffffff; --text: #1c2330; --muted: #5d6778;
     --line: #dde2ea; --accent: #2563eb; --accent-bg: #e8f0fe;
     --new: #15803d; --new-bg: #e6f6ec; --amend: #b45309; --amend-bg: #fdf1dc;
@@ -30,6 +23,22 @@ export const GUIDE_HTML = `<!doctype html>
   h2 { font-size: 1.2rem; margin: 40px 0 12px; }
   p { margin: 8px 0; }
   .lead { color: var(--muted); }
+  a { color: var(--accent); }
+  .tag { display: inline-block; padding: 1px 9px; border-radius: 99px; font-size: .85rem; font-weight: 600; }
+  .tag.new { background: var(--new-bg); color: var(--new); }
+  .tag.amend { background: var(--amend-bg); color: var(--amend); }
+  footer { margin-top: 40px; color: var(--muted); font-size: .88rem; }
+`;
+
+// Static explainer page served at GET /how — how an ordinance change becomes a Telegram alert.
+export const GUIDE_HTML = `<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>조례 알림 동작 원리</title>
+<style>
+${BASE_CSS}
   .card {
     background: var(--card); border: 1px solid var(--line); border-radius: 12px;
     padding: 16px 18px; margin: 12px 0;
@@ -52,9 +61,6 @@ export const GUIDE_HTML = `<!doctype html>
     background: var(--code-bg); padding: 1px 6px; border-radius: 5px;
     font: .88em ui-monospace, Consolas, monospace;
   }
-  .tag { display: inline-block; padding: 1px 9px; border-radius: 99px; font-size: .85rem; font-weight: 600; }
-  .tag.new { background: var(--new-bg); color: var(--new); }
-  .tag.amend { background: var(--amend-bg); color: var(--amend); }
   table { width: 100%; border-collapse: collapse; font-size: .94rem; }
   th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { color: var(--muted); font-weight: 600; }
@@ -71,13 +77,13 @@ export const GUIDE_HTML = `<!doctype html>
   svg .hot { fill: var(--accent-bg); stroke: var(--accent); stroke-width: 1.5; }
   svg .arrow { stroke: var(--muted); stroke-width: 1.5; fill: none; }
   svg .head { fill: var(--muted); }
-  footer { margin-top: 40px; color: var(--muted); font-size: .88rem; }
 </style>
 </head>
 <body>
 <main>
   <h1>조례 알림은 어떻게 텔레그램으로 오나요?</h1>
   <p class="lead">조례가 새로 만들어지거나 고쳐지면, 사람이 확인하지 않아도 매시간 자동으로 감지해서 어떤 조문이 바뀌었는지까지 텔레그램으로 보내줍니다.</p>
+  <p><a href="/recent">최근 변경된 조례 보기 →</a></p>
 
   <h2>한눈에 보기</h2>
   <div class="card">

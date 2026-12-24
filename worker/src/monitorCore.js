@@ -17,6 +17,10 @@ const MAX_RETRY_BACKLOG = 100;         // 미발송 변경이 이만큼 쌓인 �
 const MAX_CONSECUTIVE_BACKFILL_FAILURES = 3;
 const SEND_INTERVAL_MS = 200;
 const DELIVERY_RETENTION_DAYS = 365;
+const RECENT_PROMULGATION_DAYS = 90;   // 이 안에 공포된 조례는 감지한 변경이 아니어도 '최근 공포'로 기록한다
+const CHANGE_RETENTION_DAYS = 365;
+const MAX_CHANGES = 10000;
+const DAY_MS = 86400000;
 
 const isEmpty = (snapshot) => !snapshot || Object.keys(snapshot).length === 0;
 const promDateOf = (promKey) => /^\d{8}(?=-)/.exec(promKey)?.[0] ?? '';
@@ -52,6 +56,31 @@ function toRecord(ordinance) {
     ordinId: ordinance.ordinId || '',
     nameKey: nameKeyOf(ordinance),
   };
+}
+
+/**
+ * 공개 페이지(/recent)에 보여줄 변경 기록.
+ * API의 자치법규상세링크에는 API 키(OC)가 들어 있을 수 있으므로 쓰지 않고, 일련번호로 링크를 만든다.
+ * @param {'new'|'amended'|'recent'} kind 감지한 신규 / 감지한 개정 / 감지하지 않았지만 최근에 공포된 조례
+ */
+function toChange(ordinance, kind, detectedAt) {
+  return {
+    ordinanceKey: ordinanceKeyOf(ordinance),
+    promKey: promKeyOf(ordinance),
+    title: ordinance.title || '',
+    orgName: ordinance.orgName || '',
+    kind,
+    revision: ordinance.revisionType || '',
+    promDate: ordinance.promDate || '',
+    promNo: ordinance.promNo || '',
+    url: `https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=${encodeURIComponent(ordinance.id)}`,
+    detectedAt,
+  };
+}
+
+/** 한국 시간 기준 days일 전 날짜 (YYYYMMDD) */
+function koreanDateBefore(days) {
+  return new Date(Date.now() + 9 * 3600000 - days * DAY_MS).toISOString().slice(0, 10).replace(/-/g, '');
 }
 
 /**
@@ -185,6 +214,8 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
   const maxPages = parseLimit(limits.maxPages, DEFAULT_MAX_PAGES, 2);
   const backfillLimit = parseLimit(limits.backfillLimit, DEFAULT_BACKFILL_LIMIT, 0);
 
+  const startedAt = new Date().toISOString();
+  const recentSince = koreanDateBefore(RECENT_PROMULGATION_DAYS);
   const details = new Map();  // 같은 조례가 여러 항목에 걸려도 본문 비교는 한 번만
   const pending = new Set();  // 이번 실행에서 일부라도 발송하지 못한 변경
   const changed = new Set();
@@ -231,6 +262,9 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
     const isAmendment = Boolean(previous) || /개정/.test(ordinance.revisionType || '');
     console.log(`[Monitor] ✨ UPDATE DETECTED (${isAmendment ? '개정' : '신규'}): [${ordinance.orgName}] ${ordinance.title} (${promKeyOf(ordinance)})`);
     changed.add(eventKey);
+    // 발송 결과와 상관없이 감지한 때에 기록한다. 이미 있는 기록은 바뀌지 않으므로 재시도해도 안전하다.
+    const change = toChange(ordinance, isAmendment ? 'amended' : 'new', startedAt);
+    for (const { target } of hits) await store.addChanges(target.itemKey, [change]);
 
     const ordinanceKey = ordinanceKeyOf(ordinance);
     const promKey = promKeyOf(ordinance);
@@ -316,6 +350,7 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
     const candidates = page === 1 ? [...ordinances, ...progress.retry] : ordinances;
     const silent = [];
     const changes = [];
+    const recent = [];
     candidates.forEach((ordinance, rank) => {
       if (!ordinance.id || seen.has(ordinance.id)) return;
       seen.add(ordinance.id);
@@ -325,12 +360,16 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
         item, records, page, rank, mode: target.mode, boundary: progress.boundary, confirmed: isRetry,
       });
       if (result?.type === 'silent') silent.push(toRecord(ordinance));
-      if (result?.type !== 'change') return;
+      if (result?.type !== 'change') {
+        if (/^\d{8}$/.test(ordinance.promDate) && ordinance.promDate >= recentSince) recent.push(toChange(ordinance, 'recent', startedAt));
+        return;
+      }
       changes.push(ordinance);
       if (!events.has(eventKey)) events.set(eventKey, { ordinance, isRetry, hits: [] });
       events.get(eventKey).hits.push({ target, previous: result.previous });
     });
 
+    await store.addChanges(itemKey, recent);
     await store.putRecords(itemKey, silent);
     for (const record of silent) records.set(record.serial, record);
     progress.retry = page === 1 ? changes : [...progress.retry, ...changes];
@@ -481,7 +520,8 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
     for (const { itemKey, progress } of ready) await store.setProgress(itemKey, progress);
   }
 
-  await store.pruneDeliveries(new Date(Date.now() - DELIVERY_RETENTION_DAYS * 86400000).toISOString());
+  await store.pruneDeliveries(new Date(Date.now() - DELIVERY_RETENTION_DAYS * DAY_MS).toISOString());
+  await store.pruneChanges(new Date(Date.now() - CHANGE_RETENTION_DAYS * DAY_MS).toISOString(), MAX_CHANGES);
   await store.flush();
 
   if (failedItems.length > 0) console.error(`[Monitor] ⚠️ 조회에 실패한 항목: ${failedItems.join(', ')}`);

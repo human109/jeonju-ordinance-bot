@@ -45,17 +45,20 @@ async function runTests() {
   const statePath = 'state.json';
   const articlesStatePath = 'articles_state.json';
   const subscribersPath = 'subscribers.json';
+  const recentChangesPath = 'recent_changes.json';
 
   // Save original config/state to restore later
   let originalConfig = null;
   let originalState = null;
   let originalArticlesState = null;
   let originalSubscribers = null;
+  let originalRecentChanges = null;
 
   try { originalConfig = await fs.readFile(configPath, 'utf-8'); } catch (e) {}
   try { originalState = await fs.readFile(statePath, 'utf-8'); } catch (e) {}
   try { originalArticlesState = await fs.readFile(articlesStatePath, 'utf-8'); } catch (e) {}
   try { originalSubscribers = await fs.readFile(subscribersPath, 'utf-8'); } catch (e) {}
+  try { originalRecentChanges = await fs.readFile(recentChangesPath, 'utf-8'); } catch (e) {}
 
   try {
     // 1. Prepare test config
@@ -276,6 +279,12 @@ async function runTests() {
       await fs.writeFile(subscribersPath, originalSubscribers, 'utf-8');
     } else {
       try { await fs.unlink(subscribersPath); } catch (e) {}
+    }
+
+    if (originalRecentChanges !== null) {
+      await fs.writeFile(recentChangesPath, originalRecentChanges, 'utf-8');
+    } else {
+      try { await fs.unlink(recentChangesPath); } catch (e) {}
     }
 
     console.log('🧹 Restored original config and state files.');

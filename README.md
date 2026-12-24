@@ -113,7 +113,8 @@ npm start       # 스케줄러 + 텔레그램 리스너 상시 실행
 2. 조례별 `공포일자-공포번호`를 `state.json`의 값과 비교해 신규/개정을 판별합니다.
 3. 변경된 조례는 본문을 가져와 `articles_state.json`의 이전 스냅샷과 조문 단위로 비교합니다.
 4. 수신자는 항목의 `chatIds`(또는 기본 수신자)와 `subscribers.json`의 구독자를 합친 목록입니다. chat별로 묶어 200ms 간격으로 보냅니다.
-5. 상태 파일은 임시 파일에 쓴 뒤 rename하는 방식으로 저장해, 중간에 죽어도 파일이 깨지지 않습니다.
+5. 감지한 변경과 최근 90일 안에 공포된 조례를 `recent_changes.json`에 기록합니다. 웹 페이지는 Worker판에만 있습니다.
+6. 상태 파일은 임시 파일에 쓴 뒤 rename하는 방식으로 저장해, 중간에 죽어도 파일이 깨지지 않습니다.
 
 ## 회의록 아카이브
 
@@ -129,11 +130,11 @@ node scripts/scrapeMinutes.mjs [--daesu=13] 432 433   # 회기 번호를 지정
 
 ## Cloudflare Workers 버전
 
-`worker/`에 같은 기능을 Durable Object(SQLite) + 크론 트리거 + 텔레그램 웹훅으로 옮긴 버전이 있습니다. 설치, 시크릿 설정, 배포 방법은 [worker/README.md](worker/README.md)를 참고하세요. 배포된 Worker의 [`/how`](https://jeonju-ordinance-agent.human109.workers.dev/how) 페이지에서 알림 발송 원리를 확인할 수 있습니다.
+`worker/`에 같은 기능을 Durable Object(SQLite) + 크론 트리거 + 텔레그램 웹훅으로 옮긴 버전이 있습니다. 설치, 시크릿 설정, 배포 방법은 [worker/README.md](worker/README.md)를 참고하세요. 배포된 Worker의 [`/how`](https://jeonju-ordinance-agent.human109.workers.dev/how) 페이지에서 알림 발송 원리를, `/recent` 페이지에서 최근 변경된 조례를 지역별로 확인할 수 있습니다.
 
 ## 테스트
 
-테스트 프레임워크 없이 `axios`를 모킹하는 단독 스크립트입니다. 실행 중에 `config.json`, `state.json`, `subscribers.json`을 잠시 덮어쓰고 끝나면 복원합니다.
+테스트 프레임워크 없이 `axios`를 모킹하는 단독 스크립트입니다. 실행 중에 `config.json`, `state.json`, `subscribers.json`, `recent_changes.json`을 잠시 덮어쓰고 끝나면 복원합니다.
 
 ```bash
 npm test                 # 아래 전체 + Worker판 회귀 테스트 (Node.js 22.15 이상)
