@@ -12,7 +12,7 @@
   - `/search`(`/검색`) 키워드: 조례 검색
   - `/subscribe`(`/구독`) [번호|all]: 알림 구독
   - `/unsubscribe`(`/구독취소`) [번호|all]: 구독 취소
-- **첫 실행 보호**: `state.json`이 없으면 현재 조례를 기준선으로만 저장하고 알림은 보내지 않습니다.
+- **첫 실행 보호**: 감시 항목마다 처음에는 현재 조례를 기준선으로만 저장하고 알림은 보내지 않습니다. 나중에 추가한 항목도 같습니다.
 - **회의록 아카이브**: 전주시의회 회의록을 `minutes/`에 마크다운으로 저장합니다.
 - **Cloudflare Workers 버전**(`worker/`): 같은 봇을 서버리스로 운영하는 버전입니다. 의원 프로필 조회(`/의원`)도 지원합니다.
 
@@ -48,6 +48,8 @@ LAW_OC=발급받은_인증키
 TELEGRAM_BOT_TOKEN=봇_토큰
 TELEGRAM_CHAT_ID=123456789,-1001234567890   # 기본 수신자, 콤마로 여러 개
 CRON_SCHEDULE=0 * * * *                      # 기본값: 매시 정각
+LIST_MAX_PAGES=200                           # 선택: 항목당 최대 조회 페이지(100건씩)
+ARTICLE_BACKFILL_LIMIT=20                    # 선택: 실행당 저장할 기준선 조문 건수
 ```
 
 ### 3. `config.json` 설정
@@ -79,7 +81,7 @@ CRON_SCHEDULE=0 * * * *                      # 기본값: 매시 정각
 | `sborg` | 기초 지자체 코드 (선택) |
 | `query` | 검색 키워드 (선택) |
 | `knd` | 법령 종류 코드, `30001`은 조례 (선택) |
-| `display` | 한 번에 조회할 개수 (선택) |
+| `display` | 이전 버전이 한 번에 조회하던 개수 (선택). 지금은 항상 전체 페이지를 조회하며, 이전 상태를 이어받을 때만 씁니다. |
 | `chatIds` | 이 항목의 알림을 받을 chat_id 배열. 없으면 `.env`의 기본 수신자를 씁니다. |
 
 `6540000`은 전북특별자치도 코드입니다. 이 프로젝트(`worker/src/config.js`)는 여기에 `query: "전주시"`를 걸어 전주시 조례만 골라냅니다. 다른 지자체는 법제처 Open API 가이드(자치법규 목록 조회)의 코드표에서 `org`/`sborg`를 찾아 바꾸세요. `config.example.json`의 값은 서울시 예시입니다.
@@ -91,7 +93,7 @@ npm run once    # 한 번만 점검하고 종료 (수동 테스트용)
 npm start       # 스케줄러 + 텔레그램 리스너 상시 실행
 ```
 
-처음 실행하면 알림 없이 기준선만 저장됩니다. 이미 있는 조례 전체를 다시 알리고 싶으면 `state.json` 내용을 `{}`로 바꾸세요. 파일을 삭제하면 첫 실행으로 처리됩니다.
+처음 실행하면 알림 없이 기준선만 저장됩니다. `state.json`을 삭제하거나 `{}`로 바꾸면 첫 실행으로 처리됩니다. 전체를 다시 알리는 방법은 [ARCHITECTURE.md](ARCHITECTURE.md) 2.3을 참고하세요.
 
 ## 동작 방식
 
@@ -122,9 +124,11 @@ node scripts/scrapeMinutes.mjs [--daesu=13] 432 433   # 회기 번호를 지정
 테스트 프레임워크 없이 `axios`를 모킹하는 단독 스크립트입니다. 실행 중에 `config.json`, `state.json`, `subscribers.json`을 잠시 덮어쓰고 끝나면 복원합니다.
 
 ```bash
+npm test                 # 아래 전체 + Worker판 회귀 테스트 (Node.js 22.15 이상)
 node test_diff.js        # 변경 감지/조문 diff
 node test_search.js      # /search 흐름
 node test_subscribe.js   # /subscribe, /unsubscribe 흐름
+node --test test_reliability.js   # 기준선/재시도/중복 방지/페이지네이션
 ```
 
 ## 주의

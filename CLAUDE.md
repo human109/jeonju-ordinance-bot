@@ -18,7 +18,7 @@ node test_search.js           # ad-hoc integration script for the /search listen
 node test_subscribe.js         # ad-hoc integration script for the /subscribe /unsubscribe listener flow (mocks axios)
 ```
 
-There is no test framework (no `npm test`) — the `test_*.js` scripts are standalone scripts that monkey-patch `axios.get`/`axios.post` and temporarily overwrite `config.json`/`state.json`/`subscribers.json`, restoring the originals in a `finally` block. Run them directly with `node`.
+`npm test` runs everything (Node 22.15+): the three standalone `test_*.js` scripts above (they monkey-patch `axios`, temporarily overwrite `config.json`/`state.json`/`subscribers.json` in the cwd, and exit non-zero on failure), plus `node --test` suites `test_reliability.js` (local) and `worker/test_worker.js` (Worker, with `agents` stubbed). Both suites share the scenarios in `test_support/reliabilityCases.js`.
 
 There is no linter or build step configured.
 
@@ -37,24 +37,25 @@ Two long-running concerns share one process (`src/index.js`), started together b
 
 `npm run once` runs only `monitor()` a single time and exits; the listener is not started in that path.
 
-### `monitor()` flow (src/index.js)
-1. Read `config.json` → `watchList`.
-2. Load `state.json`, `articles_state.json`, and `subscribers.json` via `src/store.js`. **If `state.json` doesn't exist, `loadState` returns `null` and this is treated as the initial run**: all currently-fetched ordinances are recorded as a baseline but no Telegram messages are sent. This exists specifically to avoid a flood of "new" notifications for every pre-existing ordinance the first time the bot runs. To force a full re-announce of everything currently live, set `state.json` to `{}` (file exists, but has no per-item data) rather than deleting it.
-3. Per watch-list entry, fetch ordinances via `fetchOrdinanceList` (src/lawApi.js) and compare each one's `promDate-promNo` string against the previously stored value for that ordinance's `id`. A missing or changed value means "new/amended".
-4. For each detected change, `fetchOrdinanceDetail` pulls the full article (조문) text for that ordinance, and `src/articleDiff.js`'s `diffArticles()` compares it against the last saved snapshot in `articles_state.json` (word-level diff via the `diff` package) to build a "변경된 조문" (changed articles) summary appended to the Telegram message. The first time an ordinance is seen, only the snapshot is saved — no detail diff is shown.
-5. Recipients for each alert are the union of: the watch item's `chatIds` (or `.env`'s default `TELEGRAM_CHAT_ID` list if the item has none), plus any chat IDs subscribed to that item or to `all` in `subscribers.json`. Alerts are grouped by destination chat ID so each chat gets its own batch of messages.
-6. Persist `state.json` and `articles_state.json` atomically (write to `<file>.tmp`, then `fs.rename` over the target) so a crash mid-write can't corrupt the store. `subscribers.json` is read-only from `monitor()`'s perspective — it's written only by the listener's `/subscribe` handling.
-7. Send queued alerts sequentially per chat via `sendTelegramMessagesSequentially` with a 200ms delay between sends to stay under Telegram's rate limit.
+### `monitor()` flow
+`src/monitor.js` loads config/recipients and calls `runMonitor()` in `src/monitorCore.js`. **`monitorCore.js`, `format.js` and `articleDiff.js` must stay byte-identical in `src/` and `worker/src/`** (a test enforces this); only the injected store differs (`src/fileStore.js` vs `worker/src/sqlStore.js`). `src/index.js` is only the entry point — importing it starts the bot.
+
+1. Page 1 of every watch item is fetched and alerted on first, then the remaining pages, so a deep-page failure can't block fresh alerts.
+2. Baselines are per item (`state.json` → `__meta.baselines`), recorded only after every page was fetched; a fetch failure is not "0 results". New items, changed search scope, and legacy state without `__meta` are absorbed silently (`planItem()` documents the modes). Setting `state.json` to `{}` re-baselines; to force a re-announce see ARCHITECTURE.md 2.3.
+3. A change is a different `promDate-promNo` for the same serial, or an unknown serial matched to an earlier record by 자치법규ID, else org+title.
+4. Recipients are the item's `chatIds` (or `.env` defaults) plus `subscribers.json` entries for the item or `all`. One ordinance matched by several items is sent once per chat.
+5. Each successful send is persisted in `__meta.deliveries` immediately; the ordinance's state and article snapshot are committed only once all recipients succeeded, otherwise the next run retries the failed ones.
+6. Missing article snapshots are backfilled, `ARTICLE_BACKFILL_LIMIT` per run.
 
 ### `src/lawApi.js` — API integration quirks worth knowing before touching this file
 - Uses `target=ordin` (자치법규 목록 조회) for `fetchOrdinanceList`/`searchOrdinanceList`, and `target=ordin` with `MST=<id>` against `lawService.do` for `fetchOrdinanceDetail` (fetches full 조문 text). A related but incompatible endpoint, `target=lnkOrd`, does *not* support `org`/`sborg`/`knd`/`search` filters — do not switch to it for anything municipality-scoped (see API_ANALYSIS.md for the full parameter comparison).
 - The Law API's JSON response shape is inconsistent/undocumented-in-practice, so `cleanOrdinanceData`'s `pick()` helper checks multiple candidate key names (Korean field names like `자치법규일련번호`/`공포일자`/`지자체기관명` and English fallbacks). `fetchOrdinanceList` also auto-detects the response root key and the results array key by shape (looks for an object with `totalCnt`, then the first array-valued field, falling back to single-object detection when `totalCnt === 1`) rather than assuming a fixed path, because the root key name has been observed to vary.
-- All errors (timeout, malformed response, non-zero result code) are caught and logged, returning `[]` rather than throwing, so a bad API call never crashes the scheduler or the listener.
+- Nothing exported here throws: `fetchOrdinanceList` (search) returns `[]` on failure, `fetchOrdinancePages` (monitor) reports `complete: false`/`error`, and `fetchOrdinanceDetail` returns `null` (vs `[]` for no articles).
 - `searchOrdinanceList` (used by the `/search` listener command) queries each configured `watchList` target individually with a larger-than-`limit` page size, merges, sorts by `promDate` descending, deduplicates by ordinance `id`, then trims to `limit` — because fetching only `limit` results per target before merging can hide relevant matches. If `watchList` is empty it searches nationwide instead.
 
 ### `src/articleDiff.js`
 - `toSnapshot(articles)` converts a `fetchOrdinanceDetail()` array into a `{ [조문번호]: { title, content } }` snapshot for storage in `articles_state.json`.
-- `diffArticles(previous, current)` compares two snapshots and returns `{ no, title, type: '신설'|'개정'|'삭제', preview }` entries; `previous === undefined` (ordinance never seen before) yields `[]` so no diff is shown on first sight. Word-level previews for `개정` (amended) articles use `{+added+}`/`[-removed-]` markers, which `src/index.js`'s `formatArticlePreviewHtml` renders as Telegram `<b>`/`<s>` tags.
+- `diffArticles(previous, current)` compares two snapshots and returns `{ no, title, type: '신설'|'개정'|'삭제', preview }` entries; `previous === undefined` (ordinance never seen before) yields `[]` so no diff is shown on first sight. Word-level previews for `개정` (amended) articles use `{+added+}`/`[-removed-]` markers, which `src/format.js`'s `formatArticlePreviewHtml` renders as Telegram `<b>`/`<s>` tags.
 
 ### `src/telegramListener.js` — command routing
 - Regexes match `/search`/`/검색`, `/subscribe`/`/구독`, `/unsubscribe`/`/구독취소` (with optional `@botname` suffix and optional argument).
@@ -62,7 +63,7 @@ Two long-running concerns share one process (`src/index.js`), started together b
 
 ### Other modules
 - `src/store.js` — `loadState`/`saveState` against a JSON file path; `null` return from `loadState` is the sentinel meaning "no state file yet," relied on by the initial-run check in `index.js`. Used for `state.json`, `articles_state.json`, and `subscribers.json` alike.
-- `src/telegram.js` — `sendTelegramMessage` (single) and `sendTelegramMessagesSequentially` (rate-limited batch send, HTML parse mode).
+- `src/telegram.js` — `sendTelegramMessage` (HTML parse mode; throws on failure, returns `null` when unconfigured). The 200ms spacing lives in `monitorCore.js`.
 - `src/getChatId.js` — one-off CLI script that reads recent `getUpdates` output and prints candidate chat IDs for `.env`.
 
 ## Council meeting minutes archive (`scripts/scrapeMinutes.mjs`)
