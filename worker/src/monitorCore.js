@@ -49,7 +49,17 @@ function ordinanceKeyOf(ordinance) {
   return nameKey ? `name:${nameKey}` : `serial:${ordinance.id}`;
 }
 
-/** 감시 범위. 같은 이름의 항목이라도 이 값이 바뀌면 기준선을 다시 잡아야 한다. */
+/**
+ * 항목의 기관명 필터(orgName). 법제처 API에는 도 자체 조례만 고르는 파라미터가 없어(org는 관할 시군까지 반환) 받은 뒤에 거른다.
+ * 공백을 무시하고 정확히 같아야 한다. '전북특별자치도 군산시'나 기관명이 없는 조례는 범위 밖이다.
+ */
+const inScope = (item, ordinance) => !item.orgName
+  || (ordinance.orgName || '').replace(/\s+/g, '') === item.orgName.replace(/\s+/g, '');
+
+/**
+ * 감시 범위. 같은 이름의 항목이라도 이 값이 바뀌면 기준선을 다시 잡아야 한다.
+ * orgName은 넣지 않는다: 범위 밖 조례도 무음으로 기록하므로 필터를 켜거나 꺼도 기준선이 유효하다.
+ */
 function scopeOf(item) {
   return JSON.stringify([item.org, item.sborg, item.query, item.knd, item.search].map((v) => String(v ?? '')));
 }
@@ -283,6 +293,8 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
   let alertsFailed = 0;
   let alertsDeferred = 0;
   let changesSkipped = 0;
+  let outOfScopeCleared = 0;
+  const orgNameUnmatched = [];
 
   /**
    * 비교 결과를 저장하고, 저장된 최종 비교를 돌려준다. 이미 끝난 비교는 실제 조문 차이를 새로 찾았을 때만 바꾼다.
@@ -368,26 +380,48 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
     return [...new Set([...(used.includes(own) ? [own] : []), ...used, own, ...(nameKey ? [`name:${nameKey}`] : [])])];
   }
 
-  /** 모든 수신자에게 보낸 뒤에만 상태를 확정한다. 남은 수신자는 다음 실행에서 다시 시도한다. */
-  async function deliver(eventKey, { ordinance, isRetry, hits }) {
+  /** 항목마다 새 상태를 기록하고 대기열에서 뺀다. */
+  async function commit(hits, ordinance) {
+    const record = toRecord(ordinance);
+    for (const { target } of hits) {
+      await store.putRecords(target.itemKey, [record]);
+      target.records.set(record.serial, record);
+      target.progress.retry = target.progress.retry.filter((o) => o.id !== ordinance.id || promKeyOf(o) !== record.promKey);
+      await store.setProgress(target.itemKey, target.progress);
+    }
+  }
+
+  /**
+   * 모든 수신자에게 보낸 뒤에만 상태를 확정한다. 남은 수신자는 다음 실행에서 다시 시도한다.
+   * dropped는 대기열에 있었지만 이제 기관명 필터에 걸리는 항목들이다. 보내지 않고 확정한다.
+   */
+  async function deliver(eventKey, { ordinance, isRetry, hits: wanted, dropped }) {
+    outOfScopeCleared += dropped.length;
+    const dropOnly = wanted.length === 0;
+    if (!dropOnly) await commit(dropped, ordinance);
+    const hits = dropOnly ? dropped : wanted; // 보낼 항목이 없어도 아래에서 조문 비교를 마무리한다
     hits.sort((a, b) => a.target.index - b.target.index);
     const previous = hits.find((hit) => hit.previous)?.previous ?? null;
     const isAmendment = Boolean(previous) || /개정/.test(ordinance.revisionType || '');
-    console.log(`[Monitor] ✨ UPDATE DETECTED (${isAmendment ? '개정' : '신규'}): [${ordinance.orgName}] ${ordinance.title} (${promKeyOf(ordinance)})`);
-    changed.add(eventKey);
+    if (dropOnly) {
+      console.log(`[Monitor] 🧹 감시 범위 밖이라 보내지 않고 대기열에서 정리: [${ordinance.orgName}] ${ordinance.title}`);
+    } else {
+      console.log(`[Monitor] ✨ UPDATE DETECTED (${isAmendment ? '개정' : '신규'}): [${ordinance.orgName}] ${ordinance.title} (${promKeyOf(ordinance)})`);
+      changed.add(eventKey);
+    }
     const ordinanceKeys = await ordinanceKeysOf(ordinance);
     const [ordinanceKey] = ordinanceKeys;
     const promKey = promKeyOf(ordinance);
     // 발송 결과와 상관없이 감지한 때에 기록한다. 이미 있는 기록은 바뀌지 않으므로 재시도해도 안전하다.
     const change = toChange(ordinance, isAmendment ? 'amended' : 'new', startedAt, ordinanceKey);
-    for (const { target } of hits) await store.addChanges(target.itemKey, [change]);
+    for (const { target } of wanted) await store.addChanges(target.itemKey, [change]);
 
     if (!(await store.getComparison(ordinanceKey, promKey))) {
       await saveComparison(comparisonTarget(ordinanceKey, ordinance, previous), { status: isAmendment ? 'pending' : 'new' });
     }
     const waiting = new Map(); // 아직 받지 못한 수신자 -> 감시 항목
-    const skipped = skipPending && isRetry;
-    if (skipped) changesSkipped++;
+    const skipped = dropOnly || (skipPending && isRetry);
+    if (skipped && !dropOnly) changesSkipped++;
     for (const { target } of skipped ? [] : hits) {
       for (const chatId of recipientsFor(target.item, target.itemKey).map(String)) {
         if (waiting.has(chatId) || blockedChats.has(chatId)) continue;
@@ -461,13 +495,7 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
     else if (previous?.serial === ordinance.id && (after === null || (!hadRecipients && !details.has(eventKey)))) {
       await store.deleteSnapshot(ordinance.id);
     }
-    const record = toRecord(ordinance);
-    for (const { target } of hits) {
-      await store.putRecords(target.itemKey, [record]);
-      target.records.set(record.serial, record);
-      target.progress.retry = target.progress.retry.filter((o) => o.id !== ordinance.id || promKeyOf(o) !== promKey);
-      await store.setProgress(target.itemKey, target.progress);
-    }
+    await commit(hits, ordinance);
     await store.flush();
   }
 
@@ -494,17 +522,26 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
       seen.add(ordinance.id);
       const eventKey = `${ordinance.id}|${promKeyOf(ordinance)}`;
       const isRetry = oldRetryKeys.has(eventKey);
+      const wanted = inScope(item, ordinance);
+      if (!wanted && !isRetry) {
+        // 알리지도 /recent에 남기지도 않는다. 나중에 필터를 꺼도 신규로 쏟아지지 않도록 기록만 한다.
+        const [known, record] = [records.get(ordinance.id), toRecord(ordinance)];
+        if (!known || Object.keys(record).some((key) => known[key] !== record[key])) silent.push(record);
+        return;
+      }
       const result = classify(ordinance, {
         item, records, page, rank, mode: target.mode, boundary: progress.boundary, confirmed: isRetry,
       });
       if (result?.type === 'silent') silent.push(toRecord(ordinance));
       if (result?.type !== 'change') {
-        if (/^\d{8}$/.test(ordinance.promDate) && ordinance.promDate >= recentSince) recent.push(toChange(ordinance, 'recent', startedAt));
+        if (wanted && /^\d{8}$/.test(ordinance.promDate) && ordinance.promDate >= recentSince) recent.push(toChange(ordinance, 'recent', startedAt));
         return;
       }
       changes.push(ordinance);
-      if (!events.has(eventKey)) events.set(eventKey, { ordinance, isRetry, hits: [] });
-      events.get(eventKey).hits.push({ target, previous: result.previous });
+      if (!events.has(eventKey)) events.set(eventKey, { ordinance, isRetry, hits: [], dropped: [] });
+      const event = events.get(eventKey);
+      if (wanted && event.hits.length === 0) event.isRetry = isRetry;
+      event[wanted ? 'hits' : 'dropped'].push({ target, previous: result.previous });
     });
 
     await store.addChanges(itemKey, recent);
@@ -551,6 +588,10 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
     }
     progress.head = head;
 
+    if (items.length > 0 && !items.some((o) => inScope(item, o))) {
+      orgNameUnmatched.push(itemKey);
+      console.warn(`[Monitor] ⚠️ "${itemKey}" 첫 페이지에 기관명이 "${item.orgName}"인 조례가 없습니다. 계속되면 orgName 설정을 확인하세요.`);
+    }
     await absorb(target, 1, items, events);
     progress.boundary ||= items.at(-1)?.promDate ?? '';
     if (progress.nextPage > progress.totalPages) await finishCycle(target);
@@ -682,6 +723,8 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
     alertsFailed,
     alertsDeferred,
     changesSkipped,
+    outOfScopeCleared,
+    orgNameUnmatched,
     pendingChanges: pending.size,
     baselined,
     seeding: ready.filter((t) => t.progress.mode !== 'normal').map((t) => t.itemKey),

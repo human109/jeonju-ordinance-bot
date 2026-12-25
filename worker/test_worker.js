@@ -19,6 +19,8 @@ const { createSqlStore, ensureMonitorSchema } = await import('./src/sqlStore.js'
 const { renderRecentPage } = await import('./src/recent.js');
 
 const deployedWatchList = config.watchList;
+/** 기관명 필터(orgName)를 넣기 전의 배포 설정. 2026-12-25 사고는 이 설정에서 일어났다. */
+const unfilteredWatchList = deployedWatchList.map(({ orgName, ...item }) => item);
 const world = createFakeWorld();
 let env;
 let agent;
@@ -181,6 +183,7 @@ const useBurst = async ({ jeonjuCount = 28, othersCount = 75 } = {}) => {
   env.TELEGRAM_CHAT_ID = 'chat_a,chat_b';
   env.ARTICLE_BACKFILL_LIMIT = '0'; // 개정 전 본문이 아직 저장되지 않은 조례들
   useDeployedConfig();
+  config.watchList = unfilteredWatchList;
   const withId = (o) => ({ ...o, 자치법규ID: `L${o.자치법규일련번호}` });
   const jeonju = world.list[JEONJU].map(withId);
   const others = world.list[JEONBUK].map(withId);
@@ -265,6 +268,58 @@ test('사고 재현: 11시 실행은 전북 조회가 실패해 대기열의 남
   assert.equal(pendingAlerts(), 0);
   assert.equal(world.sent.length, 206);
   assert.equal(new Set(messageKeys()).size, 206);
+});
+
+test('배포 설정: 전북·경남 항목은 도 자체 조례만, 전주·창원 항목은 시 조례를 보낸다', async () => {
+  useDeployedConfig();
+  await seedAll();
+  await command(7, '/subscribe all');
+  world.sent.length = 0;
+  const add = (key, serial, org) => world.list[key].unshift(world.ordinance({ serial, title: `${org} 새 조례`, org, date: daysAgo(1) }));
+  for (const [i, org] of ['전북특별자치도', '전북특별자치도 군산시', '전북특별자치도 전주시'].entries()) add(JEONBUK, `a${i}`, org);
+  add(JEONJU, 'a2', '전북특별자치도 전주시');
+  for (const [i, org] of ['경상남도', '경상남도 김해시', '경상남도 창원시'].entries()) add(GYEONGNAM, `b${i}`, org);
+  add(CHANGWON, 'b2', '경상남도 창원시');
+  await agent.monitor();
+  const got = (chat) => world.sent.filter((m) => String(m.chat_id) === chat)
+    .map((m) => `${/\] (.*?)<\/b>/.exec(m.text)[1]}|${/<b>지자체<\/b>: (.*)/.exec(m.text)[1]}`).sort();
+  assert.deepEqual(got('7'), [`${GN}|경상남도`, `${JB}|전북특별자치도`, `${JJ}|전북특별자치도 전주시`, `${CW}|경상남도 창원시`].sort());
+  assert.deepEqual(got('chat_a'), [`${JB}|전북특별자치도`, `${JJ}|전북특별자치도 전주시`].sort());
+  const orgs = async (region) => (await api(`/api/recent${at(region)}`)).items.map((i) => i.orgName);
+  assert.deepEqual(await orgs('전북'), ['전북특별자치도']);
+  assert.deepEqual(await orgs('경남'), ['경상남도']);
+  assert.deepEqual((await api(`/api/recent${at('전주')}`)).items[0].regions, ['전주']);
+});
+
+test('필터 배포: 전북 80건, 전주 25건이 밀린 상태에서 배포하면 전북 대기열의 타 시 조례는 보내지 않고 첫 실행에 정리된다', async () => {
+  await useBurst({ jeonjuCount: 35, othersCount: 68 });
+  // 도 코드로 조회된 68건 중 60건이 군산시 조례였다면
+  let n = 0;
+  world.list[JEONBUK] = world.list[JEONBUK].map((o) => (/^new-jb/.test(o.자치법규일련번호) && n++ < 60 ? { ...o, 지자체기관명: '전북특별자치도 군산시' } : o));
+  await agent.monitor();
+  await agent.monitor();
+  const queues = () => Object.values(agent.getStatus().scan).map((s) => s.pendingAlerts);
+  assert.deepEqual(queues(), [80, 25, 0, 0]);
+  const baselines = agent.getStatus().baselines;
+  const history = agent.sql`SELECT COUNT(*) AS n FROM ordinance_changes WHERE kind <> 'recent'`[0].n;
+  const before = world.sent.length;
+
+  config.watchList = deployedWatchList;
+  const first = await agent.monitor();
+  assert.ok(first.requests.used <= 45);
+  assert.deepEqual(first.baselined, []);
+  const jbPending = agent.sql`SELECT progress FROM item_progress WHERE item_key = ${JB}`.flatMap((r) => JSON.parse(r.progress).retry);
+  assert.ok(jbPending.every((o) => o.orgName === '전북특별자치도'), '타 시 대기 건은 첫 실행에서 모두 빠진다');
+  for (let i = 0; i < 10; i++) await agent.monitor();
+  assert.deepEqual(queues(), [0, 0, 0, 0]);
+  const sent = world.sent.slice(before);
+  assert.ok(sent.length > 0);
+  assert.ok(sent.every((m) => !/군산시/.test(m.text)));
+  assert.equal(new Set(messageKeys()).size, world.sent.length, '이미 받은 조례를 다시 보내지 않는다');
+  assert.ok(sent.filter((m) => /지자체<\/b>: 전주시/.test(m.text)).every((m) => m.text.includes(`] ${JJ}<`)));
+  assert.equal(messageKeys().filter((k) => /전주시 조례/.test(k)).length, 70, '전주 35건은 두 수신자가 모두 받는다');
+  assert.deepEqual(agent.getStatus().baselines, baselines);
+  assert.equal(agent.sql`SELECT COUNT(*) AS n FROM ordinance_changes WHERE kind <> 'recent'`[0].n, history, '과거 기록은 그대로다');
 });
 
 test('기존 배포의 발송 이력(id: 키)은 같은 조례가 자치법규ID 없이 조회돼도 이어진다', async () => {

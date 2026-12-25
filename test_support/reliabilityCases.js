@@ -694,6 +694,128 @@ export function defineReliabilityTests(h) {
     assert.equal((await h.savedSnapshot('1'))['3'].content, '새 본문');
   });
 
+  // --- 기관명 필터 (orgName): 도 코드로 조회하면 관할 시군 조례까지 온다 ---
+  const DO = '전북특별자치도';
+  const DO_ITEM = { ...ITEM, orgName: DO };
+  const sentTitles = () => world.sent.map((m) => /<b>조례명<\/b>: (.*)/.exec(m.text)[1]).sort();
+
+  test('기관명 필터: 도 자체 조례만 알리고 기록하며, 시군·교육청·기관명 없는 조례는 뒤 페이지에서도 알리지 않는다', async () => {
+    h.setWatchList([DO_ITEM]);
+    const old = many(150).map((o) => ({ ...o, 지자체기관명: DO }));
+    world.list['1'] = old;
+    await h.run();
+    const date = daysAgo(1);
+    const cities = ['전북특별자치도 군산시', '전주시', '전북특별자치도교육청', ''].map((org, i) => ord({ serial: `c${i}`, title: `남의 조례 ${i}`, org, date }));
+    world.list['1'] = [
+      ...cities, ord({ serial: 'do', title: '도 조례', org: DO, date }), ...old.slice(0, 120),
+      ord({ serial: 'late', title: '뒤 페이지 남의 조례', org: '남원시', date: '20250900' }), ...old.slice(120),
+    ];
+    const summary = await h.run();
+    await h.run();
+    assert.deepEqual(sentTitles(), ['도 조례']);
+    assert.deepEqual([summary.changes, summary.pendingChanges], [1, 0]);
+    assert.deepEqual((await h.savedChanges()).map((c) => c.title), ['도 조례'], '/recent에도 도 자체 조례만 기록한다');
+    // 도 조례의 개정은 계속 알리고, 시군 조례의 개정은 알리지 않는다.
+    world.list['1'] = [
+      ord({ serial: 'do', title: '도 조례', org: DO, date: daysAgo(0), no: '2' }), { ...cities[0], 공포일자: daysAgo(0), 공포번호: '2' }, ...old,
+    ];
+    await h.run();
+    assert.deepEqual(sentTitles(), ['도 조례', '도 조례']);
+  });
+
+  test('기관명 필터: 운영 중에 켜거나 꺼도 기준선을 다시 잡지 않고, 옛 조례도 쏟아지지 않는다', async () => {
+    h.setWatchList([ITEM]);
+    world.list['1'] = many(150).map((o, i) => ({ ...o, 지자체기관명: i % 3 ? '군산시' : DO }));
+    await h.run();
+    // 켜는 바로 그 실행에 올라온 도 조례도 놓치지 않는다.
+    world.list['1'].unshift(ord({ serial: 'do', title: '도 조례', org: DO, date: '20260301' }), ord({ serial: 'c', title: '군산 조례', org: '군산시', date: '20260301' }));
+    h.setWatchList([DO_ITEM]);
+    assert.deepEqual((await h.run()).baselined, []);
+    assert.deepEqual(sentTitles(), ['도 조례']);
+    h.setWatchList([ITEM]);
+    assert.deepEqual((await h.run()).baselined, []);
+    assert.deepEqual(sentTitles(), ['도 조례'], '제외했던 조례도 기록해 두므로 필터를 꺼도 신규로 쏟아지지 않는다');
+  });
+
+  test('기관명 필터: 대기열에 섞인 시군 조례는 보내지 않고 정리하며, 도 조례와 시군 항목의 대기 건은 그대로 보낸다', async () => {
+    const city = { name: '전주', org: '2' };
+    h.setWatchList([ITEM, city]);
+    const base = (org, serial) => ord({ serial, title: `조례 ${serial}`, org, ordinId: `L${serial}` });
+    world.list['1'] = [base(DO, 'do'), base('전주시', 'jj'), base('군산시', 'gs')];
+    world.list['2'] = [base('전주시', 'jj')];
+    for (const id of ['do', 'jj', 'gs']) world.articles[id] = '옛 내용';
+    await h.run();
+    const amended = (o) => ({ ...o, 공포일자: daysAgo(1), 공포번호: '2' });
+    world.list['1'] = world.list['1'].map(amended);
+    world.list['2'] = world.list['2'].map(amended);
+    for (const id of ['do', 'jj', 'gs']) world.articles[id] = '새 내용';
+    world.failChats.add('chat_a');
+    await h.run();
+    assert.equal(world.sent.length, 0);
+    const history = await h.savedChanges();
+    assert.equal(history.length, 4);
+
+    world.failChats.clear();
+    h.setWatchList([DO_ITEM, city]);
+    await h.seedSubscribers({ 항목: ['도구독자'] });
+    const summary = await h.run();
+    assert.deepEqual(world.sent.map((m) => `${m.chat_id}|${/조례 \w+/.exec(m.text)[0]}`).sort(), ['chat_a|조례 do', 'chat_a|조례 jj', '도구독자|조례 do']);
+    assert.match(world.sent.find((m) => /조례 jj/.test(m.text)).text, /\] 전주</);
+    assert.deepEqual([summary.changes, summary.pendingChanges, summary.outOfScopeCleared], [2, 0, 2]);
+    for (const id of ['do', 'jj', 'gs']) assert.equal(await h.savedPromKey('항목', id), `${daysAgo(1)}-2`);
+    const byKey = (a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b));
+    assert.deepEqual((await h.savedChanges()).sort(byKey), history.sort(byKey), '과거 기록은 지우지도 늘리지도 않는다');
+    assert.deepEqual((await h.savedComparisons()).map((c) => c.status), ['compared', 'compared', 'compared'], '보내지 않은 변경의 비교도 대기 상태로 남지 않는다');
+    await h.run();
+    assert.equal(world.sent.length, 3);
+  });
+
+  test('기관명 필터: 시군 항목의 조회가 실패한 실행에서 도 대기열만 정리해도, 시군 항목은 다음 실행에서 보낸다', async () => {
+    const city = { name: '전주', org: '2' };
+    h.setWatchList([ITEM, city]);
+    world.list['1'] = [];
+    world.list['2'] = [];
+    await h.run();
+    world.list['1'] = [ord({ serial: 'jj' })];
+    world.list['2'] = [ord({ serial: 'jj' })];
+    world.failChats.add('chat_a');
+    await h.run();
+    world.failChats.clear();
+    h.setWatchList([DO_ITEM, city]);
+    world.failListPages.add('2:1');
+    assert.equal((await h.run()).outOfScopeCleared, 1);
+    assert.equal(world.sent.length, 0);
+    world.failListPages.clear();
+    await h.run();
+    await h.run();
+    assert.equal(world.sent.length, 1);
+  });
+
+  test('기관명 필터: 첫 페이지에 맞는 기관이 하나도 없으면 설정 오류일 수 있음을 요약에 남긴다', async () => {
+    h.setWatchList([{ ...DO_ITEM, orgName: '잘못 적은 이름' }]);
+    world.list['1'] = [ord({ serial: '1', org: DO })];
+    assert.deepEqual((await h.run()).orgNameUnmatched, ['항목']);
+    h.setWatchList([DO_ITEM]);
+    assert.deepEqual((await h.run()).orgNameUnmatched, []);
+  });
+
+  test('항목 이름(키)을 바꾸면 무음으로 기준선을 새로 잡지만, 이전 이름의 구독과 대기열은 이어지지 않는다', async () => {
+    h.setWatchList([ITEM]);
+    world.list['1'] = [ord({ serial: '1' })];
+    await h.run();
+    await h.seedSubscribers({ 항목: ['구독자'] });
+    world.list['1'].unshift(ord({ serial: '2', date: '20260201' }));
+    world.failChats.add('chat_a').add('구독자');
+    await h.run();
+    world.failChats.clear();
+    h.setWatchList([{ ...ITEM, name: '새 이름' }]);
+    assert.deepEqual((await h.run()).baselined, ['새 이름']);
+    assert.equal(world.sent.length, 0);
+    world.list['1'].unshift(ord({ serial: '3', date: '20260301' }));
+    await h.run();
+    assert.deepEqual(chats(), ['chat_a']);
+  });
+
   // --- h. 최근 변경 기록 (/recent) ---
   const kinds = async () => (await h.savedChanges()).map((c) => [c.title, c.kind]).sort();
 
