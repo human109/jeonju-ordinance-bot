@@ -120,6 +120,9 @@ export async function openFileStore(statePath, articlesPath, changesPath, compar
       comparisons[comparisonKey(comparison.ordinanceKey, comparison.promKey)] = comparison;
       comparisonsDirty = true;
     },
+    /** 같은 일련번호·공포 건의 비교 기록에 쓰인 조례 키들. */
+    getComparisonKeys: (serial, promKey) => Object.values(comparisons)
+      .filter((c) => c.serial === serial && c.promKey === promKey).map((c) => c.ordinanceKey),
     getPendingComparisons: (serial) => Object.values(comparisons).filter((c) => c.status === 'pending' && c.serial === serial),
     getProgress: (itemKey) => structuredClone(meta.progress[itemKey] ?? null),
     setProgress(itemKey, progress) {

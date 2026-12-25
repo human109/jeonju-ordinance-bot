@@ -174,7 +174,7 @@ test('배포 설정: 수신자가 많은 알림이 몰려도 기본 한도 45건
 });
 
 /** 2026-12-25 09시 상황: 기준선이 끝난 뒤 전북 75건, 전주 28건의 개정이 새 일련번호로 한꺼번에 올라온다. */
-const useBurst = async () => {
+const useBurst = async ({ jeonjuCount = 28, othersCount = 75 } = {}) => {
   env.TELEGRAM_CHAT_ID = 'chat_a,chat_b';
   env.ARTICLE_BACKFILL_LIMIT = '0'; // 개정 전 본문이 아직 저장되지 않은 조례들
   useDeployedConfig();
@@ -186,8 +186,8 @@ const useBurst = async () => {
   await seedAll();
   assert.equal(world.sent.length, 0, '기준선이 끝난 직후의 실행은 알리지 않는다');
   const amend = (o, i) => ({ ...o, 자치법규일련번호: `new-${o.자치법규일련번호}`, 공포일자: '20261224', 공포번호: String(95000 + i) });
-  const jeonjuNew = jeonju.slice(300, 328).map(amend);
-  const othersNew = others.slice(300, 375).map((o, i) => amend(o, 100 + i));
+  const jeonjuNew = jeonju.slice(300, 300 + jeonjuCount).map(amend);
+  const othersNew = others.slice(300, 300 + othersCount).map((o, i) => amend(o, 100 + i));
   const replaced = new Set([...jeonjuNew, ...othersNew].map((o) => o.자치법규ID));
   const rest = (list) => list.filter((o) => !replaced.has(o.자치법규ID));
   world.list[JEONBUK] = [...othersNew, ...jeonjuNew, ...rest(world.list[JEONBUK])];
@@ -228,6 +228,55 @@ test('사고 재현: 전북 조회만 실패한 실행에서 전주 항목으로
   assert.deepEqual(queues(), [0, 0]);
   assert.equal(world.sent.length, 206);
   assert.equal(new Set(messageKeys()).size, 206);
+});
+
+test('사고 재현: 11시 실행은 전북 조회가 실패해 대기열의 남은 전주 조례를 전주 항목 이름으로 보낸 것이다', async () => {
+  // 같은 날 공포된 103건(전북 68, 전주 35). 전북 첫 페이지에는 100건만 들어가 전주 3건은 전주 항목에만 잡힌다.
+  await useBurst({ jeonjuCount: 35, othersCount: 68 });
+  const queues = () => Object.values(agent.getStatus().scan).map((s) => s.pendingAlerts);
+  const label = (m) => /\] (.*?)<\/b>/.exec(m.text)[1];
+  await agent.monitor(); // 09시
+  const ten = await agent.monitor(); // 10시
+  assert.deepEqual([ten.changes, ten.alertsSent, ten.alertsDeferred, ten.pendingChanges], [93, 20, 166, 83]);
+  assert.deepEqual(queues(), [80, 25, 0, 0]);
+  const earlier = world.sent.slice();
+  assert.ok(earlier.every((m) => label(m) === JB), '두 항목에 걸린 조례는 전북 항목 이름으로 간다');
+  assert.ok(earlier.some((m) => /<b>지자체<\/b>: 전주시/.test(m.text)));
+
+  env.ARTICLE_BACKFILL_LIMIT = '10';
+  const lists = world.list;
+  world.list = { [JEONJU]: lists[JEONJU] };
+  const eleven = await agent.monitor();
+  const { requests, checked, changes, alertsSent, alertsDeferred, pendingChanges, failedItems } = eleven;
+  assert.deepEqual({ used: requests.used, checked, changes, alertsSent, alertsDeferred, pendingChanges },
+    { used: 45, checked: 100, changes: 25, alertsSent: 20, alertsDeferred: 30, pendingChanges: 15 });
+  assert.deepEqual(failedItems, [GN, CW, JB], '운영 기록과 같은 순서: 목록 조회는 실행의 첫 요청들이라 예산과 무관하다');
+  assert.deepEqual(queues(), [80, 15, 0, 0]);
+  const sentAtEleven = world.sent.slice(earlier.length);
+  assert.ok(sentAtEleven.every((m) => label(m) === JJ));
+  assert.equal(new Set(messageKeys()).size, 60, '09시·10시에 보낸 조례와 겹치지 않는다');
+
+  // 대기열 겹침: 80 + 15건이지만 아직 보내지 않은 변경은 73건이다.
+  world.list = lists;
+  for (let i = 0; i < 10; i++) await agent.monitor();
+  assert.equal(pendingAlerts(), 0);
+  assert.equal(world.sent.length, 206);
+  assert.equal(new Set(messageKeys()).size, 206);
+});
+
+test('기존 배포의 발송 이력(id: 키)은 같은 조례가 자치법규ID 없이 조회돼도 이어진다', async () => {
+  config.watchList = [{ name: '전주', org: '2' }];
+  world.list['2'] = [];
+  await agent.monitor();
+  // 이전 버전이 남긴 행: 다른 항목에서 id: 키로 보내고 비교를 저장했다. 새 인덱스는 없다.
+  agent.sql`DROP INDEX change_comparisons_by_serial`;
+  agent.sql`INSERT INTO deliveries VALUES ('chat_a', 'id:L1', '20260202-2', ${new Date().toISOString()})`;
+  agent.sql`INSERT INTO change_comparisons VALUES ('id:L1', '20260202-2', '1', 'new', '', '2026-02-02T00:00:00Z', 0, '{"articles":[]}')`;
+  ensureMonitorSchema((...args) => agent.sql(...args));
+  world.list['2'] = [world.ordinance({ serial: '1', date: '20260202', no: '2' })];
+  const summary = await agent.monitor();
+  assert.deepEqual([summary.changes, summary.alertsSent, summary.pendingChanges], [1, 0, 0]);
+  assert.equal(agent.sql`SELECT COUNT(*) AS n FROM deliveries`[0].n, 1, '기존 이력을 지우거나 바꾸지 않는다');
 });
 
 test('/admin/skip-pending: 관리자만 쓸 수 있고, 밀린 알림만 보내지 않고 확정하며 새 변경은 알린다', async () => {

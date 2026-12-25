@@ -63,6 +63,7 @@ export function ensureMonitorSchema(sql) {
   )`;
   sql`CREATE INDEX IF NOT EXISTS change_comparisons_pending
       ON change_comparisons (serial) WHERE status = 'pending'`;
+  sql`CREATE INDEX IF NOT EXISTS change_comparisons_by_serial ON change_comparisons (serial, prom_key)`;
   sql`CREATE TABLE IF NOT EXISTS article_snapshots (
     ordinance_id TEXT PRIMARY KEY,
     snapshot TEXT NOT NULL
@@ -175,6 +176,11 @@ export function createSqlStore(sql) {
             (ordinance_key, prom_key, serial, status, previous_prom_key, compared_at, article_count, payload)
           VALUES (${ordinanceKey}, ${promKey}, ${serial}, ${status}, ${previousPromKey}, ${comparedAt},
                   ${payload.articles.length}, ${JSON.stringify(payload)})`;
+    },
+    /** 같은 일련번호·공포 건의 비교 기록에 쓰인 조례 키들. */
+    getComparisonKeys(serial, promKey) {
+      return sql`SELECT ordinance_key FROM change_comparisons
+                 WHERE serial = ${serial} AND prom_key = ${promKey} ORDER BY ordinance_key`.map((r) => r.ordinance_key);
     },
     getPendingComparisons(serial) {
       return sql`SELECT * FROM change_comparisons WHERE status = 'pending' AND serial = ${serial}`.map(toComparison);

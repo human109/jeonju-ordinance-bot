@@ -67,9 +67,9 @@ function toRecord(ordinance) {
  * 공개 페이지(/recent)에 보여줄 변경 기록.
  * @param {'new'|'amended'|'recent'} kind 감지한 신규 / 감지한 개정 / 감지하지 않았지만 최근에 공포된 조례
  */
-function toChange(ordinance, kind, detectedAt) {
+function toChange(ordinance, kind, detectedAt, ordinanceKey = ordinanceKeyOf(ordinance)) {
   return {
-    ordinanceKey: ordinanceKeyOf(ordinance),
+    ordinanceKey,
     promKey: promKeyOf(ordinance),
     title: ordinance.title || '',
     orgName: ordinance.orgName || '',
@@ -103,8 +103,8 @@ function compareArticles(before, after, { isAmendment, hasPrevious }) {
   return after ? { status: 'no_articles' } : { status: 'pending', before };
 }
 
-const comparisonTarget = (ordinance, previous) => ({
-  ordinanceKey: ordinanceKeyOf(ordinance), promKey: promKeyOf(ordinance), serial: ordinance.id,
+const comparisonTarget = (ordinanceKey, ordinance, previous) => ({
+  ordinanceKey, promKey: promKeyOf(ordinance), serial: ordinance.id,
   previousPromKey: previous?.promKey ?? '',
 });
 
@@ -304,14 +304,14 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
     return comparison;
   }
 
-  async function compareChange(ordinance, previous, isAmendment, before, after) {
-    return saveComparison(comparisonTarget(ordinance, previous),
+  async function compareChange(ordinanceKey, ordinance, previous, isAmendment, before, after) {
+    return saveComparison(comparisonTarget(ordinanceKey, ordinance, previous),
       compareArticles(before, after, { isAmendment, hasPrevious: Boolean(previous) }));
   }
 
   /** 개정 전 본문. 앞서 비교 기록에 옮겨 둔 것이 있으면 스냅샷보다 먼저 쓴다. */
-  async function loadBefore(ordinance, previous) {
-    const stored = await store.getComparison(ordinanceKeyOf(ordinance), promKeyOf(ordinance));
+  async function loadBefore(ordinanceKey, ordinance, previous) {
+    const stored = await store.getComparison(ordinanceKey, promKeyOf(ordinance));
     return stored?.before ?? store.getSnapshot(previous?.serial ?? ordinance.id);
   }
 
@@ -322,9 +322,9 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
     }
   }
 
-  async function describeChange(eventKey, ordinance, previous, isAmendment) {
+  async function describeChange(eventKey, ordinanceKey, ordinance, previous, isAmendment) {
     if (details.has(eventKey)) return details.get(eventKey);
-    let before = await loadBefore(ordinance, previous);
+    let before = await loadBefore(ordinanceKey, ordinance, previous);
     const articles = budget.take() ? await fetchOrdinanceDetail(lawOc, ordinance.id) : null;
     const after = articles ? toSnapshot(articles) : null;
     if (previous && previous.serial !== ordinance.id && isEmpty(before) && budget.take()) {
@@ -332,10 +332,17 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
       before = toSnapshot((await fetchOrdinanceDetail(lawOc, previous.serial)) ?? []);
     }
     // 알림 요약은 저장한 비교로 만들어, 받은 내용과 기록이 항상 일치하게 한다.
-    const comparison = await compareChange(ordinance, previous, isAmendment, before, after);
+    const comparison = await compareChange(ordinanceKey, ordinance, previous, isAmendment, before, after);
     const detail = { after, comparison, summary: formatArticleChangesSummary(comparison.articles) };
     details.set(eventKey, detail);
     return detail;
+  }
+
+  async function wasDelivered(chatId, ordinanceKeys, promKey) {
+    for (const address of new Set([chatId, addressOf(chatId)])) {
+      for (const key of ordinanceKeys) if (await store.hasDelivery(address, key, promKey)) return true;
+    }
+    return false;
   }
 
   /** @returns {Promise<{ outcome: 'sent'|'blocked'|'failed', chat?: Object }>} */
@@ -349,6 +356,18 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
     }
   }
 
+  /**
+   * 이 변경에 쓰였을 수 있는 조례 키. 맨 앞이 이번에 기록할 때 쓸 키다.
+   * 자치법규ID나 기관명은 조회 결과에 따라 빠지거나 달라질 수 있다. 감지한 변경은 발송 전에 비교 기록이 남으므로,
+   * 같은 일련번호·공포 건을 먼저 처리한 항목이 쓴 키를 거기서 찾아 이어 쓴다.
+   */
+  async function ordinanceKeysOf(ordinance) {
+    const own = ordinanceKeyOf(ordinance);
+    const used = await store.getComparisonKeys(ordinance.id, promKeyOf(ordinance));
+    const nameKey = nameKeyOf(ordinance);
+    return [...new Set([...(used.includes(own) ? [own] : []), ...used, own, ...(nameKey ? [`name:${nameKey}`] : [])])];
+  }
+
   /** 모든 수신자에게 보낸 뒤에만 상태를 확정한다. 남은 수신자는 다음 실행에서 다시 시도한다. */
   async function deliver(eventKey, { ordinance, isRetry, hits }) {
     hits.sort((a, b) => a.target.index - b.target.index);
@@ -356,14 +375,15 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
     const isAmendment = Boolean(previous) || /개정/.test(ordinance.revisionType || '');
     console.log(`[Monitor] ✨ UPDATE DETECTED (${isAmendment ? '개정' : '신규'}): [${ordinance.orgName}] ${ordinance.title} (${promKeyOf(ordinance)})`);
     changed.add(eventKey);
+    const ordinanceKeys = await ordinanceKeysOf(ordinance);
+    const [ordinanceKey] = ordinanceKeys;
+    const promKey = promKeyOf(ordinance);
     // 발송 결과와 상관없이 감지한 때에 기록한다. 이미 있는 기록은 바뀌지 않으므로 재시도해도 안전하다.
-    const change = toChange(ordinance, isAmendment ? 'amended' : 'new', startedAt);
+    const change = toChange(ordinance, isAmendment ? 'amended' : 'new', startedAt, ordinanceKey);
     for (const { target } of hits) await store.addChanges(target.itemKey, [change]);
 
-    const ordinanceKey = ordinanceKeyOf(ordinance);
-    const promKey = promKeyOf(ordinance);
     if (!(await store.getComparison(ordinanceKey, promKey))) {
-      await saveComparison(comparisonTarget(ordinance, previous), { status: isAmendment ? 'pending' : 'new' });
+      await saveComparison(comparisonTarget(ordinanceKey, ordinance, previous), { status: isAmendment ? 'pending' : 'new' });
     }
     const waiting = new Map(); // 아직 받지 못한 수신자 -> 감시 항목
     const skipped = skipPending && isRetry;
@@ -371,8 +391,7 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
     for (const { target } of skipped ? [] : hits) {
       for (const chatId of recipientsFor(target.item, target.itemKey).map(String)) {
         if (waiting.has(chatId) || blockedChats.has(chatId)) continue;
-        if (await store.hasDelivery(chatId, ordinanceKey, promKey)) continue;
-        if (await store.hasDelivery(addressOf(chatId), ordinanceKey, promKey)) continue;
+        if (await wasDelivered(chatId, ordinanceKeys, promKey)) continue;
         waiting.set(chatId, target);
       }
     }
@@ -386,7 +405,7 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
         deferred = true;
         break;
       }
-      const { summary } = await describeChange(eventKey, ordinance, previous, isAmendment);
+      const { summary } = await describeChange(eventKey, ordinanceKey, ordinance, previous, isAmendment);
       budget.take();
       const { outcome, chat } = await send(chatId, buildMessage(item, itemKey, ordinance, isAmendment, summary));
       if (outcome === 'sent') {
@@ -428,7 +447,7 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
     if (!comparison || comparison.status === 'pending') {
       // 새 본문이 아직 없다. 개정 전 본문을 비교 기록에 옮겨 두고 조문 저장 단계에서 끝낸다.
       const known = previous?.serial === ordinance.id ? null : await store.getSnapshot(ordinance.id);
-      comparison = await compareChange(ordinance, previous, isAmendment, await loadBefore(ordinance, previous), known);
+      comparison = await compareChange(ordinanceKey, ordinance, previous, isAmendment, await loadBefore(ordinanceKey, ordinance, previous), known);
       if (comparison.status === 'pending') awaitingBody.add(ordinance.id);
     }
     for (const stale of await store.getPendingComparisons(ordinance.id)) {

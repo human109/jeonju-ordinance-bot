@@ -481,6 +481,52 @@ export function defineReliabilityTests(h) {
     assert.ok(await h.savedPromKey('항목2', '1000'));
   });
 
+  // 두 항목의 조회 결과가 같은 조례(같은 일련번호)를 다르게 적어, 조례 식별자가 항목마다 달라지는 경우.
+  const IDENTITY_VARIANTS = {
+    '자치법규ID 있음': { ordinId: 'L1' },
+    '자치법규ID 없음': {},
+    '기관명 표기 다름': { org: '전북특별자치도 전주시' },
+    '기관명 없음': { org: '' },
+  };
+  for (const [first, a] of Object.entries(IDENTITY_VARIANTS)) {
+    for (const [second, b] of Object.entries(IDENTITY_VARIANTS)) {
+      if (a === b) continue;
+      test(`항목 간 식별자 불일치: ${first} → ${second}이어도 다른 실행에서 다시 보내지 않는다`, async () => {
+        h.setWatchList([ITEM, { name: '항목2', org: '2' }]);
+        world.list['1'] = [];
+        world.list['2'] = [];
+        await h.run();
+        world.list['1'] = [ord({ serial: '1', ...a })];
+        delete world.list['2'];
+        await h.run();
+        assert.equal(world.sent.length, 1);
+        world.list['2'] = [ord({ serial: '1', ...b })];
+        delete world.list['1'];
+        await h.run();
+        assert.equal(world.sent.length, 1);
+        assert.equal(await h.savedPromKey('항목2', '1'), '20260101-1', '보내지 않아도 대기열에서는 확정한다');
+        assert.equal((await h.savedComparisons()).length, 1);
+        // 같은 조례가 정말로 다시 개정되면 알린다.
+        world.list['2'] = [ord({ serial: '1', ...b, date: '20260202', no: '2' })];
+        await h.run();
+        assert.equal(world.sent.length, 2);
+      });
+    }
+  }
+
+  test('항목 간 식별자 불일치: 이름으로 남은 발송 이력은 일련번호와 자치법규ID가 새로 생겨도 이어진다', async () => {
+    h.setWatchList([ITEM, { name: '항목2', org: '2' }]);
+    world.list['1'] = [];
+    world.list['2'] = [];
+    await h.run();
+    world.list['1'] = [ord({ serial: '1', title: '같은 조례' })];
+    delete world.list['2'];
+    await h.run();
+    world.list['2'] = [ord({ serial: '9', title: '같은 조례', ordinId: 'L1' })];
+    await h.run();
+    assert.equal(world.sent.length, 1);
+  });
+
   const CHANNEL = { id: -100123, type: 'channel', username: 'JeonjuNews' };
   for (const ids of [['@jeonjunews', '-100123'], ['-100123', '@jeonjunews']]) {
     test(`같은 채팅을 이름과 숫자 id로 함께 등록해도 한 번만 보낸다 (${ids[0]} 먼저)`, async () => {
