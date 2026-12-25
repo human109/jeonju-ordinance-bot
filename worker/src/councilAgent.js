@@ -77,9 +77,11 @@ export class CouncilAgent extends Agent {
    * One monitoring pass (see monitorCore.js for the algorithm).
    * Called by the cron trigger (see src/index.js scheduled handler). A cron run and
    * /admin/run-monitor can interleave at awaits, so overlapping calls are skipped.
+   * @param {Object} [options]
+   * @param {boolean} [options.skipPending] 밀린 알림을 보내지 않고 확정한다 (/admin/skip-pending)
    * @returns {Promise<Object>} Run summary (also stored in meta.last_run_summary)
    */
-  async monitor() {
+  async monitor({ skipPending = false } = {}) {
     if (this.#monitoring) return { ok: false, reason: 'already running' };
     this.#monitoring = true;
     try {
@@ -92,6 +94,7 @@ export class CouncilAgent extends Agent {
 
       const summary = await runMonitor({
         watchList,
+        skipPending,
         store: createSqlStore(this.#sql),
         lawOc: this.env.LAW_OC,
         token: this.env.TELEGRAM_BOT_TOKEN,

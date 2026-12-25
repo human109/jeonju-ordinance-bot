@@ -88,6 +88,13 @@ export default {
       return Response.json(await agent.monitor());
     }
 
+    // 밀린 알림(대기열)을 보내지 않고 확정하면서 모니터링을 1회 실행한다. 변경 기록은 /recent에 남는다. 되돌릴 수 없다.
+    if (url.pathname === '/admin/skip-pending' && request.method === 'POST') {
+      if (!isAdmin(request, env)) return new Response('forbidden', { status: 403 });
+      const agent = await getAgent(env);
+      return Response.json(await agent.monitor({ skipPending: true }));
+    }
+
     // Import legacy state.json / articles_state.json / subscribers.json
     // Body: { state?, articlesState?, subscribers? }
     if (url.pathname === '/admin/import' && request.method === 'POST') {

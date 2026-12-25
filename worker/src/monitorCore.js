@@ -214,6 +214,18 @@ function buildMessage(item, itemKey, ordinance, isAmendment, changesSummary) {
   return changesSummary ? `${message}\n\n${changesSummary}` : message;
 }
 
+/**
+ * 텔레그램 응답에 담긴 실제 채팅의 주소들. 같은 채널을 '@이름'과 숫자 id로 함께 등록해도 한 수신자로 다루기 위해 쓴다.
+ * 개인 채팅은 '@이름'으로 보낼 수 없으므로 숫자 id만 돌려준다.
+ */
+function addressesOf(chat) {
+  if (chat?.id === undefined) return [];
+  return [String(chat.id), ...(chat.username && chat.type !== 'private' ? [`@${chat.username}`.toLowerCase()] : [])];
+}
+
+/** 수신자 주소를 비교·기록할 때 쓰는 형태. '@이름'은 대소문자를 구분하지 않는다. */
+const addressOf = (chatId) => (chatId.startsWith('@') ? chatId.toLowerCase() : chatId);
+
 /** 환경변수로 받은 상한값. 비었거나 잘못된 값이면 기본값을 쓴다. */
 function parseLimit(value, fallback, min) {
   const parsed = Number.parseInt(value ?? '', 10);
@@ -249,9 +261,10 @@ const rotate = (list, start) => [...list.slice(start), ...list.slice(0, start)];
  * @param {string|number} [options.maxRequests] 실행당 외부 요청 상한 (0 = 무제한)
  * @param {string|number} [options.maxPages] 실행당·항목당 조회 페이지 상한 (100건/페이지, 첫 페이지 포함)
  * @param {string|number} [options.backfillLimit] 실행당 조문 스냅샷 저장 건수
+ * @param {boolean} [options.skipPending] 지난 실행에서 밀린 알림을 보내지 않고 확정한다 (새로 찾은 변경은 그대로 알린다)
  * @returns {Promise<Object>} 실행 요약
  */
-export async function runMonitor({ watchList, store, lawOc, token, recipientsFor, ...limits }) {
+export async function runMonitor({ watchList, store, lawOc, token, recipientsFor, skipPending = false, ...limits }) {
   const budget = createBudget(parseLimit(limits.maxRequests, DEFAULT_MAX_REQUESTS, 0) || Infinity);
   const maxPages = parseLimit(limits.maxPages, DEFAULT_MAX_PAGES, 2);
   const backfillLimit = parseLimit(limits.backfillLimit, DEFAULT_BACKFILL_LIMIT, 0);
@@ -269,6 +282,7 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
   let alertsSent = 0;
   let alertsFailed = 0;
   let alertsDeferred = 0;
+  let changesSkipped = 0;
 
   /**
    * 비교 결과를 저장하고, 저장된 최종 비교를 돌려준다. 이미 끝난 비교는 실제 조문 차이를 새로 찾았을 때만 바꾼다.
@@ -324,21 +338,19 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
     return detail;
   }
 
-  /** @returns {Promise<'sent'|'blocked'|'failed'>} */
+  /** @returns {Promise<{ outcome: 'sent'|'blocked'|'failed', chat?: Object }>} */
   async function send(chatId, text) {
-    let outcome = 'failed';
     try {
-      if ((await sendTelegramMessage(token, chatId, text))?.ok === true) outcome = 'sent';
+      const response = await sendTelegramMessage(token, chatId, text);
+      return response?.ok === true ? { outcome: 'sent', chat: response.result?.chat } : { outcome: 'failed' };
     } catch (error) {
       // sendTelegramMessage가 이미 로그를 남겼다. 403은 봇 차단·추방이라 재시도해도 소용없다.
-      if ((error.status ?? error.response?.status) === 403) outcome = 'blocked';
+      return { outcome: (error.status ?? error.response?.status) === 403 ? 'blocked' : 'failed' };
     }
-    await sleep(SEND_INTERVAL_MS);
-    return outcome;
   }
 
   /** 모든 수신자에게 보낸 뒤에만 상태를 확정한다. 남은 수신자는 다음 실행에서 다시 시도한다. */
-  async function deliver(eventKey, { ordinance, hits }) {
+  async function deliver(eventKey, { ordinance, isRetry, hits }) {
     hits.sort((a, b) => a.target.index - b.target.index);
     const previous = hits.find((hit) => hit.previous)?.previous ?? null;
     const isAmendment = Boolean(previous) || /개정/.test(ordinance.revisionType || '');
@@ -354,10 +366,14 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
       await saveComparison(comparisonTarget(ordinance, previous), { status: isAmendment ? 'pending' : 'new' });
     }
     const waiting = new Map(); // 아직 받지 못한 수신자 -> 감시 항목
-    for (const { target } of hits) {
+    const skipped = skipPending && isRetry;
+    if (skipped) changesSkipped++;
+    for (const { target } of skipped ? [] : hits) {
       for (const chatId of recipientsFor(target.item, target.itemKey).map(String)) {
         if (waiting.has(chatId) || blockedChats.has(chatId)) continue;
-        if (!(await store.hasDelivery(chatId, ordinanceKey, promKey))) waiting.set(chatId, target);
+        if (await store.hasDelivery(chatId, ordinanceKey, promKey)) continue;
+        if (await store.hasDelivery(addressOf(chatId), ordinanceKey, promKey)) continue;
+        waiting.set(chatId, target);
       }
     }
 
@@ -372,21 +388,28 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
       }
       const { summary } = await describeChange(eventKey, ordinance, previous, isAmendment);
       budget.take();
-      const outcome = await send(chatId, buildMessage(item, itemKey, ordinance, isAmendment, summary));
+      const { outcome, chat } = await send(chatId, buildMessage(item, itemKey, ordinance, isAmendment, summary));
+      if (outcome === 'sent') {
+        // 받은 사람을 다른 일(발송 간격 대기 포함)보다 먼저 기록한다. 그 사이에 실행이 끊기면 다음 실행이 다시 보내게 된다.
+        const sentAt = new Date().toISOString();
+        const addresses = new Set([addressOf(chatId), ...addressesOf(chat)]);
+        for (const address of addresses) await store.addDelivery(address, ordinanceKey, promKey, sentAt);
+        await store.flush();
+        for (const other of waiting.keys()) {
+          if (addresses.has(addressOf(other))) waiting.delete(other);
+        }
+        alertsSent++;
+        sendFailures.delete(chatId);
+      }
+      await sleep(SEND_INTERVAL_MS);
+      if (outcome === 'sent') continue;
       if (outcome === 'failed') {
         sendFailures.set(chatId, (sendFailures.get(chatId) ?? 0) + 1);
         continue;
       }
       waiting.delete(chatId);
-      if (outcome === 'blocked') {
-        blockedChats.add(chatId);
-        console.warn('[Monitor] 봇을 차단했거나 내보낸 수신자를 건너뜁니다 (403).');
-        continue;
-      }
-      alertsSent++;
-      sendFailures.delete(chatId);
-      await store.addDelivery(chatId, ordinanceKey, promKey, new Date().toISOString());
-      await store.flush();
+      blockedChats.add(chatId);
+      console.warn('[Monitor] 봇을 차단했거나 내보낸 수신자를 건너뜁니다 (403).');
     }
 
     if (waiting.size > 0) {
@@ -639,6 +662,7 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
     alertsSent,
     alertsFailed,
     alertsDeferred,
+    changesSkipped,
     pendingChanges: pending.size,
     baselined,
     seeding: ready.filter((t) => t.progress.mode !== 'normal').map((t) => t.itemKey),

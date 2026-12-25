@@ -439,6 +439,70 @@ export function defineReliabilityTests(h) {
     assert.ok(await h.savedPromKey('항목', '1000'));
   });
 
+  // --- 대량 변경과 중복 발송 (2026-12-25 09시·10시 중복 신고) ---
+  const sentKeys = () => world.sent.map((m) => `${m.chat_id}|${/<b>조례명<\/b>: (.*)/.exec(m.text)[1]}`);
+
+  test('대량 변경: 한도 때문에 여러 실행에 나눠 보내도 수신자마다 변경당 정확히 한 번 받는다', async () => {
+    h.setWatchList([ITEM, { name: '항목2', org: '2' }]);
+    h.setRecipients(['chat_a', 'chat_b', 'chat_c']);
+    world.list['1'] = [];
+    world.list['2'] = [];
+    await h.run();
+    h.setEnv('MAX_EXTERNAL_REQUESTS', '13'); // 한 변경의 수신자 일부만 받고 끊기는 실행이 생긴다
+    world.list['1'] = many(30);
+    world.list['2'] = world.list['1'].slice(0, 10);
+    let partial = 0;
+    for (let i = 0; i < 30; i++) {
+      const summary = await h.run();
+      if (summary.alertsDeferred % 3 !== 0) partial++;
+    }
+    assert.ok(partial > 0, '일부 수신자만 남은 실행이 있어야 한다');
+    assert.equal(world.sent.length, 90);
+    assert.equal(new Set(sentKeys()).size, 90);
+  });
+
+  const CHANNEL = { id: -100123, type: 'channel', username: 'JeonjuNews' };
+  for (const ids of [['@jeonjunews', '-100123'], ['-100123', '@jeonjunews']]) {
+    test(`같은 채팅을 이름과 숫자 id로 함께 등록해도 한 번만 보낸다 (${ids[0]} 먼저)`, async () => {
+      h.setWatchList([ITEM]);
+      h.setRecipients(ids);
+      for (const id of ids) world.chats[id] = CHANNEL;
+      world.list['1'] = [];
+      await h.run();
+      world.list['1'] = many(3);
+      await h.run();
+      await h.run();
+      assert.equal(world.sent.length, 3);
+      assert.ok(await h.savedPromKey('항목', '1000'));
+    });
+  }
+
+  test('서로 다른 채팅은 각각 한 번씩 받는다', async () => {
+    h.setWatchList([ITEM]);
+    h.setRecipients(['11', '-22']);
+    world.chats['11'] = { id: 11, type: 'private', username: 'someone' };
+    world.chats['-22'] = { id: -22, type: 'group' };
+    world.list['1'] = [];
+    await h.run();
+    world.list['1'] = many(2);
+    await h.run();
+    assert.deepEqual(chats(), ['-22', '-22', '11', '11']);
+  });
+
+  test('발송 직후 실행이 끊겨도 이미 받은 수신자에게 다시 보내지 않는다', async () => {
+    h.setWatchList([ITEM]);
+    h.setRecipients(['chat_a', 'chat_b']);
+    world.list['1'] = [];
+    await h.run();
+    world.list['1'] = [ord({ serial: '1' })];
+    world.onSpacing = () => { throw new Error('mock 실행 중단'); };
+    await Promise.resolve(h.run()).catch(() => {});
+    assert.deepEqual(chats(), ['chat_a']);
+    world.onSpacing = null;
+    await h.run();
+    assert.deepEqual(chats(), ['chat_a', 'chat_b']);
+  });
+
   // --- f. 기준선 분할 수집 ---
   test('분할 수집: 수집 중에 새로 공포된 조례와 개정은 놓치지 않고 알린다', async () => {
     h.setWatchList([ITEM]);

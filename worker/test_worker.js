@@ -173,6 +173,62 @@ test('배포 설정: 수신자가 많은 알림이 몰려도 기본 한도 45건
   assert.equal(world.sent.length, 60);
 });
 
+/** 2026-12-25 09시 상황: 기준선이 끝난 뒤 전북 75건, 전주 28건의 개정이 새 일련번호로 한꺼번에 올라온다. */
+const useBurst = async () => {
+  env.TELEGRAM_CHAT_ID = 'chat_a,chat_b';
+  env.ARTICLE_BACKFILL_LIMIT = '0'; // 개정 전 본문이 아직 저장되지 않은 조례들
+  useDeployedConfig();
+  const withId = (o) => ({ ...o, 자치법규ID: `L${o.자치법규일련번호}` });
+  const jeonju = world.list[JEONJU].map(withId);
+  const others = world.list[JEONBUK].map(withId);
+  world.list[JEONJU] = jeonju;
+  world.list[JEONBUK] = [...jeonju, ...others].sort((a, b) => b.공포일자.localeCompare(a.공포일자));
+  await seedAll();
+  assert.equal(world.sent.length, 0, '기준선이 끝난 직후의 실행은 알리지 않는다');
+  const amend = (o, i) => ({ ...o, 자치법규일련번호: `new-${o.자치법규일련번호}`, 공포일자: '20261224', 공포번호: String(95000 + i) });
+  const jeonjuNew = jeonju.slice(300, 328).map(amend);
+  const othersNew = others.slice(300, 375).map((o, i) => amend(o, 100 + i));
+  const replaced = new Set([...jeonjuNew, ...othersNew].map((o) => o.자치법규ID));
+  const rest = (list) => list.filter((o) => !replaced.has(o.자치법규ID));
+  world.list[JEONBUK] = [...othersNew, ...jeonjuNew, ...rest(world.list[JEONBUK])];
+  world.list[JEONJU] = [...jeonjuNew, ...rest(jeonju)];
+};
+const pendingAlerts = () => Object.values(agent.getStatus().scan).reduce((sum, s) => sum + s.pendingAlerts, 0);
+const messageKeys = () => world.sent.map((m) => `${m.chat_id}|${/<b>조례명<\/b>: (.*)/.exec(m.text)[1]}`);
+
+test('사고 재현: 수신자 2명에게 변경 103건이 몰리면 두 번째 실행이 운영 기록과 같고, 같은 채팅에는 다시 가지 않는다', async () => {
+  await useBurst();
+  await agent.monitor();
+  const detected = agent.getRecentChanges(deployedWatchList.map((w) => w.name)).filter((c) => c.detectedAt);
+  assert.equal(detected.length, 100, '/api/recent는 최대 100건만 보여준다');
+  assert.equal(new Set(detected.map((c) => c.detectedAt)).size, 1);
+  const { requests, changes, alertsSent, alertsDeferred, pendingChanges } = await agent.monitor();
+  assert.deepEqual({ used: requests.used, changes, alertsSent, alertsDeferred, pendingChanges },
+    { used: 45, changes: 93, alertsSent: 20, alertsDeferred: 166, pendingChanges: 83 });
+  for (let i = 0; i < 12; i++) assert.ok((await agent.monitor()).alertsSent <= 20);
+  assert.equal(pendingAlerts(), 0);
+  assert.equal(world.sent.length, 206);
+  assert.equal(new Set(messageKeys()).size, 206);
+});
+
+test('/admin/skip-pending: 관리자만 쓸 수 있고, 밀린 알림만 보내지 않고 확정하며 새 변경은 알린다', async () => {
+  await useBurst();
+  await agent.monitor();
+  assert.equal((await post('/admin/skip-pending', { 'x-admin-key': 'webhook-value' })).status, 403);
+  assert.ok(pendingAlerts() > 0);
+  const before = world.sent.length;
+  world.list[JEONJU].unshift(world.ordinance({ serial: 'fresh', title: '방금 공포된 조례', org: '전주시', date: '20261225' }));
+  const summary = await (await post('/admin/skip-pending', { 'x-admin-key': 'admin-value' })).json();
+  assert.equal(summary.changesSkipped, 93);
+  assert.equal(pendingAlerts(), 0);
+  const sent = world.sent.slice(before);
+  assert.equal(sent.length, 2);
+  assert.ok(sent.every((m) => /방금 공포된 조례/.test(m.text)));
+  assert.equal(agent.sql`SELECT COUNT(DISTINCT ordinance_key) AS n FROM ordinance_changes WHERE kind <> 'recent'`[0].n, 104, '변경 기록은 남는다');
+  await agent.monitor();
+  assert.equal(world.sent.length, before + 2);
+});
+
 test('잘못된 MAX_EXTERNAL_REQUESTS 값은 안전한 기본값으로 처리한다', async () => {
   useDeployedConfig();
   env.MAX_EXTERNAL_REQUESTS = 'abc';

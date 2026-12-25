@@ -2,7 +2,10 @@
 export function createFakeWorld() {
   // 발송 간격(200ms)은 실제로 기다리지 않는다. 다른 타이머는 그대로 둔다.
   const realSetTimeout = globalThis.setTimeout;
-  globalThis.setTimeout = (fn, ms, ...args) => realSetTimeout(fn, ms === 200 ? 0 : ms, ...args);
+  globalThis.setTimeout = (fn, ms, ...args) => {
+    if (ms === 200) world.onSpacing?.();
+    return realSetTimeout(fn, ms === 200 ? 0 : ms, ...args);
+  };
 
   const world = {
     reset() {
@@ -17,6 +20,8 @@ export function createFakeWorld() {
       world.listCalls = [];
       world.detailCalls = [];
       world.onSend = null;
+      world.onSpacing = null;       // 발송 간격 대기를 시작할 때 부른다 (예외를 던지면 그때 실행이 끊긴 것과 같다)
+      world.chats = {};             // chat_id -> 텔레그램이 응답에 담아 주는 실제 채팅 { id, type, username }
       world.onList = null;          // 목록 응답을 통째로 바꿀 때 쓴다 (예외를 던질 수도 있다)
     },
     /** 지금까지의 외부 요청 수 (목록 + 본문 + 텔레그램, 실패 포함) */
@@ -58,7 +63,8 @@ export function createFakeWorld() {
       if (world.blockedChats.has(String(body.chat_id))) throw Object.assign(new Error('mock blocked'), { status: 403 });
       if (world.failChats.has(String(body.chat_id))) throw new Error('mock telegram failure');
       world.sent.push(body);
-      return { ok: true };
+      const chat = world.chats[body.chat_id];
+      return { ok: true, ...(chat ? { result: { chat } } : {}) };
     },
   };
   world.reset();

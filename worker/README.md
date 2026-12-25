@@ -137,6 +137,24 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
    ```
    레거시 방식으로 되돌리려면 텔레그램 API로 `deleteWebhook`을 호출하면 된다.
 
+## 밀린 알림 정리
+
+변경이 한꺼번에 몰리면 알림이 매시 나뉘어 나간다. 그냥 두면 수신자마다 변경당 한 번씩 받고 끝난다. 받지 않으려면:
+
+1. `GET /status`에서 `scan`의 `pendingAlerts`(항목별 대기 건수, 여러 항목에 걸린 조례는 겹쳐 센다)를 확인한다.
+2. `GET /api/recent` 응답을 파일로 저장해 보내지 않을 변경 목록을 남긴다. 최대 100건이므로 지역별로 받는다.
+3. 정각 크론과 겹치지 않는 시간에 한 번 실행한다. **모든 수신자에게 적용되며 되돌릴 수 없다.**
+   ```bash
+   curl -X POST https://<worker-url>/admin/skip-pending -H "x-admin-key: <관리자 키>"
+   ```
+4. 응답의 `changesSkipped`가 건너뛴 변경 수다. `/status`의 `pendingAlerts`가 0인지 확인한다. `failedItems`에 나온 항목의
+   대기열은 그대로 남으므로 다시 실행한다.
+
+데이터를 지우지 않고 "확인한 변경"으로 확정만 한다. 변경 기록은 `/recent`에 남고, 그 실행에서 새로 찾은 변경은 평소처럼 알린다.
+
+같은 알림이 두 통씩 오면 `lastRun`의 `alertsSent` ÷ (`changes` − `pendingChanges`)를 본다. 2 안팎이면 수신 대상이 두 곳이다.
+`TELEGRAM_CHAT_ID`의 목록과, 각 대화방에서 `/subscribe`를 보내면 나오는 ✅ 표시(구독)를 비교해 한쪽을 뺀다.
+
 ## 엔드포인트
 
 | 경로 | 인증 | 설명 |
@@ -150,5 +168,6 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 | `GET /status` | 없음 | 상태 요약 (베이스라인 여부, 마지막 실행, 카운트) |
 | `POST /telegram` | 텔레그램 `secret_token` 헤더 | 웹훅 수신 |
 | `POST /admin/run-monitor` | `x-admin-key` | 모니터링 1회 수동 실행 (`npm run once` 대응) |
+| `POST /admin/skip-pending` | `x-admin-key` | 밀린 알림을 보내지 않고 확정 (위 "밀린 알림 정리" 참고) |
 | `POST /admin/import` | `x-admin-key` | 레거시 JSON 상태 이관 |
 | `POST /admin/set-webhook` | `x-admin-key` | 텔레그램 웹훅을 이 Worker로 등록 |
