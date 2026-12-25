@@ -543,6 +543,52 @@ export function defineReliabilityTests(h) {
     });
   }
 
+  /** 수신자 2곳 중 한 곳에만 보내고 한도가 끝나는 상황: 목록 1 + 새 본문 1 + 개정 전 본문 1 + 발송 1 = 4건. */
+  const useSplitAlert = async (recipients) => {
+    h.setEnv('ARTICLE_BACKFILL_LIMIT', '0');
+    h.setWatchList([ITEM]);
+    h.setRecipients(recipients);
+    world.list['1'] = [ord({ serial: '1', ordinId: 'L1' })];
+    await h.run();
+    world.list['1'] = [ord({ serial: '2', ordinId: 'L1', no: '2', date: '20260202' })];
+    h.setEnv('MAX_EXTERNAL_REQUESTS', '4');
+  };
+
+  test('한도로 수신자 2곳 중 한 곳만 받은 변경: 확정 전이라도 이력이 남아 다음 실행은 나머지 한 곳에만 보낸다', async () => {
+    await useSplitAlert(['chat_a', 'chat_b']);
+    const first = await h.run();
+    assert.deepEqual([first.alertsSent, first.alertsDeferred, first.pendingChanges], [1, 1, 1]);
+    assert.deepEqual(chats(), ['chat_a']);
+    assert.equal(await h.savedPromKey('항목', '2'), undefined, '아직 확정하지 않았다');
+    const second = await h.run();
+    assert.deepEqual([second.changes, second.alertsSent, second.pendingChanges], [1, 1, 0]);
+    await h.run();
+    assert.deepEqual(chats(), ['chat_a', 'chat_b']);
+  });
+
+  test('같은 채팅의 두 주소 사이에서 한도가 끝나도 다음 실행이 같은 채팅에 다시 보내지 않는다', async () => {
+    await useSplitAlert(['@jeonjunews', '-100123']);
+    for (const id of ['@jeonjunews', '-100123']) world.chats[id] = CHANNEL;
+    await h.run();
+    await h.run();
+    assert.equal(world.sent.length, 1);
+  });
+
+  test('텔레그램이 HTTP 200으로 받은 알림은 응답 본문을 읽지 못해도 다시 보내지 않는다', async () => {
+    h.setWatchList([ITEM]);
+    h.setRecipients(['chat_a', 'chat_b']);
+    world.list['1'] = [];
+    await h.run();
+    world.list['1'] = many(3);
+    world.unreadableReplies = true;
+    const summary = await h.run();
+    world.unreadableReplies = false;
+    await h.run();
+    assert.equal(new Set(sentKeys()).size, 6);
+    assert.equal(world.sent.length, 6);
+    assert.deepEqual([summary.alertsSent, summary.alertsFailed], [6, 0]);
+  });
+
   test('서로 다른 채팅은 각각 한 번씩 받는다', async () => {
     h.setWatchList([ITEM]);
     h.setRecipients(['11', '-22']);

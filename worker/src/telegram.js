@@ -28,6 +28,10 @@ export async function sendTelegramMessage(token, chatId, text) {
       disable_web_page_preview: false,
     }),
     signal: AbortSignal.timeout(10000),
+  }).catch((error) => {
+    // 응답이 없으면 텔레그램이 받았는지 알 수 없다. 오류 메시지에는 토큰이 든 주소가 있을 수 있어 종류만 남긴다.
+    console.error('[Telegram] No response (delivery unknown):', error.name);
+    throw error;
   });
 
   const data = await response.json().catch(() => null);
@@ -35,5 +39,6 @@ export async function sendTelegramMessage(token, chatId, text) {
     console.error('[Telegram] Failed to send message:', JSON.stringify(data));
     throw Object.assign(new Error(`sendMessage failed with HTTP ${response.status}`), { status: response.status });
   }
-  return data;
+  // HTTP 2xx면 이미 전달됐다. 본문을 읽지 못했다고 실패로 보면 다음 실행이 같은 알림을 다시 보낸다.
+  return data || { ok: true };
 }

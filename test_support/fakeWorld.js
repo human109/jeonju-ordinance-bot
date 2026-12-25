@@ -19,6 +19,7 @@ export function createFakeWorld() {
       world.attempts = [];          // 실패를 포함한 모든 발송 시도
       world.listCalls = [];
       world.detailCalls = [];
+      world.unreadableReplies = false; // 텔레그램이 메시지를 받고 HTTP 200을 줬지만 응답 본문을 읽지 못한다
       world.onSend = null;
       world.onSpacing = null;       // 발송 간격 대기를 시작할 때 부른다 (예외를 던지면 그때 실행이 끊긴 것과 같다)
       world.chats = {};             // chat_id -> 텔레그램이 응답에 담아 주는 실제 채팅 { id, type, username }
@@ -63,6 +64,7 @@ export function createFakeWorld() {
       if (world.blockedChats.has(String(body.chat_id))) throw Object.assign(new Error('mock blocked'), { status: 403 });
       if (world.failChats.has(String(body.chat_id))) throw new Error('mock telegram failure');
       world.sent.push(body);
+      if (world.unreadableReplies) return '';
       const chat = world.chats[body.chat_id];
       return { ok: true, ...(chat ? { result: { chat } } : {}) };
     },

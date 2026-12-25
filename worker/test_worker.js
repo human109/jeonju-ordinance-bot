@@ -31,7 +31,10 @@ globalThis.fetch = async (input, init) => {
     return Response.json({ ok: true });
   }
   if (url.hostname === 'api.telegram.org') {
-    try { return Response.json(world.handleTelegram(JSON.parse(init.body))); }
+    try {
+      const reply = world.handleTelegram(JSON.parse(init.body));
+      return reply === '' ? new Response('') : Response.json(reply);
+    }
     catch (error) { return Response.json({ ok: false }, { status: error.status ?? 500 }); }
   }
   if (url.hostname === 'www.law.go.kr') return Response.json(world.handleLawApi(url.href, Object.fromEntries(url.searchParams)));
