@@ -211,6 +211,25 @@ test('사고 재현: 수신자 2명에게 변경 103건이 몰리면 두 번째 
   assert.equal(new Set(messageKeys()).size, 206);
 });
 
+test('사고 재현: 전북 조회만 실패한 실행에서 전주 항목으로 보낸 변경은, 다음 실행에서 전북 대기열에 있어도 다시 보내지 않는다', async () => {
+  await useBurst();
+  const queues = () => Object.values(agent.getStatus().scan).slice(0, 2).map((s) => s.pendingAlerts);
+  await agent.monitor();
+  await agent.monitor();
+  const [jeonbuk, jeonju] = queues();
+  const list = world.list[JEONBUK];
+  delete world.list[JEONBUK];
+  const failed = await agent.monitor();
+  assert.deepEqual(failed.failedItems, ['전북특별자치도 전체 조례']);
+  assert.equal(failed.alertsSent, 20);
+  assert.deepEqual(queues(), [jeonbuk, jeonju - 10], '전북 대기열에는 이미 보낸 변경이 남아 있다');
+  world.list[JEONBUK] = list;
+  for (let i = 0; i < 12; i++) await agent.monitor();
+  assert.deepEqual(queues(), [0, 0]);
+  assert.equal(world.sent.length, 206);
+  assert.equal(new Set(messageKeys()).size, 206);
+});
+
 test('/admin/skip-pending: 관리자만 쓸 수 있고, 밀린 알림만 보내지 않고 확정하며 새 변경은 알린다', async () => {
   await useBurst();
   await agent.monitor();

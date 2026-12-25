@@ -461,6 +461,26 @@ export function defineReliabilityTests(h) {
     assert.equal(new Set(sentKeys()).size, 90);
   });
 
+  test('항목 간 중복: 겹친 두 항목이 번갈아 조회에 실패해 서로 다른 실행에서 처리돼도 한 번만 보낸다', async () => {
+    h.setWatchList([ITEM, { name: '항목2', org: '2' }]);
+    h.setRecipients(['chat_a', 'chat_b']);
+    world.list['1'] = [];
+    world.list['2'] = [];
+    await h.run();
+    h.setEnv('MAX_EXTERNAL_REQUESTS', '13');
+    world.list['1'] = many(20);
+    world.list['2'] = world.list['1'].slice(0, 12);
+    for (let i = 0; i < 30; i++) {
+      world.failListPages = new Set(i < 20 ? [`${(i % 2) + 1}:1`] : []);
+      await h.run();
+    }
+    assert.equal(world.sent.length, 40);
+    assert.equal(new Set(sentKeys()).size, 40);
+    // 다른 항목이 이미 보낸 변경도 각 항목에서 확정돼 대기열에 남지 않는다.
+    assert.ok(await h.savedPromKey('항목', '1000'));
+    assert.ok(await h.savedPromKey('항목2', '1000'));
+  });
+
   const CHANNEL = { id: -100123, type: 'channel', username: 'JeonjuNews' };
   for (const ids of [['@jeonjunews', '-100123'], ['-100123', '@jeonjunews']]) {
     test(`같은 채팅을 이름과 숫자 id로 함께 등록해도 한 번만 보낸다 (${ids[0]} 먼저)`, async () => {
