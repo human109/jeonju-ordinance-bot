@@ -140,7 +140,7 @@ async function add(file) {
       else errors.push(`${head}: 알 수 없는 줄 - ${row}`);
     }
     if (reason) newlySkipped.push({ date: bill.date, title: bill.title, reason });
-    else if (summary.proposal.length === 0) errors.push(`${head}: 제안 이유 없음 (건너뛰려면 S로 이유를 적는다)`);
+    else if (summary.proposal.length === 0 && !(summary.review.length && summary.reviewNote)) errors.push(`${head}: 제안 이유 없음 (비워 두려면 N에, 건너뛰려면 S에 이유를 적는다)`);
     else added.push(summary);
   }
   errors.push(...checkSummaries(added, bills, (hfile) => texts.get(hfile)));
