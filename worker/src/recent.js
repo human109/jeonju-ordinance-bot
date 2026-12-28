@@ -143,7 +143,7 @@ const BODY_CSS = `  .card { background: var(--card); border: 1px solid var(--lin
   .facts { display: grid; grid-template-columns: auto 1fr; gap: 2px 16px; margin: 0 0 14px; }
   .facts dt { color: var(--muted); }
   .facts dd { margin: 0; overflow-wrap: anywhere; }
-  .button { display: inline-block; padding: 8px 16px; border-radius: 8px; background: var(--accent-bg); font-weight: 600; text-decoration: none; }
+  .button { display: inline-block; padding: 9px 16px; border-radius: 8px; background: var(--accent-bg); font-weight: 600; text-decoration: none; }
   .body { white-space: pre-wrap; overflow-wrap: anywhere; }
   .preview { background: var(--code-bg); border-radius: 8px; padding: 8px 12px; }
   .card summary { cursor: pointer; color: var(--accent); padding: 8px 0; }`;
@@ -170,7 +170,7 @@ ${BODY_CSS}
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0; font-size: .9rem; }
   .actions a { display: inline-block; padding: 8px 0; touch-action: manipulation; }
   .actions small { margin-left: auto; color: var(--muted); }
-  .actions .share {
+  .actions .source, .actions .share {
     display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 44px; min-height: 44px; padding: 0;
     border: 1px solid var(--line); border-radius: 8px; font-size: 1.1rem; text-decoration: none;
   }
@@ -213,6 +213,10 @@ export const renderBadges = ({ id, articleCount = 0, why, meetingCount }) => [
 /** 누르면 상세 페이지 주소를 복사하는 🔗. 스크립트가 없으면 상세 페이지로 가는 링크라서, 버튼 역할과 이름은 expand.js가 붙인다. */
 const renderShareLink = (id) => `<a class="share" href="/recent/${id}" aria-label="상세 페이지">🔗</a>`;
 
+/** 원문을 새 탭으로 여는 📄. 글자가 없으므로 title(마우스)과 aria-label(화면 낭독기)로 이름을 알린다. */
+const renderSourceLink = (url) => (isWebUrl(url)
+  ? `<a class="source" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="원문 보기" aria-label="원문 보기">📄</a>` : '');
+
 const FOLD_BUTTON = '<button class="fold" type="button">접기</button>';
 
 /**
@@ -229,7 +233,7 @@ export function renderCard(item, { href, shareId, badges = '', after = '' }) {
   return `<li class="change">
       ${renderMeta(item)}
       <h2><a href="${href}">${titleOf(item)}</a></h2>
-      <p class="actions">${badges}${shareId ? renderShareLink(shareId) : ''}${isWebUrl(item.url) ? linkTo(item.url, '원문 보기') : ''}${
+      <p class="actions">${badges}${shareId ? renderShareLink(shareId) : ''}${renderSourceLink(item.url)}${
   promNo ? `<small>${promNo}</small>` : ''}</p>${after}
     </li>`;
 }

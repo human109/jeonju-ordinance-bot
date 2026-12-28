@@ -370,10 +370,37 @@ test('🔗는 스크립트가 없으면 상세 페이지 링크이고, 있으면
   assert.equal(copied.length, 1);
 });
 
-test('🔗는 누르는 영역이 44px 이상이다', async () => {
-  const [, css] = /\.actions \.share \{([^}]*)\}/.exec(await page('/recent'));
-  assert.match(css, /min-width: 44px/);
-  assert.match(css, /min-height: 44px/);
+test('📄는 이름이 "원문 보기"이고, 누르면 펼치거나 복사하지 않고 원문을 새 탭으로 연다', async () => {
+  seed(JJ, linked);
+  const { copied, navigator } = withClipboard();
+  const { click, card, panel, requests } = await openList('/recent', get, { navigator });
+  const source = card.querySelector('.source');
+  assert.equal(source.textContent, '📄');
+  assert.equal(source.getAttribute('title'), '원문 보기');
+  assert.equal(source.getAttribute('aria-label'), '원문 보기');
+  assert.equal(source.getAttribute('target'), '_blank');
+  assert.equal(source.getAttribute('rel'), 'noopener noreferrer');
+  assert.match(source.href, /^https:\/\/www\.law\.go\.kr\//);
+  assert.equal(await click(source), false);
+  assert.equal(panel().hidden, true);
+  assert.deepEqual([copied, requests], [[], []]);
+});
+
+test('🔗와 📄는 누르는 영역이 44px 이상이다', async () => {
+  const html = await page('/recent');
+  for (const name of ['share', 'source']) {
+    const [, css] = new RegExp(`\\.actions \\.${name}\\b[^{}]*\\{([^}]*)\\}`).exec(html) ?? assert.fail(name);
+    assert.match(css, /min-width: 44px/);
+    assert.match(css, /min-height: 44px/);
+  }
+});
+
+test('상세의 원문 버튼은 높이가 44px 이상이다', async () => {
+  seed(JJ, linked);
+  const html = await page(detailPath(linked));
+  const [, size, line] = /font: (\d+)px\/([\d.]+)/.exec(html);
+  const [, padding] = /\.button \{[^}]*padding: (\d+)px/.exec(html);
+  assert.ok(size * line + padding * 2 >= 44, String(size * line + padding * 2));
 });
 
 test('여러 카드를 펼쳐도 id가 겹치지 않는다', async () => {
@@ -433,7 +460,7 @@ test('비교가 없는 조례의 상세에도 기본 정보, 원문 버튼, 요�
   const html = await page(detailPath(recent));
   assert.match(html, /<h1>전주시 주차장 조례<\/h1>/);
   for (const text of [JEONJU, '일부개정', '2026-11-10', '제1234호', '비교 자료가 없습니다']) assert.ok(html.includes(text), text);
-  assert.match(html, /<a class="button" href="https:\/\/www\.law\.go\.kr\/LSW\/ordinInfoP\.do\?ordinSeq=1"[^>]*>[^<]*원문/);
+  assert.match(html, /<a class="button" href="https:\/\/www\.law\.go\.kr\/LSW\/ordinInfoP\.do\?ordinSeq=1"[^>]*>국가법령정보센터 원문 보기<\/a>/, '상세의 버튼은 글자로 둔다');
   assert.match(html, /id="why"/);
   assert.match(html, /id="meetings"/);
 });

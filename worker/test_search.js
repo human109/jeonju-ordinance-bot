@@ -246,10 +246,10 @@ test('원문 보기는 펼치기 전이나 후나 카드마다 하나다', async
   for (const p of [path('주차'), '/recent']) {
     const { document, click } = openPage(await page(p), get);
     for (const card of document.querySelectorAll('.change')) {
-      assert.deepEqual(sourceLinks(card).map((a) => a.textContent), ['원문 보기'], p);
+      assert.deepEqual(sourceLinks(card).map((a) => [a.textContent, a.getAttribute('aria-label')]), [['📄', '원문 보기']], p);
       await click(card.querySelector('h2 a'));
       assert.equal(card.querySelector('.panel').hidden, false);
-      assert.deepEqual(sourceLinks(card).map((a) => a.textContent), ['원문 보기'], p);
+      assert.deepEqual(sourceLinks(card).map((a) => [a.textContent, a.getAttribute('aria-label')]), [['📄', '원문 보기']], p);
       assert.equal(sourceLinks(card)[0].closest('.actions') !== null, true);
     }
   }
