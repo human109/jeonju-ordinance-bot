@@ -221,6 +221,8 @@ sequenceDiagram
    * 발언이 서로 어긋나거나 확인할 점이 있으면 `reviewNote`에 적습니다.
 4. `node scripts/reviewWhy.mjs`를 다시 실행합니다. 근거가 맞지 않으면 오류를 보여주고, 맞으면 `WHY_REVIEW.md`를 만듭니다.
 5. 사람이 `WHY_REVIEW.md`를 검수합니다. 고칠 때는 `why.json`을 고치고 4번을 반복합니다.
+   * 여러 건을 쓸 때는 `node scripts/whyBatch.mjs next`(근거 구간을 줄 번호와 함께 뽑기)와 `add`(줄 번호로 가리킨 인용을 원문에서
+     그대로 옮겨 추가)를 씁니다. 근거가 부족해 건너뛴 안건은 `scripts/whySkipped.json`, 진행 현황은 `WHY_PROGRESS.md`에 남습니다.
 6. `npm test`를 통과하면 커밋하고 배포합니다. 요약이 없는 안건이 남아 있어도 테스트는 통과하며, 화면에는 관련 회의만 나옵니다.
 
 ### 2.8. 기관명 필터 (`orgName`)

@@ -28,7 +28,7 @@ test('실제 자료: 모든 요약 문장의 인용이 회의록 원문의 그 �
   const { summaries, bills: realBills, minutesOf } = await load();
   assert.ok(summaries.length >= 16);
   assert.deepEqual(checkSummaries(summaries, realBills, minutesOf), []);
-  // 요약은 제432회(2026-07-01)부터 쓴다. 그 전 회기는 안건만 있고 요약이 없다.
+  // 제432~435회(2026-07-01~10-26)는 요약이 모두 있어야 한다. 그 전 회기는 최신순으로 채우는 중이다 (WHY_PROGRESS.md).
   const [from, until] = ['2026-07-01', '2026-10-26'];
   assert.deepEqual(missingSummaries(summaries, realBills).filter((b) => b.date >= from && b.date <= until), []);
 });
