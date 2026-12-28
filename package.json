@@ -8,7 +8,7 @@
     "start": "node src/index.js",
     "once": "node src/index.js --once",
     "chatid": "node src/getChatId.js",
-    "test": "node test_diff.js && node test_search.js && node test_subscribe.js && node --test test_reliability.js worker/test_worker.js worker/test_recent.js worker/test_bills.js worker/test_why.js worker/test_search.js"
+    "test": "node test_diff.js && node test_search.js && node test_subscribe.js && node --test test_reliability.js worker/test_worker.js worker/test_recent.js worker/test_bills.js worker/test_why.js worker/test_search.js scripts/test_minutes.js scripts/test_wanju_minutes.js"
   },
   "dependencies": {
     "axios": "^1.7.2",

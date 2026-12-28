@@ -123,7 +123,8 @@ npm start       # 스케줄러 + 텔레그램 리스너 상시 실행
 전주시의회 사이트에서 회의록을 마크다운으로 저장합니다.
 
 ```bash
-node scripts/scrapeMinutes.mjs [--daesu=13] 432 433   # 회기 번호를 지정
+node scripts/scrapeMinutes.mjs 393-436                # 전주시: 회기 번호나 범위를 지정
+node scripts/scrapeWanjuMinutes.mjs                   # 완주군: 제9대부터 전 회기 (국회도서관 CLIK 공개본)
 ```
 
 결과는 `minutes/제13대/제432회/`처럼 위원회·차수별 파일로 저장되고, 파일 앞에 대수, 회기, 위원회, 차수, 날짜, 출처 URL을 담은 YAML 머리말이 붙습니다. 첨부 파일은 내려받지 않고 제목과 URL만 기록합니다.

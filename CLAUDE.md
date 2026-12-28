@@ -18,7 +18,7 @@ node test_search.js           # ad-hoc integration script for the /search listen
 node test_subscribe.js         # ad-hoc integration script for the /subscribe /unsubscribe listener flow (mocks axios)
 ```
 
-`npm test` runs everything (Node 22.15+): the three standalone `test_*.js` scripts above (they monkey-patch `axios`, temporarily overwrite `config.json`/`state.json`/`subscribers.json` in the cwd, and exit non-zero on failure), plus `node --test` suites `test_reliability.js` (local) `worker/test_worker.js` (Worker, with `agents` stubbed) `worker/test_recent.js` (`/recent` regions, cards, detail, cache) `worker/test_bills.js` (minutes agenda extraction and ordinance linking), `worker/test_why.js` (every "why" summary quote checked against `minutes/`) and `worker/test_search.js` (ordinance search). The first two share the scenarios in `test_support/reliabilityCases.js`.
+`npm test` runs everything (Node 22.15+): the three standalone `test_*.js` scripts above (they monkey-patch `axios`, temporarily overwrite `config.json`/`state.json`/`subscribers.json` in the cwd, and exit non-zero on failure), plus `node --test` suites `test_reliability.js` (local) `worker/test_worker.js` (Worker, with `agents` stubbed) `worker/test_recent.js` (`/recent` regions, cards, detail, cache) `worker/test_bills.js` (minutes agenda extraction and ordinance linking), `worker/test_why.js` (every "why" summary quote checked against `minutes/`) `worker/test_search.js` (ordinance search), and `scripts/test_minutes.js` / `scripts/test_wanju_minutes.js` (minutes collectors, no network). The first two share the scenarios in `test_support/reliabilityCases.js`.
 
 There is no linter or build step configured.
 
@@ -81,8 +81,12 @@ Never store, send or render the API's `자치법규상세링크` anywhere: it ca
 Separate from the ordinance-monitoring bot: a local-only scraper that converts 전주시의회 회의록(meeting transcript) pages from council.jeonju.go.kr into Markdown files under `minutes/제<대수>대/제<회기>회/`, one file per committee/차수, for offline analysis (search, summarization, etc.). Not wired into the Telegram bot or `worker/` — it just archives text.
 
 ```bash
-node scripts/scrapeMinutes.mjs [--daesu=13] <회기번호...>   # e.g. node scripts/scrapeMinutes.mjs 432 433
+node scripts/scrapeMinutes.mjs [--daesu=13] <회기번호 또는 범위...>   # e.g. node scripts/scrapeMinutes.mjs 393-436
+node scripts/scrapeWanjuMinutes.mjs [--from-daesu=9] [회기...]        # 완주군, 회기 생략 시 전 회기
 ```
+
+- Both collectors share `scripts/minutesCommon.mjs`: one request at a time, at least 1.2s apart including retries, no retry on 4xx refusals. They never overwrite existing files; rerunning the same command fetches only what is missing. Progress and failures go to `minutes/수집현황.md` (rendered from `수집현황.json`; never edit by hand). `--daesu` is inferred for 제393회 and later (제12대 393~431, 제13대 432~).
+- **완주군** (`minutes/완주군/제N대/제N회/`): the council's own server (`council.wanju.go.kr:8081`) is unreachable from the collection environment, so transcripts come from 국회도서관 CLIK (`clik.nanet.go.kr`, council code 063009), which the council fills with a delay. Files end in `_<DOCID>.md` and carry `region: 완주군`. The source has stray newlines inside tags and words; `renderMarkdown()` removes raw newlines first. `extractBills.mjs` reads only `minutes/제N대/` (전주), so 완주 files are not linked to ordinances yet.
 
 - Runs locally only, same constraint as `worker/scripts/scrapeMembers.mjs` — council.jeonju.go.kr blocks non-Korean egress IPs (see `worker/README.md`), so this can't run from Cloudflare Workers.
 - **Discovery**: `simple1.html?daesu=X&th=<회기번호>&tag=lcha` returns a fancytree (`<ul class="ui-fancytree-source">`) with that session's committees, 차수(session-instance)/date, and each meeting's `hfile` id fully expanded; other sessions in the same response stay collapsed with no `hfile`, so no additional scoping is needed once that URL shape is used. `parseTree()` walks the tree HTML in document order tracking the "current committee" (a bare-text `<li class='folder'>NAME<ul>` header, distinguishable by regex from every other `folder` li which starts with an `<a>`).

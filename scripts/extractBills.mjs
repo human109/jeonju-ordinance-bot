@@ -60,9 +60,12 @@ export function extractAgenda(markdown) {
   });
 }
 
-/** minutes/ 전체. bills는 조례 안건만, 날짜·회의·번호순. */
+/** 전주시 회의록인지 (minutes/제N대/...). 완주군 등 다른 지역 폴더와 수집현황.md는 전주 안건으로 섞지 않는다. */
+export const isJeonjuMinutes = (file) => /^제\d+대[\\/].*\.md$/.test(file);
+
+/** minutes/의 전주시 회의록 전체. bills는 조례 안건만, 날짜·회의·번호순. */
 export async function extractAll() {
-  const files = (await fs.readdir(MINUTES, { recursive: true })).filter((file) => file.endsWith('.md')).sort();
+  const files = (await fs.readdir(MINUTES, { recursive: true })).filter(isJeonjuMinutes).sort();
   const agenda = (await Promise.all(files.map((file) => fs.readFile(path.join(MINUTES, file), 'utf-8')))).flatMap(extractAgenda);
   const bills = agenda.flatMap((row) => {
     const parsed = parseBillTitle(row.title);
