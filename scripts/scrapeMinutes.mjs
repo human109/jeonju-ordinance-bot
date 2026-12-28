@@ -1,27 +1,21 @@
 // 전주시의회 회의록 -> Markdown 아카이브 (재작성본: 기존 스크립트가 폴더에서 유실되어 기존 출력 형식에 맞춰 복원)
-// 사용: node scripts/scrapeMinutes.mjs [--daesu=13] <회기번호...>
+// 사용: node scripts/scrapeMinutes.mjs [--daesu=13] <회기번호 또는 범위...>   예) 393-436
 // 이미 받은 hfile(파일명 끝 _<hfile>.md)은 건너뛰고, 기존 파일은 절대 덮어쓰지 않는다.
+// 진행 상황과 실패는 회기마다 minutes/수집현황.md(.json)에 남는다. 같은 명령을 다시 실행하면 빠진 것만 받는다.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MINUTES, createGet, parseSessions, recordStatus } from './minutesCommon.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BASE = 'https://council.jeonju.go.kr';
-const args = process.argv.slice(2);
-const daesu = (args.find(a => a.startsWith('--daesu=')) || '--daesu=13').split('=')[1];
-const sessions = args.filter(a => /^\d+$/.test(a));
 
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-async function get(url, tries = 4) {
-  for (let i = 0; i < tries; i++) {
-    try {
-      const res = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(60000) });
-      if (res.ok) return await res.text();
-      if (i === tries - 1) throw new Error('HTTP ' + res.status);
-    } catch (e) { if (i === tries - 1) throw e; }
-    await sleep(1500 * (i + 1));
-  }
+/** 회기가 속한 대수. 제12대는 제393~431회, 제13대는 제432회부터다. */
+export function daesuOf(session) {
+  if (session >= 432) return 13;
+  if (session >= 393) return 12;
+  throw new Error(`제${session}회의 대수를 모름: --daesu로 지정`);
 }
+
 const decode = s => s
   .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
   .replace(/&#0?39;|&apos;/g, "'").replace(/&middot;/g, '·').replace(/&hellip;/g, '…')
@@ -39,7 +33,7 @@ function parseTree(html, session) {
   while ((m = re.exec(tree))) {
     if (m[1] !== undefined) { committee = m[1].trim(); continue; }
     const hfile = m[2];
-    if (hfile.slice(-6, -3) !== session) continue;
+    if (hfile.slice(-6, -3) !== String(session)) continue;
     const title = decode(m[4]).replace(/\(새창\)$/, '');
     const cur = meetings.get(hfile) || { hfile, committee, title: '' };
     if (!m[3] && /^제\d+차/.test(title)) cur.title = title;
@@ -83,11 +77,12 @@ function bodyToMarkdown(h) {
   h = h.replace(/<\?[\s\S]*?\?>/g, '');
   h = strip(h);
   h = h.split('\n').map((l, i, a) => l.replace(/[ \t]+$/g, '').replace(/(\S) {2,}(?=\S)/g, '$1 ')).join('\n');
-  return h.replace(/\n{3,}/g, '\n\n').trim();
+  return h.replace(/\n{3,}/g, '\n\n').replace(/\n---(?:\n\n---)+(?=\n)/g, '\n---').trim();
 }
 
 function renderMarkdown(html, meta) {
   const b = html.indexOf('id="canvas"');
+  if (b < 0 || !html.includes('id="pageSbj"')) throw new Error('회의록 본문이 없는 응답');
   let body = html.slice(b);
   body = body.slice(0, body.search(/<\/div>\s*<\/div>\s*<script/) > 0 ? body.search(/<\/div>\s*<\/div>\s*<script/) : undefined);
   const pageTitle = strip((body.match(/<p class='pageTitle'>([\s\S]*?)<\/p>/) || [, ''])[1]).trim();
@@ -114,39 +109,61 @@ function renderMarkdown(html, meta) {
   const md = bodyToMarkdown(rest);
 
   const front = [
-    '---', `daesu: ${daesu}`, `session: ${meta.session}`, `committee: ${meta.committee}`, `cha: ${meta.cha}`,
+    '---', `daesu: ${meta.daesu}`, `session: ${meta.session}`, `committee: ${meta.committee}`, `cha: ${meta.cha}`,
     `date: ${date}`, `weekday: ${weekday}`, `docType: ${h1}`, `issueNo: ${offItems[0] || ''}`, `office: ${offItems[1] || ''}`,
-    `hfile: ${meta.hfile}`, `sourceUrl: ${BASE}/CLRecords/Retrieval2/index.php?hfile=${meta.hfile}.html&daesu=${daesu}`,
+    `hfile: ${meta.hfile}`, `sourceUrl: ${BASE}/CLRecords/Retrieval2/index.php?hfile=${meta.hfile}.html&daesu=${meta.daesu}`,
     `scrapedAt: ${new Date().toISOString()}`, '---', ''].join('\n');
   const title = `# ${pageTitle} ${h1}${meta.cha ? ` (${meta.cha})` : ''}`;
   const head = `**일시**: ${when}  \n**장소**: ${where}`;
   return { text: [front, title, '', head, '', sections.join('\n\n'), sections.length ? '\n---\n' : '', md, ''].join('\n'), date };
 }
 
-// ---- 3. main ----
+// ---- 3. 수집 ----
 const safe = s => s.replace(/[\\/:*?"<>|\s]+/g, '');
-for (const session of sessions) {
-  const dir = path.join(ROOT, 'minutes', `제${daesu}대`, `제${session}회`);
-  fs.mkdirSync(dir, { recursive: true });
-  const existing = new Set(fs.readdirSync(dir).map(f => (f.match(/_([0-9A-Za-z]+)\.md$/) || [])[1]).filter(Boolean));
-  const tree = await get(`${BASE}/source/kr/assembly/simple1.html?daesu=${daesu}&th=${session}&tag=lcha`);
-  const meetings = parseTree(tree, session);
+
+/** 한 회기에서 아직 없는 회의록만 받는다. { daesu, found, saved, failures } */
+export async function collectSession({ session, daesu, get, root = MINUTES }) {
+  const dir = path.join(root, `제${daesu}대`, `제${session}회`);
+  const failures = [];
+  let meetings;
+  try {
+    meetings = parseTree(await get(`${BASE}/source/kr/assembly/simple1.html?daesu=${daesu}&th=${session}&tag=lcha`), session);
+  } catch (e) {
+    return { daesu, found: 0, saved: 0, failures: [{ id: '-', label: '회의 목록', error: e.message }] };
+  }
+  if (meetings.length > 0) fs.mkdirSync(dir, { recursive: true });
+  const existing = new Set((fs.existsSync(dir) ? fs.readdirSync(dir) : []).map(f => (f.match(/_([0-9A-Za-z]+)\.md$/) || [])[1]).filter(Boolean));
   console.error(`[제${session}회] 발견 ${meetings.length}건, 기존 ${existing.size}건`);
-  let ok = 0, skip = 0, fail = 0;
+  let saved = 0;
   for (const mt of meetings) {
-    if (existing.has(mt.hfile)) { skip++; continue; }
+    if (existing.has(mt.hfile)) { saved++; continue; }
     try {
       const html = await get(`${BASE}/CLRecords/Retrieval2/index.php?hfile=${mt.hfile}.html&daesu=${daesu}`);
       const cha = (mt.title.match(/^(제\d+차)/) || [, ''])[1];
-      const { text, date } = renderMarkdown(html, { session, committee: mt.committee, cha, hfile: mt.hfile, date: '' });
+      const { text, date } = renderMarkdown(html, { daesu, session, committee: mt.committee, cha, hfile: mt.hfile, date: '' });
       if (/<\/?(div|a|strong|ul|li|br|span)\b|<\?/.test(text.split('\n---\n').slice(2).join('\n'))) console.error(`  ! 태그 잔존 의심: ${mt.hfile}`);
       const name = [safe(mt.committee), cha, date, mt.hfile].filter(Boolean).join('_') + '.md';
-      const out = path.join(dir, name);
-      if (fs.existsSync(out)) { skip++; continue; }
-      fs.writeFileSync(out, text.split('\n').join(String.fromCharCode(13, 10)), { encoding: 'utf8', flag: 'wx' });
-      ok++; console.error(`  + ${name} (${text.length}자)`);
-    } catch (e) { fail++; console.error(`  x ${mt.hfile} ${mt.committee} ${mt.title}: ${e.message}`); }
-    await sleep(400);
+      fs.writeFileSync(path.join(dir, name), text, { encoding: 'utf8', flag: 'wx' });
+      saved++; console.error(`  + ${name} (${text.length}자)`);
+    } catch (e) {
+      failures.push({ id: mt.hfile, label: `${mt.committee} ${mt.title}`.trim(), error: e.message });
+      console.error(`  x ${mt.hfile} ${mt.committee} ${mt.title}: ${e.message}`);
+    }
   }
-  console.error(`[제${session}회] 신규 ${ok}, 건너뜀 ${skip}, 실패 ${fail}`);
+  return { daesu, found: meetings.length, saved, failures };
 }
+
+async function main() {
+  const args = process.argv.slice(2);
+  const fixed = args.find(a => a.startsWith('--daesu='))?.split('=')[1];
+  const targets = args.filter(a => !a.startsWith('--'));
+  const get = createGet();
+  const command = `node scripts/scrapeMinutes.mjs ${args.join(' ')}`;
+  for (const session of parseSessions(targets)) {
+    const result = await collectSession({ session, daesu: fixed ? Number(fixed) : daesuOf(session), get });
+    recordStatus('전주시', command, session, result);
+    console.error(`[제${session}회] 보관 ${result.saved}/${result.found}, 실패 ${result.failures.length}`);
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

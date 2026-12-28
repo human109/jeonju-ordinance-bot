@@ -38,9 +38,10 @@ export function meetingsFor({ title, orgName, revision, promDate }, bills) {
   if (!/(^|\s)전주시$/.test(orgName.trim()) || !ACTIONS.includes(revision)) return [];
   const key = nameKey(title);
   const passed = bills.filter((bill) => {
+    // 안건이 수백 건이라 값싼 비교로 먼저 거른다.
+    if (bill.committee !== '본회의' || bill.action !== revision || !isPassed(bill)) return false;
     const days = daysBetween(bill.date, promDate);
-    return bill.committee === '본회의' && isPassed(bill) && bill.action === revision
-      && nameKey(bill.newName ?? bill.name) === key && days > 0 && days <= MAX_DAYS_TO_PROMULGATION;
+    return days > 0 && days <= MAX_DAYS_TO_PROMULGATION && nameKey(bill.newName ?? bill.name) === key;
   });
   if (passed.length !== 1) return [];
   const [plenary] = passed;

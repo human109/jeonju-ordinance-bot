@@ -168,24 +168,30 @@ test('전부개정으로 조례명이 바뀌면 새 이름으로만 연결한다
   assert.equal(meetingsFor(item({ title: '전주시 가 조례', revision: '전부개정' }), bills).length, 0);
 });
 
-// --- 실제 회의록 60건 ---
+// --- 실제 회의록 (제393회~) ---
 test('bills.json은 minutes/에서 다시 뽑은 결과와 같다 (다르면 node scripts/extractBills.mjs 실행)', async () => {
   assert.deepEqual(bundled, (await extractAll()).bills);
 });
 
 test('실제 자료: 가결 조례는 자기 안건에만 연결되고, 부결된 주민자치회 조례는 연결되지 않는다', () => {
   const plenary = bundled.filter((b) => b.committee === '본회의');
-  assert.ok(plenary.length >= 17);
+  const unlinked = [];
+  assert.ok(plenary.length >= 425);
   assert.ok(plenary.every((b) => b.result));
   for (const b of plenary) {
     const promDate = new Date(Date.parse(b.date) + 14 * 86400000).toISOString().slice(0, 10).replaceAll('-', '');
     const linked = meetingsFor(item({ title: b.newName ?? b.name, revision: b.action, promDate }), bundled);
     if (b.result === '부결') assert.deepEqual(linked, [], b.title);
     else {
-      assert.deepEqual(linked.filter((m) => m.meeting.includes('본회의')).map((m) => m.billTitle), [b.title]);
-      assert.equal(linked.length, 2, `${b.title}: 위원회 심사까지 연결`);
+      const own = linked.filter((m) => m.meeting.includes('본회의')).map((m) => `${m.date} ${m.billTitle}`);
+      // 같은 조례가 30일 안에 두 번 가결됐으면 연결하지 않는다. 다른 안건에 연결되는 일은 없어야 한다.
+      if (linked.length === 0) unlinked.push(`${b.date} ${b.title}`);
+      else assert.deepEqual(own, [`${b.date} ${b.title}`]);
+      // 제431회까지는 위원회 심사 없이 부의됐거나 위원회 안건명이 다른 조례가 있다.
+      if (b.session >= 432) assert.equal(linked.length, 2, `${b.title}: 위원회 심사까지 연결`);
     }
   }
+  assert.deepEqual(unlinked, ['2023-07-07 전주시의회 지방공무원 복무 조례 일부개정조례안']);
   assert.deepEqual(plenary.filter((b) => b.result === '부결').map((b) => b.name), ['전주시 주민자치회 설치 및 운영 조례']);
 });
 
