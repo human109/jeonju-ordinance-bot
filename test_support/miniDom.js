@@ -20,9 +20,13 @@ class El {
   get pathname() { return this.url.pathname; }
   get hash() { return this.url.hash; }
   get textContent() { return this.children.map((child) => (typeof child === 'string' ? child : child.textContent)).join(''); }
+  set textContent(text) { this.children = text === '' ? [] : [String(text)]; }
   set innerHTML(html) { this.children = []; parseInto(this, html); }
   appendChild(child) { child.parent = this; this.children.push(child); return child; }
+  insertBefore(child, next) { child.parent = this; this.children.splice(this.children.indexOf(next), 0, child); return child; }
   scrollIntoView() { this.scrolled++; }
+  click() { this.root.dispatch('click', this); }
+  get root() { return this.parent?.root ?? this; }
   focus() { this.focused = true; }
   matchesOne(selector) {
     const [, tag, rest] = /^([a-z0-9]*)(.*)$/.exec(selector);
@@ -73,26 +77,34 @@ function parseInto(root, html) {
  * 페이지를 열고 안의 스크립트를 실행한다.
  * @param {string} html
  * @param {(path: string) => Promise<Response>} fetch
+ * @param {Object} globals 스크립트에 줄 브라우저 기능(navigator 등). 기본은 클립보드가 없는 환경이다.
  */
-export function openPage(html, fetch) {
+export function openPage(html, fetch, globals = {}) {
   const document = new El('#document');
   parseInto(document, html);
-  const listeners = [];
+  const listeners = { click: [], keydown: [] };
+  const dispatch = (type, target, init) => {
+    let prevented = false;
+    const event = { target, button: 0, ...init, preventDefault() { prevented = true; } };
+    for (const listener of listeners[type]) listener(event);
+    return prevented;
+  };
+  document.dispatch = dispatch;
   document.createElement = (tag) => new El(tag);
   document.getElementById = (id) => document.querySelectorAll('[id]').find((el) => el.id === id) ?? null;
-  document.addEventListener = (type, listener) => { if (type === 'click') listeners.push(listener); };
+  document.addEventListener = (type, listener) => { listeners[type].push(listener); };
   for (const script of document.querySelectorAll('script')) {
-    vm.runInNewContext(script.textContent, { document, fetch, AbortController, setTimeout, clearTimeout });
+    vm.runInNewContext(script.textContent, { document, fetch, AbortController, setTimeout, clearTimeout, navigator: {}, ...globals });
   }
   return {
     document,
     /** @returns {Promise<boolean>} 페이지를 이동하는 기본 동작을 막았는지. 불러오기가 끝날 만큼 기다린다. */
     async click(target, init = {}) {
-      let prevented = false;
-      const event = { target, button: 0, ...init, preventDefault() { prevented = true; } };
-      for (const listener of listeners) listener(event);
+      const prevented = dispatch('click', target, init);
       await new Promise((resolve) => { setTimeout(resolve, 5); });
       return prevented;
     },
+    /** @returns {boolean} 기본 동작을 막았는지 */
+    press: (target, key) => dispatch('keydown', target, { key }),
   };
 }

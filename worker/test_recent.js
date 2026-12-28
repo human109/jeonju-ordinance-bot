@@ -224,11 +224,11 @@ test('목록 위에 요약과 관련 회의의 제공 범위를 알린다', asyn
 
 // --- 카드 안에서 펼치기 ---
 /** 목록을 열어 첫 카드의 요소를 찾는다. requests에는 페이지가 보낸 요청이 쌓인다. */
-const openList = async (path = '/recent', respond = get) => {
+const openList = async (path = '/recent', respond = get, globals = {}) => {
   const requests = [];
-  const { document, click } = openPage(await page(path), (url) => { requests.push(url); return respond(url); });
+  const { document, click, press } = openPage(await page(path), (url) => { requests.push(url); return respond(url); }, globals);
   const card = document.querySelector('.change');
-  return { document, click, requests, card, title: card.querySelector('h2 a'), panel: () => card.querySelector('.panel') };
+  return { document, click, press, requests, card, title: card.querySelector('h2 a'), panel: () => card.querySelector('.panel') };
 };
 
 test('조례명을 누르면 이동하지 않고 카드 안에 상세가 펼쳐지고, 다시 누르면 접힌다', async () => {
@@ -290,15 +290,90 @@ test('불러오지 못하면 안내와 상세 페이지 링크를 보여주고, 
   }
 });
 
-test('새 탭으로 여는 누름, 상세 페이지 링크, 카드의 빈 곳은 가로채지 않는다', async () => {
+test('새 탭으로 여는 누름과 카드의 빈 곳은 가로채지 않는다', async () => {
   seed(JJ, linked);
   const { click, card, title, panel, requests } = await openList();
-  for (const init of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { button: 1 }]) assert.equal(await click(title, init), false);
-  const share = card.querySelector('.share');
-  assert.equal(share.pathname, detailPath(linked));
-  for (const target of [share, card, card.querySelector('.meta')]) assert.equal(await click(target), false);
+  for (const target of [title, card.querySelector('.share')]) {
+    for (const init of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { button: 1 }]) assert.equal(await click(target, init), false);
+  }
+  for (const target of [card, card.querySelector('.meta')]) assert.equal(await click(target), false);
   assert.equal(panel().hidden, true);
   assert.equal(requests.length, 0);
+});
+
+// --- 링크 복사 ---
+/** 복사한 글이 copied에 쌓이는 브라우저. 공유 시트도 있지만 열면 안 된다. */
+const withClipboard = () => {
+  const copied = [];
+  return { copied, navigator: { clipboard: { writeText: async (text) => { copied.push(text); } }, share: () => assert.fail('공유 시트를 열면 안 된다') } };
+};
+
+test('🔗를 누르면 이동하거나 펼치지 않고 상세 페이지의 절대 주소를 복사한다', async () => {
+  seed(JJ, linked);
+  const { copied, navigator } = withClipboard();
+  const { document, click, card, panel, requests } = await openList('/recent', get, { navigator });
+  const share = card.querySelector('.share');
+  assert.equal(share.textContent, '🔗');
+  assert.equal(await click(share), true);
+  assert.deepEqual(copied, [`https://worker.test${detailPath(linked)}`]);
+  assert.equal(document.querySelector('.toast').textContent, '링크 복사됨');
+  assert.equal(document.querySelector('.toast').getAttribute('role'), 'status');
+  assert.equal(panel().hidden, true);
+  assert.equal(requests.length, 0);
+  assert.equal(card.querySelector('.manual'), null);
+});
+
+test('복사됨 표시는 잠시 뒤 사라지고, 잇달아 누르면 마지막 누름부터 다시 센다', async () => {
+  seed(JJ, linked);
+  const timers = new Map();
+  const { document, click, card } = await openList('/recent', get, {
+    navigator: withClipboard().navigator,
+    setTimeout: (fn) => { const id = timers.size + 1; timers.set(id, fn); return id; },
+    clearTimeout: (id) => { if (timers.has(id)) timers.set(id, null); },
+  });
+  await click(card.querySelector('.share'));
+  await click(card.querySelector('.share'));
+  const [first, second] = timers.values();
+  assert.equal(first, null);
+  second();
+  assert.equal(document.querySelector('.toast').textContent, '');
+});
+
+test('복사할 수 없으면 카드에 상세 페이지 주소를 링크로 한 번만 보여준다', async () => {
+  seed(JJ, linked);
+  const denied = { clipboard: { writeText: async () => { throw new Error('NotAllowedError'); } } };
+  for (const navigator of [{}, denied]) {
+    const { document, click, card } = await openList('/recent', get, { navigator });
+    assert.equal(await click(card.querySelector('.share')), true);
+    await click(card.querySelector('.share'));
+    assert.match(document.querySelector('.toast').textContent, /복사하지 못했습니다/);
+    const links = card.querySelectorAll('.manual a');
+    assert.equal(links.length, 1);
+    assert.equal(links[0].textContent, `https://worker.test${detailPath(linked)}`);
+    assert.equal(links[0].pathname, detailPath(linked));
+    assert.equal(await click(links[0]), false, '주소를 누르면 상세 페이지로 이동한다');
+  }
+});
+
+test('🔗는 스크립트가 없으면 상세 페이지 링크이고, 있으면 스페이스로도 눌리는 복사 버튼이다', async () => {
+  seed(JJ, linked);
+  assert.ok((await page('/recent')).includes(`<a class="share" href="${detailPath(linked)}" aria-label="상세 페이지">🔗</a>`));
+  const { copied, navigator } = withClipboard();
+  const { press, card, title } = await openList('/recent', get, { navigator });
+  const share = card.querySelector('.share');
+  assert.equal(share.getAttribute('aria-label'), '상세 링크 복사');
+  assert.equal(share.getAttribute('role'), 'button');
+  assert.equal(press(share, ' '), true);
+  assert.equal(copied.length, 1);
+  assert.equal(press(share, 'Tab'), false);
+  assert.equal(press(title, ' '), false, '다른 곳의 스페이스는 화면 스크롤로 둔다');
+  assert.equal(copied.length, 1);
+});
+
+test('🔗는 누르는 영역이 44px 이상이다', async () => {
+  const [, css] = /\.actions \.share \{([^}]*)\}/.exec(await page('/recent'));
+  assert.match(css, /min-width: 44px/);
+  assert.match(css, /min-height: 44px/);
 });
 
 test('여러 카드를 펼쳐도 id가 겹치지 않는다', async () => {

@@ -172,6 +172,17 @@ ${BODY_CSS}
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0; font-size: .9rem; }
   .actions a { display: inline-block; padding: 8px 0; touch-action: manipulation; }
   .actions small { margin-left: auto; color: var(--muted); }
+  .actions .share {
+    display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 44px; min-height: 44px; padding: 0;
+    border: 1px solid var(--line); border-radius: 8px; font-size: 1.1rem; text-decoration: none;
+  }
+  .manual { margin: 8px 0 0; font-size: .9rem; overflow-wrap: anywhere; }
+  .manual a { display: block; padding: 10px 0; }
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); box-sizing: border-box; width: max-content; max-width: calc(100% - 32px);
+    margin: 0; padding: 10px 18px; border-radius: 8px; background: var(--text); color: var(--card); font-size: .95rem; pointer-events: none;
+  }
+  .toast:empty { opacity: 0; }
   .actions .badge { padding: 8px 14px; border-radius: 99px; background: var(--accent-bg); text-decoration: none; }
   .history { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
   .history a[aria-current] { font-weight: 700; }
@@ -197,8 +208,8 @@ export const renderBadges = ({ id, articleCount = 0, why, meetingCount }) => [
   meetingCount > 0 && ['meetings', `관련 회의 ${meetingCount}건`],
 ].filter(Boolean).map(([anchor, label]) => `<a class="badge" href="/recent/${id}#${anchor}">${label}</a>`).join('');
 
-/** 공유용 상세 페이지 링크. expand.js가 가로채지 않는다. */
-export const renderShareLink = (id) => `<a class="share" href="/recent/${id}">상세 페이지</a>`;
+/** 누르면 상세 페이지 주소를 복사하는 🔗. 스크립트가 없으면 상세 페이지로 가는 링크라서, 버튼 역할과 이름은 expand.js가 붙인다. */
+export const renderShareLink = (id) => `<a class="share" href="/recent/${id}" aria-label="상세 페이지">🔗</a>`;
 
 /** 목록의 카드: 지역·유형·날짜 / 조례명 / 표시와 링크. 내용은 펼칠 때 받고 여기서는 있다는 것만 알린다. */
 function renderItem(item) {

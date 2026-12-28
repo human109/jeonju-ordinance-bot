@@ -13,7 +13,7 @@ SQLite에 모든 상태를 저장하고, 크론 트리거가 매시 모니터링
 - `src/monitorCore.js`, `src/articleDiff.js`, `src/format.js`, `src/subscriptions.js` — 로컬판과 내용이 같은 공용 모듈(함께 수정할 것).
 - `src/sqlStore.js` — `monitorCore.js`용 SQLite 저장소.
 - `src/recent.js` — 최근 변경된 조례 페이지(`/recent`)와 상세(`/recent/:id`)의 항목별 기록 병합, HTML. 색·글꼴은 `src/guide.js`와 공유.
-- `src/expand.js` — `/recent`, `/search` 카드를 페이지 이동 없이 펼치는 브라우저 스크립트 (`ARCHITECTURE.md` 2.10).
+- `src/expand.js` — `/recent`, `/search` 카드를 페이지 이동 없이 펼치고 🔗로 상세 주소를 복사하는 브라우저 스크립트 (`ARCHITECTURE.md` 2.10).
 - `src/regions.js` — `/recent`에 보여줄 지역과 기관명 매핑(화면 전용, 알림 설정과 별개).
 - `src/cache.js` — `/recent`, `/search` 계열의 5분 메모리 캐시.
 - `src/search.js` / `src/searchPage.js` — 저장된 조례명 검색(웹·API·봇 공용)과 `/search` 페이지 (`ARCHITECTURE.md` 2.9).
@@ -151,10 +151,11 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 
 1. `/recent`에서 조례명을 눌러 주소가 바뀌지 않고 카드 안에 상세가 펼쳐지는지, 다시 누르거나 맨 아래 "접기"를 누르면 접히는지 본다.
    "왜 바뀌었나"·"관련 회의" 표시는 펼치면서 그 구역으로 가야 한다.
-2. "상세 페이지"를 누르면 `/recent/<id>`로 이동하고, 그 주소를 새 탭에서 열어도 같은 내용이 나오는지 본다.
+2. 🔗를 누르면 이동하지 않고 "링크 복사됨"이 잠깐 보이는지, 붙여 넣은 주소(`https://…/recent/<id>`)를 새 탭에서 열면 같은 내용이
+   나오는지 본다. 텔레그램·카카오톡 안의 브라우저에서도 눌러 보고, 복사가 안 되면 카드에 주소가 나와야 한다.
 3. `/search?q=주차장`에서 변경 이력이 있는 결과는 상세가, 없는 결과는 기본 정보와 원문 버튼만 펼쳐지는지 본다.
 4. 목록을 연 뒤 비행기 모드로 아직 펼치지 않은 카드를 눌러 실패 안내와 상세 페이지 링크가 나오는지 본다.
-5. 브라우저의 JavaScript를 끄고 조례명을 누르면 상세 페이지로 이동하는지 본다.
+5. 브라우저의 JavaScript를 끄고 조례명과 🔗를 누르면 상세 페이지로 이동하는지 본다.
 
 조례 검색은 배포 후 이렇게 확인한다:
 

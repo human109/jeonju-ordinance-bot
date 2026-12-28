@@ -1,4 +1,4 @@
-// /recent, /search 카드를 페이지 이동 없이 펼치는 브라우저 스크립트. 내용은 펼칠 때 /recent/:id?panel=1에서 받는다 (ARCHITECTURE.md 2.10).
+// /recent, /search 카드를 페이지 이동 없이 펼치고 🔗로 상세 페이지 주소를 복사하는 브라우저 스크립트. 내용은 펼칠 때 /recent/:id?panel=1에서 받는다 (ARCHITECTURE.md 2.10).
 // 스크립트가 꺼져 있으면 아래 링크들은 그대로 상세 페이지(/recent/:id)로 간다.
 // 함수를 toString()으로 넣으면 번들러가 끼워 넣는 코드 때문에 깨질 수 있어 문자열로 둔다. 백틱과 역슬래시는 쓰지 말 것.
 export const EXPAND_SCRIPT = `<script>
@@ -46,6 +46,45 @@ export const EXPAND_SCRIPT = `<script>
     document.getElementById(path.split('/').pop() + '-' + link.hash.slice(1))?.scrollIntoView();
   };
 
+  const toast = document.createElement('p');
+  toast.className = 'toast';
+  toast.setAttribute('role', 'status');
+  document.querySelector('main').appendChild(toast);
+  let toastTimer;
+  const notify = (text, ms) => {
+    clearTimeout(toastTimer);
+    toast.textContent = text;
+    toastTimer = setTimeout(() => { toast.textContent = ''; }, ms);
+  };
+
+  // 복사할 수 없으면(http, 권한 거부, 일부 앱 안 브라우저) 길게 눌러 복사하거나 열 수 있게 주소를 카드에 보여준다.
+  const showUrl = (card, url) => {
+    if (card.querySelector('.manual')) return;
+    const link = document.createElement('a');
+    link.setAttribute('href', url);
+    link.textContent = url;
+    const box = document.createElement('p');
+    box.className = 'manual';
+    box.appendChild(link);
+    card.insertBefore(box, card.querySelector('.panel'));
+  };
+
+  const copy = async (share) => {
+    try {
+      await navigator.clipboard.writeText(share.href); // 누른 직후에 불러야 한다. 앞에 await를 두면 Safari가 거부한다
+      notify('링크 복사됨', 2000);
+    } catch {
+      showUrl(share.closest('.change'), share.href);
+      notify('복사하지 못했습니다. 카드에 나온 주소를 길게 눌러 복사해 주세요.', 5000);
+    }
+  };
+
+  for (const share of document.querySelectorAll('.share')) {
+    share.setAttribute('role', 'button');
+    share.setAttribute('aria-label', '상세 링크 복사');
+    share.setAttribute('title', '상세 링크 복사');
+  }
+
   document.querySelectorAll('.change h2 a').forEach((title, i) => {
     const panel = document.createElement('div');
     panel.className = 'panel';
@@ -58,6 +97,12 @@ export const EXPAND_SCRIPT = `<script>
 
   document.addEventListener('click', (event) => {
     if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const share = event.target.closest('.share');
+    if (share) {
+      event.preventDefault();
+      copy(share);
+      return;
+    }
     const link = event.target.closest('.change h2 a, .history a, .badge, .fold');
     if (!link) return;
     event.preventDefault();
@@ -70,6 +115,13 @@ export const EXPAND_SCRIPT = `<script>
       title.scrollIntoView({ block: 'nearest' });
     } else if (isOpen && (link === title || link.getAttribute('aria-current'))) show(card, false);
     else expand(card, link);
+  });
+
+  // role="button"은 스페이스로도 눌려야 한다. 엔터는 링크라서 원래 눌린다.
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== ' ' || !event.target.matches('.share')) return;
+    event.preventDefault();
+    event.target.click();
   });
 })();
 </script>`;

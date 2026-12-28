@@ -226,7 +226,9 @@ test('변경 이력이 있는 결과는 카드 안에서 최신 변경을 펼치
   seed(JJ, PARKING);
   seedChange(PARKING);
   seedChange({ ...PARKING, promDate: '20260201' });
-  const { document, click } = openPage(await page(path('주차장')), get);
+  const copied = [];
+  const navigator = { clipboard: { writeText: async (text) => { copied.push(text); } } };
+  const { document, click } = openPage(await page(path('주차장')), get, { navigator });
   const card = document.querySelector('.change');
   const title = card.querySelector('h2 a');
   const [latest, older] = card.querySelectorAll('.history a');
@@ -243,7 +245,9 @@ test('변경 이력이 있는 결과는 카드 안에서 최신 변경을 펼치
   await click(title);
   assert.equal(panel.hidden, true);
   assert.deepEqual(current(), [null, null]);
-  assert.equal(card.querySelector('.share').pathname, title.pathname);
+  await click(card.querySelector('.share'));
+  assert.deepEqual(copied, [title.href], '🔗는 최신 변경의 주소를 복사한다');
+  assert.equal(panel.hidden, true);
 });
 
 test('먼저 누른 변경이 늦게 도착해도 나중에 누른 변경을 덮어쓰지 않는다', async () => {
