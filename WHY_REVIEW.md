@@ -2,7 +2,7 @@
 
 > `node scripts/reviewWhy.mjs`가 만든 파일입니다. 직접 고치지 말고 `worker/src/why.json`을 고친 뒤 다시 실행하세요.
 
-- 요약 149건, 이유를 확인하지 못한 안건 3건
+- 요약 167건, 이유를 확인하지 못한 안건 3건
 - AI(Claude)가 회의록 원문을 읽고 썼습니다. 근거 인용문과 발언자는 원문과 글자까지 같은지 스크립트로 대조했습니다.
 - 스크립트는 요약문이 인용의 뜻을 바르게 옮겼는지 확인하지 못합니다. 그 부분을 사람이 봐 주세요.
 - "제안 이유"는 제안자의 주장이고, "심사 과정"은 위원의 질의와 답변, 위원회의 판단입니다.
@@ -3438,3 +3438,417 @@
   - 근거: "반대토론 하실 위원님이 안 계시므로 토론을 종결하고" (위원장 김윤철, [제417회 전주시의회 복지환경위원회 제1차, 2025-02-13](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600417001.html&daesu=12))
 - 위원회는 고령화에 대응해 활기차고 건강한 노후 생활에 기여할 것으로 보아 원안가결했다.
   - 근거: "급속한 고령화에 대응하여 활기차고 건강한 노후 생활을 영위하는 데 기여할 것으로 위원회 의견이 일치하여 원안가결 하였습니다" (복지환경위원장대리 김정명, [제417회 전주시의회 본회의 제2차, 2025-02-19](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110417002.html&daesu=12))
+
+## 150. 전주시 선택예방접종 지원에 관한 조례
+
+- 안건: 전주시 선택예방접종 지원에 관한 조례 일부개정조례안 (전주시장 제출)
+- 회의: [제417회 전주시의회 복지환경위원회 제2차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600417002.html&daesu=12), 2025-02-14, 원안가결
+- 회의: [제417회 전주시의회 본회의 제2차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110417002.html&daesu=12), 2025-02-19, 가결
+
+### 제안 이유 (제안자 설명)
+
+- 전주시는 백일해 예방 접종의 지원 대상과 기간을 넓혀, 임신 27주부터 36주까지의 임산부로 한정된 지원 대상을 임신부와 그 배우자로 바꾼다고 설명했다.
+  - 근거: "백일해 예방 접종의 지원 대상 및 기간을 확대한 사항으로" (전주시보건소장 김신선, [제417회 전주시의회 복지환경위원회 제2차, 2025-02-14](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600417002.html&daesu=12))
+  - 근거: ""임신 27주부터 36주까지의 임산부로서 임신 시마다 예방 접종 1회를 지원한다."를 "임신부 및 그 배우자"로 변경하는 내용입니다" (전주시보건소장 김신선, [제417회 전주시의회 복지환경위원회 제2차, 2025-02-14](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600417002.html&daesu=12))
+
+### 심사 과정
+
+- 심사에서 양영환 위원은 전주에서 백일해로 영유아가 숨진 통계도 없는데 배우자까지 접종하는 것은 부정적이라고 지적했다.
+  - 근거: "그동안 백일해에 대해서 전주시에서 아이들 몇 명이 어떻게 되었다든지 그런 아무 통계도 없이" (양영환 위원, [제417회 전주시의회 복지환경위원회 제2차, 2025-02-14](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600417002.html&daesu=12))
+  - 근거: "배우자에게 놓는다는 것은 저는 약간 부정적으로 생각하고 있거든요" (양영환 위원, [제417회 전주시의회 복지환경위원회 제2차, 2025-02-14](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600417002.html&daesu=12))
+- 전주시는 아이가 대부분 양육하는 사람에게서 감염되고, 항체가 없는 두 달 동안 백일해에 걸리면 사망할 수 있다고 답했다.
+  - 근거: "태어난 아이들은 대부분 자기를 양육하는 사람들한테 감염이 됩니다" (전주시보건소장 김신선, [제417회 전주시의회 복지환경위원회 제2차, 2025-02-14](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600417002.html&daesu=12))
+  - 근거: "두 달 동안은 항체가 아예 없는 상태에서 무방비 상태로 있는데" (전주시보건소장 김신선, [제417회 전주시의회 복지환경위원회 제2차, 2025-02-14](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600417002.html&daesu=12))
+  - 근거: "백일해가 그때 걸리면 아이가 죽게 됩니다" (전주시보건소장 김신선, [제417회 전주시의회 복지환경위원회 제2차, 2025-02-14](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600417002.html&daesu=12))
+- 복지환경위원회는 신생아 감염에 대한 두려움을 덜고 건강한 출산을 장려하는 데 기여할 것으로 보아 원안가결했다.
+  - 근거: "신생아 감염에 대한 두려움을 경감시키고 건강한 출산을 장려하는 데 기여할 것으로 위원회의 의견이 일치하여 원안가결 하였습니다" (복지환경위원장대리 김정명, [제417회 전주시의회 본회의 제2차, 2025-02-19](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110417002.html&daesu=12))
+
+## 151. 전주시 고령친화도시 조성 지원 조례
+
+- 안건: 전주시 고령친화도시 조성 지원 조례안 (이보순 의원 대표발의)
+- 회의: [제417회 전주시의회 복지환경위원회 제1차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600417001.html&daesu=12), 2025-02-13, 원안가결
+- 회의: [제417회 전주시의회 본회의 제2차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110417002.html&daesu=12), 2025-02-19, 가결
+
+### 제안 이유 (제안자 설명)
+
+- 이보순 의원은 노인 인구가 계속 늘어 고령 친화 정책의 필요성이 커지는데, 전주시에는 고령친화도시 조성 계획과 실행 방안을 담은 조례가 없다고 설명했다.
+  - 근거: "전주시의 노인 인구가 지속적으로 증가하고 있으며 이에 따라 노인 복지 및 고령 친화 정책의 필요성이 대두되고 있습니다" (이보순 의원, [제417회 전주시의회 복지환경위원회 제1차, 2025-02-13](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600417001.html&daesu=12))
+  - 근거: "고령친화도시 조성에 대한 체계적인 계획과 실행 방안을 담은 조례가 부재한 실정입니다" (이보순 의원, [제417회 전주시의회 복지환경위원회 제1차, 2025-02-13](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600417001.html&daesu=12))
+- 이 의원은 시행 계획 수립, 운영위원회와 모니터단 구성, 재정 지원과 협력 체계 구축이 주요 내용이라고 밝혔다.
+  - 근거: "고령친화도시 조성을 위한 시행 계획 수립 및 운영위원회 및 모니터단 구성, 재정 지원 및 협력 체계 구축입니다" (이보순 의원, [제417회 전주시의회 복지환경위원회 제1차, 2025-02-13](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600417001.html&daesu=12))
+
+### 심사 과정
+
+- 심사에서 추진 계획을 묻자, 전주시는 조례를 만든 뒤 내부 계획과 연구 용역을 거쳐 고령친화도시 인증을 받는 순서라고 답했다.
+  - 근거: "연도별 어떤 계획을 갖고 계시는지, 과장님" (김정명 위원, [제417회 전주시의회 복지환경위원회 제1차, 2025-02-13](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600417001.html&daesu=12))
+  - 근거: "내부 계획을 수립하고 연구 용역을 실시해서 저희가 고령친화도시로 인증을 받는 것입니다" (노인복지과장 이금안, [제417회 전주시의회 복지환경위원회 제1차, 2025-02-13](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600417001.html&daesu=12))
+- 복지환경위원회는 정책 연계와 협력으로 지속 가능한 발전을 도모하는 데 이바지할 것으로 보아 원안가결했다.
+  - 근거: "다양한 분야에서 정책 연계와 협력을 통해 지속 가능한 발전을 도모하고자 하는 데 이바지할 것으로 위원회의 의견이 일치되어 원안가결 하였습니다" (복지환경위원장대리 김정명, [제417회 전주시의회 본회의 제2차, 2025-02-19](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110417002.html&daesu=12))
+
+## 152. 전주시 폐기물처리시설 설치촉진·운영 및 주변지역지원 등에 관한 조례
+
+- 안건: 전주시 폐기물처리시설 설치촉진·운영 및 주변지역지원 등에 관한 조례 일부개정조례안 (복지환경위원장 제출)
+- 회의: [제417회 전주시의회 복지환경위원회 제3차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600417003.html&daesu=12), 2025-02-17, 원안가결
+- 회의: [제417회 전주시의회 본회의 제2차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110417002.html&daesu=12), 2025-02-19, 가결
+
+### 제안 이유 (제안자 설명)
+
+- 김윤철 복지환경위원장은 새 소각장 입지가 결정된 뒤 인근 마을의 무분별한 개발로 민원이 많고, 보상금 악용과 투기 의혹도 계속 제기되고 있다고 설명했다.
+  - 근거: "최근 신규 소각장 입지 결정 고시 이후에 전주시 소각장 인근 마을의 무분별한 개발 행위로 인해서 많은 민원이 제기되고 있습니다" (김윤철 의원, [제417회 전주시의회 본회의 제2차, 2025-02-19](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110417002.html&daesu=12))
+  - 근거: "보상금 악용과 불법 투기 의혹에 대하여 지속적으로 문제 제기를 하고 있는 실정입니다" (김윤철 의원, [제417회 전주시의회 본회의 제2차, 2025-02-19](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110417002.html&daesu=12))
+- 김 위원장은 소각장 300m 안에 마을 일부만 들어도 마을 전체를 지원하던 조문을 삭제하고, 시가 고시한 주변영향지역에 맞춰 지원 대상을 명확히 한다고 밝혔다.
+  - 근거: "간접 영향권 내에 해당 지역 마을 일부 편입 시 마을 전체 가구를 포함한다" (김윤철 의원, [제417회 전주시의회 본회의 제2차, 2025-02-19](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110417002.html&daesu=12))
+  - 근거: "해당 조문을 삭제하고 2005년 전주시가 고시한 주변영향지역에 맞추어서 지원 대상을 명확히 하여" (김윤철 의원, [제417회 전주시의회 본회의 제2차, 2025-02-19](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110417002.html&daesu=12))
+
+### 심사 과정
+
+- 본회의에서 한승우 의원은 현 조례가 상위법과 충돌하지 않고, 새 소각장이 들어서면 원주민 3분의 1이 지원에서 빠질 수 있다며 반대했다.
+  - 근거: "결코 현 전주시 조례가 상위법과 충돌하지 않는다는 것입니다" (한승우 의원, [제417회 전주시의회 본회의 제2차, 2025-02-19](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110417002.html&daesu=12))
+  - 근거: "신규 소각장의 경우 300m로 간접영향구역이 재설정되고 그러면 현재 해당 마을의 원주민 3분의 1은 지원 범위에서 제외되는 문제점이 발생하게 됩니다" (한승우 의원, [제417회 전주시의회 본회의 제2차, 2025-02-19](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110417002.html&daesu=12))
+- 김 위원장은 기존에 마을 단위로 지원받던 가구는 부칙의 경과 조치로 계속 포함한다고 답했다.
+  - 근거: "경과 조치 란에 부칙에다가 넣었습니다" (김윤철 의원, [제417회 전주시의회 본회의 제2차, 2025-02-19](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110417002.html&daesu=12))
+  - 근거: "기존에 마을 단위로 보상 지원을 받던 대상은 금번 조례에도 바로 유권 해석을 통해서 포함시킨다" (김윤철 의원, [제417회 전주시의회 본회의 제2차, 2025-02-19](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110417002.html&daesu=12))
+- 전자 투표 결과 30명 가운데 찬성 29명, 반대 1명으로 가결됐다.
+  - 근거: "재석의원 30인 중 찬성 29인, 반대 1인, 기권 0입니다" (부의장 최주만, [제417회 전주시의회 본회의 제2차, 2025-02-19](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110417002.html&daesu=12))
+
+**검수 참고 (공개하지 않음):** 위원회 심사(제417회 복지환경위원회 제3차)는 제안설명 없이 간담회 뒤 원안가결해, 제안 이유는 제출자인 복지환경위원장의 본회의 답변과 찬성토론을 근거로 씀
+
+## 153. 전주시립미술관 건립추진위원회 설치 및 작품수집 조례
+
+- 안건: 전주시립미술관 건립추진위원회 설치 및 작품수집 조례 일부개정조례안 (전주시장 제출)
+- 회의: [제417회 전주시의회 문화경제위원회 제2차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1480417002.html&daesu=12), 2025-02-14, 원안가결
+- 회의: [제417회 전주시의회 본회의 제2차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110417002.html&daesu=12), 2025-02-19, 가결
+
+### 제안 이유 (제안자 설명)
+
+- 전주시는 전주시립미술관의 작품 수집 과정에서 공정성과 투명한 심의를 확보하기 위한 개정이라고 설명했다.
+  - 근거: "전주시립미술관의 작품 수집 과정에서의 공정성과 투명한 심의 진행을 위해 조례 내용 일부를 개정하고자 합니다" (문화체육관광국장 노은영, [제417회 전주시의회 문화경제위원회 제2차, 2025-02-14](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1480417002.html&daesu=12))
+- 전주시는 매년 작품 수집 계획을 세우고 기증 사례비 지급 근거를 마련하며, 심의 기구 위원을 5명 이내에서 9명 이내로 늘린다고 밝혔다.
+  - 근거: "매년 작품 수집 계획을 수립하고" (문화체육관광국장 노은영, [제417회 전주시의회 문화경제위원회 제2차, 2025-02-14](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1480417002.html&daesu=12))
+  - 근거: "무상 기증 및 기증 사례비 지급 근거를 마련하였습니다" (문화체육관광국장 노은영, [제417회 전주시의회 문화경제위원회 제2차, 2025-02-14](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1480417002.html&daesu=12))
+  - 근거: "위원회 수를 기존 5명 이내에서 9명 이내로 늘려 수집 과정의 공정성을 확보하고자 합니다" (문화체육관광국장 노은영, [제417회 전주시의회 문화경제위원회 제2차, 2025-02-14](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1480417002.html&daesu=12))
+
+### 심사 과정
+
+- 심사에서 기증 사례비를 작품평가액의 20% 한도로 정한 기준을 묻자, 전주시는 다른 자치단체 사례를 참고했다고 답했다.
+  - 근거: "그런데 20%를 한 기준이 어떤 기준인가요?" (위원장 전윤미, [제417회 전주시의회 문화경제위원회 제2차, 2025-02-14](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1480417002.html&daesu=12))
+  - 근거: "작품평가액의 20% 한도 내는 저희가 타 자치단체 사례를 참고했습니다" (문화정책과장 조정훈, [제417회 전주시의회 문화경제위원회 제2차, 2025-02-14](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1480417002.html&daesu=12))
+- 문화경제위원회는 작품 수집 방법과 심의기구 기능, 위원 수 등을 정비하는 개정이 타당하다고 보아 원안가결했다.
+  - 근거: "작품 수집 방법, 심의기구 기능 및 위원 수 등을 정비하고자 하는 것으로 조례 개정은 타당하다고 위원회의 의견이 일치되어 원안가결 하였습니다" (문화경제위원장대리 이성국, [제417회 전주시의회 본회의 제2차, 2025-02-19](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110417002.html&daesu=12))
+
+## 154. 전주시 스마트농업 육성 및 지원에 관한 조례
+
+- 안건: 전주시 스마트농업 육성 및 지원에 관한 조례안 (김성규 의원 대표발의)
+- 회의: [제417회 전주시의회 문화경제위원회 제3차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1480417003.html&daesu=12), 2025-02-17, 수정가결
+- 회의: [제417회 전주시의회 본회의 제2차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110417002.html&daesu=12), 2025-02-19, 가결
+
+### 제안 이유 (제안자 설명)
+
+- 김성규 의원은 농업인의 고령화와 노동력 부족, 기후 변화로 농업이 어려움을 겪는 가운데 ICT를 활용한 스마트농업이 해결책으로 주목받고 있다고 설명했다.
+  - 근거: "농업인의 고령화와 노동력 부족 문제는 농업 생산성을 저하시키고 있으며 기후 변화로 인한 불확실성은 지속 가능한 농업 실현을 어렵게 하고 있습니다" (김성규 의원, [제417회 전주시의회 문화경제위원회 제3차, 2025-02-17](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1480417003.html&daesu=12))
+  - 근거: "ICT를 활용한 스마트농업은 농업의 생산성과 효율성을 높이는 혁신적인 해결책으로 주목받고 있습니다" (김성규 의원, [제417회 전주시의회 문화경제위원회 제3차, 2025-02-17](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1480417003.html&daesu=12))
+- 김 의원은 스마트농업 육성 계획을 매년 세울 수 있게 하고, 기술 연구 개발과 생산 기반 조성, 농업인 전문 교육 등을 지원 사업으로 정했다고 밝혔다.
+  - 근거: "스마트농업 육성 계획을 매년 수립할 수 있도록 규정하여" (김성규 의원, [제417회 전주시의회 문화경제위원회 제3차, 2025-02-17](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1480417003.html&daesu=12))
+  - 근거: "지원 사업으로 기술 연구 개발, 생산 기반 조성, 농업인 전문 교육 등을 명시하였으며" (김성규 의원, [제417회 전주시의회 문화경제위원회 제3차, 2025-02-17](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1480417003.html&daesu=12))
+
+### 심사 과정
+
+- 심사에서 송영진 위원은 조례만 만들 것이 아니라 농가가 실제로 사업을 할 수 있도록 행정력이 뒷받침돼야 한다고 당부했다.
+  - 근거: "실질적으로 농가가 진짜 이런 이런 사업들을 할 수 있도록 행정력이 뒷받침돼야 된다 그 말씀드리고 싶습니다" (송영진 위원, [제417회 전주시의회 문화경제위원회 제3차, 2025-02-17](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1480417003.html&daesu=12))
+- 문화경제위원회는 제9조의 "사람"을 "기관, 단체, 농업인 등"으로 고쳐 수정가결했다.
+  - 근거: "안 제9조 "사람"이라는 용어를 "기관, 단체, 농업인 등"으로 개정함이 타당하다고 위원회의 의견이 일치되어 수정가결 하였습니다" (문화경제위원장대리 이성국, [제417회 전주시의회 본회의 제2차, 2025-02-19](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110417002.html&daesu=12))
+
+## 155. 전주시 체육시설 관리운영 조례
+
+- 안건: 전주시 체육시설 관리운영 조례 일부개정조례안 (최명철 의원 대표발의)
+- 회의: [제417회 전주시의회 문화경제위원회 제2차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1480417002.html&daesu=12), 2025-02-14, 수정가결
+- 회의: [제417회 전주시의회 본회의 제2차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110417002.html&daesu=12), 2025-02-19, 가결
+
+### 제안 이유 (제안자 설명)
+
+- 최명철 의원은 체육 시설의 이용 시간과 감면 혜택을 합리적으로 조정해 시민이 더 편리하게 이용하도록 하려는 개정이라고 설명했다.
+  - 근거: "체육 시설 이용 시간 및 감면 혜택을 합리적으로 조정하여 시민들이 보다 편리하게 이용할 수 있도록 관리 조례를 발의하게 되었습니다" (최명철 의원, [제417회 전주시의회 문화경제위원회 제2차, 2025-02-14](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1480417002.html&daesu=12))
+- 최 의원은 야구장 1회 이용 시간을 8시간에서 4시간으로 줄이고, 빙상경기장·야구장·완산수영장의 훈련 사용료 감면율을 50%에서 80%로 올리는 안을 냈다고 밝혔다.
+  - 근거: "야구장의 1회 이용 시간을 기존 8시간에서 4시간으로 조정하여 보다 많은 시민들이 시설을 고르게 이용할 수 있도록 하였습니다" (최명철 의원, [제417회 전주시의회 문화경제위원회 제2차, 2025-02-14](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1480417002.html&daesu=12))
+  - 근거: "빙상경기장, 야구장, 완산수영장을 이용하는 전주시민, 완주군에 있는 학교 운동부 및 대한체육회에 등록된 단체의 훈련에 대해서" (최명철 의원, [제417회 전주시의회 문화경제위원회 제2차, 2025-02-14](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1480417002.html&daesu=12))
+  - 근거: "사용료 감면율을 기존 50%에서 80%로 상향 조정하여" (최명철 의원, [제417회 전주시의회 문화경제위원회 제2차, 2025-02-14](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1480417002.html&daesu=12))
+
+### 심사 과정
+
+- 심사에서 이성국 위원은 80% 감면 부분을 더 면밀하게 살펴볼 필요가 있다고 말했고, 위원회는 정회해 간담회를 열었다.
+  - 근거: "80% 감면 수정하는 개정 조례안을 살펴봤는데 이 부분에 대해서 조금 더 면밀하게 살펴볼 필요가 있다고 생각해서" (이성국 위원, [제417회 전주시의회 문화경제위원회 제2차, 2025-02-14](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1480417002.html&daesu=12))
+  - 근거: "위원회의 심도 있는 논의를 집약하기 위해 정회를 한 후에 간담회를 진행하고자 하는데" (위원장 전윤미, [제417회 전주시의회 문화경제위원회 제2차, 2025-02-14](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1480417002.html&daesu=12))
+- 문화경제위원회는 감면율을 50%로 유지하고, 철거된 종합경기장 관련 항목을 삭제하는 내용으로 수정가결했다.
+  - 근거: ""80% 감액"을 사용료의 "50% 감액"으로 유지하고 별표3 중 종합경기장 철거로 인한 해당 항목을 삭제하는 것이 타당하다고 위원회 의견이 일치되어 수정가결 하였습니다" (문화경제위원장대리 이성국, [제417회 전주시의회 본회의 제2차, 2025-02-19](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110417002.html&daesu=12))
+
+## 156. 전주시 도시계획 조례
+
+- 안건: 전주시 도시계획 조례 일부개정조례안 (김현덕 의원 대표발의)
+- 회의: [제417회 전주시의회 도시건설위원회 제2차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1500417002.html&daesu=12), 2025-02-14, 수정가결
+- 회의: [제417회 전주시의회 본회의 제2차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110417002.html&daesu=12), 2025-02-19, 가결
+
+### 제안 이유 (제안자 설명)
+
+- 본회의 심사보고에 따르면 이 개정은 토지 이용의 효율성을 높이기 위해 생산녹지지역에 운동 시설을 설치할 수 있게 하는 것이다.
+  - 근거: "토지 이용의 효율성을 제고하기 위해 생산녹지지역에 운동 시설 설치를 허용하는 사항으로" (도시건설위원장대리 김세혁, [제417회 전주시의회 본회의 제2차, 2025-02-19](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110417002.html&daesu=12))
+
+### 심사 과정
+
+- 이 안건은 제414회 임시회에 올랐다가 보류됐던 것으로, 도시건설위원회가 다시 심사했다.
+  - 근거: "지난 제414회 임시회에 상정되어 현재 보류 중인 안건으로" (위원장 박형배, [제417회 전주시의회 도시건설위원회 제2차, 2025-02-14](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1500417002.html&daesu=12))
+- 심사에서 최서연 위원이 농업 관련 부서와 협의했는지 묻자, 전주시는 도시 지역의 생산 녹지에서는 개발 행위를 크게 제한하기 어렵다는 의견을 받았다고 답했다.
+  - 근거: "용도를 변경하는 것에 있어서 농업 관련된 부서나 관련된 농협이랑 이야기된 게 있습니까?" (최서연 위원, [제417회 전주시의회 도시건설위원회 제2차, 2025-02-14](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1500417002.html&daesu=12))
+  - 근거: "도시 지역이다 보니 크게 개발 행위를 제한하기에는 어려움이 있다 그런 의견이었습니다" (도시계획과장 정용욱, [제417회 전주시의회 도시건설위원회 제2차, 2025-02-14](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1500417002.html&daesu=12))
+- 위원회는 허용하는 운동 시설을 바닥 면적 2000㎡ 미만으로 제한해, 무분별한 개발을 막는 방향으로 수정가결했다.
+  - 근거: "해당 용도에 쓰이는 바닥 면적이 2000㎡ 미만인 것"으로 수정가결 하도록 의견을 결정하였습니다" (부위원장 김세혁, [제417회 전주시의회 도시건설위원회 제2차, 2025-02-14](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1500417002.html&daesu=12))
+  - 근거: "무분별한 개발을 방지하기 위해 일부 조문을 수정하기로 위원회의 의견이 일치되어 수정가결 하였습니다" (도시건설위원장대리 김세혁, [제417회 전주시의회 본회의 제2차, 2025-02-19](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110417002.html&daesu=12))
+
+**검수 참고 (공개하지 않음):** 재심사 안건이라 제안설명이 생략돼, 제안 이유는 발의 의원의 말이 아니라 본회의 심사보고를 근거로 씀. 제안설명이 있는 제414회 회의(2024-09-02)는 관련 회의로 연결되지 않음
+
+## 157. 전주시 주차장 조례
+
+- 안건: 전주시 주차장 조례 일부개정조례안 (전주시장 제출)
+- 회의: [제417회 전주시의회 도시건설위원회 제3차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1500417003.html&daesu=12), 2025-02-17, 원안가결
+- 회의: [제417회 전주시의회 본회의 제2차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110417002.html&daesu=12), 2025-02-19, 가결
+
+### 제안 이유 (제안자 설명)
+
+- 전주시는 공공 청사 부설 주차장에 장기 주차하는 차량으로 회전율이 떨어져, 유료로 운영할 근거를 마련해 더 많은 시민이 이용하게 하려 한다고 설명했다.
+  - 근거: "공공 청사 및 시설 부설 주차장에 장기 주차하는 차량으로 인해 주차 회전율 감소 등 비효율적인 운영 문제가 발생함에 따라" (대중교통국장 최준범, [제417회 전주시의회 도시건설위원회 제3차, 2025-02-17](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1500417003.html&daesu=12))
+  - 근거: "유료 운영 근거를 마련하여 장기 주차 방지 및 회전율을 높여 더 많은 시민이 이용하도록 하며" (대중교통국장 최준범, [제417회 전주시의회 도시건설위원회 제3차, 2025-02-17](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1500417003.html&daesu=12))
+- 전주시는 공영 주차장 요금을 감면하는 다자녀 가정 기준을 3명에서 2명으로 바꾸고, 부설 주차장 설치 대상에 추가된 데이터센터 관련 사항을 반영한다고 밝혔다.
+  - 근거: "공영 주차장 주차 요금 감면 기준에서 다자녀 가정 기준을 3명에서 2명으로 정비하였으며" (대중교통국장 최준범, [제417회 전주시의회 도시건설위원회 제3차, 2025-02-17](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1500417003.html&daesu=12))
+  - 근거: "부설 주차장 설치 대상으로 추가된 데이터센터 관련 사항을 별표 7에 반영하였습니다" (대중교통국장 최준범, [제417회 전주시의회 도시건설위원회 제3차, 2025-02-17](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1500417003.html&daesu=12))
+
+### 심사 과정
+
+- 심사에서 어떤 요금을 받을지 묻자, 전주시는 주차장 조례의 급지별 요금표를 기준으로 받겠다고 답했다.
+  - 근거: "별표 1의 사항이 정확하게 어떤 요금일까요?" (최서연 위원, [제417회 전주시의회 도시건설위원회 제3차, 2025-02-17](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1500417003.html&daesu=12))
+  - 근거: "주차장 조례에 있는 요금을 부과, 시간당 1급지, 2급지, 3급지 해서 그 요금을 받겠다는 얘기입니다" (교통안전과장 서도정, [제417회 전주시의회 도시건설위원회 제3차, 2025-02-17](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1500417003.html&daesu=12))
+- 도시건설위원회는 유료 운영 근거를 마련하고 상위법 개정 사항을 반영하는 것이 적정하다고 보아 원안가결했다.
+  - 근거: "주차의 편의 제고를 위해 부설 주차장의 유료 운영 근거를 마련하고 상위법 개정 사항을 조례에 반영하는 것은 적정하다고 위원회 의견이 일치되어 원안가결 하였습니다" (도시건설위원장대리 김세혁, [제417회 전주시의회 본회의 제2차, 2025-02-19](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110417002.html&daesu=12))
+
+## 158. 전주시 통합재정안정화기금 설치 및 운용 조례
+
+- 안건: 전주시 통합재정안정화기금 설치 및 운용 조례 일부개정조례안 (전주시장 제출)
+- 회의: [제416회 전주시의회 행정위원회 제2차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12), 2024-11-28, 원안가결
+- 회의: [제416회 전주시의회 본회의 제5차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110416005.html&daesu=12), 2024-12-18, 가결
+
+### 제안 이유 (제안자 설명)
+
+- 전주시는 통합재정안정화기금의 자금을 효율적으로 관리하고, 심의위원회를 내실화해 기금을 투명하게 운용하려는 개정이라고 설명했다.
+  - 근거: "통합재정안정화기금의 자금을 효율적으로 관리하고 심의위원회의 내실화로 투명한 기금 운용을 도모하고자 관련 규정을 개정하는 사항으로" (기획조정실장 이강준, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+- 전주시는 여유 재원을 더 적립할 수 있도록 재정안정화기금 기준을 완화하고, 고금리 상품에 예치해 관리할 의무 등을 명시한다고 밝혔다.
+  - 근거: "전주시 여유 재원의 적립 확대를 위해 재정안정화기금 기준을 완화하고" (기획조정실장 이강준, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+  - 근거: "고금리 상품에 예치 관리 의무 등을 명시함" (기획조정실장 이강준, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+
+### 심사 과정
+
+- 심사에서 이남숙 위원이 예치 비율이 높아 그동안 적립되지 않은 것을 낮춰 기금을 조성하려는 의미냐고 묻자, 전주시는 맞다고 답했다.
+  - 근거: "그동안에 적립이 안 된 것은 전주시가 예치하기 위한 비율이 굉장히 높게 책정이 되어 있어서 이번 개정을 통해서 낮게 함으로써 기금을 조성하겠다 이런 의미가 있는 거잖아요" (이남숙 위원, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+  - 근거: "예, 맞습니다" (기획예산과장 김은주, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+- 행정위원회는 기금 운용의 미비점을 보완하고 국민권익위원회의 권고를 반영하기 위해 개정이 필요하다고 보아 원안가결했다.
+  - 근거: "기금 운용의 미비점 보완 및 국민권익위원회의 권고 사항을 반영하여 회계 간 재정 수입 불균형을 조정하고 자금을 효율적으로 운영하고자 하는 사항으로 개정이 필요하다고 판단되어 원안가결 하였습니다" (행정위원장대리 김성규, [제416회 전주시의회 본회의 제5차, 2024-12-18](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110416005.html&daesu=12))
+
+## 159. 전주시 지방공무원 복무조례
+
+- 안건: 전주시 지방공무원 복무조례 일부개정조례안 (전주시장 제출)
+- 회의: [제416회 전주시의회 행정위원회 제2차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12), 2024-11-28, 원안가결
+- 회의: [제416회 전주시의회 본회의 제4차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110416004.html&daesu=12), 2024-12-06, 가결
+
+### 제안 이유 (제안자 설명)
+
+- 전주시는 저연차 공무원의 사기를 높이기 위해 특별 휴가 규정을 신설하는 개정이라고 설명했다.
+  - 근거: "저연차 공무원의 사기 진작을 위해 특별 휴가 규정을 신설하고" (기획조정실장 이강준, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+- 전주시는 지방공무원 복무규정 개정에 맞춰 형제자매가 사망했을 때 쓰는 경조사 휴가 일수도 늘린다고 밝혔다.
+  - 근거: "지방공무원 복무규정 개정 사항을 반영하여 형제자매 사망 시 경조사 휴가 일수를 확대하였으며" (기획조정실장 이강준, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+
+### 심사 과정
+
+- 행정위원회 심사에서는 질의와 반대토론이 없었다.
+  - 근거: "질의하실 위원님이 없으므로 질의를 종결합니다" (위원장 최용철, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+  - 근거: "반대토론 하실 위원님이 없으므로" (위원장 최용철, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+- 위원회는 공무원의 사기 진작을 위해 개정이 필요하다고 보아 원안가결했다.
+  - 근거: "공무원의 사기 진작을 위해 조례 개정이 필요하다고 판단되어 원안가결 하였습니다" (행정위원장대리 김성규, [제416회 전주시의회 본회의 제4차, 2024-12-06](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110416004.html&daesu=12))
+
+## 160. 전주시 공무원 후생복지에 관한 조례
+
+- 안건: 전주시 공무원 후생복지에 관한 조례 일부개정조례안 (전주시장 제출)
+- 회의: [제416회 전주시의회 행정위원회 제2차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12), 2024-11-28, 원안가결
+- 회의: [제416회 전주시의회 본회의 제4차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110416004.html&daesu=12), 2024-12-06, 가결
+
+### 제안 이유 (제안자 설명)
+
+- 전주시는 공무원의 다양한 복지 수요를 충족시키기 위해 종합 건강 검진과 단체 보험 가입 지원 등 후생 복지 사업의 목록을 구체적으로 밝힌다고 설명했다.
+  - 근거: "전주시 공무원의 다양한 복지 수요를 충족시키기 위해 후생 복지 사업에 종합 건강 검진 및 단체 보험 가입 지원 등 사업 목록을 명시화하여 구체화하였으며" (기획조정실장 이강준, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+- 전주시는 후생복지운영위원회를 효율적으로 운영하기 위해 위촉 규정을 고치고 해촉 규정을 신설한다고 밝혔다.
+  - 근거: "전주시 공무원 후생복지운영위원회의 효율적인 운영을 위해 위촉 규정을 개정하고 해촉 규정을 신설하는 내용입니다" (기획조정실장 이강준, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+
+### 심사 과정
+
+- 심사에서 이남숙 위원은 장제 용품 지원도 일회용품 사용을 줄이는 방향으로 맞춰 달라고 했고, 전주시는 그렇게 하겠다고 답했다.
+  - 근거: "일회용품 사용 제한을 위한 이런 것들로 같이 갔으면 좋겠다는 생각이 듭니다" (이남숙 위원, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+  - 근거: "예, 그렇게 하겠습니다" (총무과장 박남미, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+- 행정위원회는 후생복지 제도의 미비점을 고치는 것이 필요하다고 보아 원안가결했다.
+  - 근거: "전주시 소속 공무원의 복지 수요를 충족시키기 위한 후생복지 제도의 미비점을 개정하는 것이 필요하다고 판단되어 원안가결 하였습니다" (행정위원장대리 김성규, [제416회 전주시의회 본회의 제4차, 2024-12-06](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110416004.html&daesu=12))
+
+## 161. 전주시 행정운영동의 설치 및 동장 정수 조례
+
+- 안건: 전주시 행정운영동의 설치 및 동장 정수 조례 일부개정조례안 (전주시장 제출)
+- 회의: [제416회 전주시의회 행정위원회 제2차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12), 2024-11-28, 원안가결
+- 회의: [제416회 전주시의회 본회의 제4차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110416004.html&daesu=12), 2024-12-06, 가결
+
+### 제안 이유 (제안자 설명)
+
+- 전주시는 인구 감소와 온라인 민원 처리 확대 등 행정 여건 변화에 대응하려는 개정이라고 설명했다.
+  - 근거: "인구 감소와 온라인 민원 처리 확대 등 행정 여건 변화에 대응하기 위해" (기획조정실장 이강준, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+- 전주시는 인구 1만 명 미만이고 1983년에 나뉜 금암1·2동을 통폐합해 행정 효율성과 주민 편의를 높이겠다고 밝혔다.
+  - 근거: "인구 1만 미만 행정동이자 1983년 분동 지역으로 역사적 동질성이 높은 금암1·2동을 통폐합하여 행정 효율성을 높이고 주민 편의를 증진하기 위해 조례를 개정하는 사항입니다" (기획조정실장 이강준, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+
+### 심사 과정
+
+- 행정위원회 심사에서는 질의와 반대토론이 없었다.
+  - 근거: "질의하실 위원님이 없으므로 질의를 종결합니다" (위원장 최용철, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+  - 근거: "반대토론 하실 위원님이 없으므로" (위원장 최용철, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+- 위원회는 동장 정원을 35명에서 34명으로 바꾸는 것이 효율적인 행정 운영을 위해 타당하다고 보아 원안가결했다.
+  - 근거: "동장 정원을 35명에서 34명으로 수정하는 것이 효율적인 행정 운영을 위해 타당하다고 판단되어 원안가결 하였습니다" (행정위원장대리 김성규, [제416회 전주시의회 본회의 제4차, 2024-12-06](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110416004.html&daesu=12))
+
+## 162. 전주시 물품관리 조례
+
+- 안건: 전주시 물품관리 조례 일부개정조례안 (전주시장 제출)
+- 회의: [제416회 전주시의회 행정위원회 제2차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12), 2024-11-28, 원안가결
+- 회의: [제416회 전주시의회 본회의 제4차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110416004.html&daesu=12), 2024-12-06, 가결
+
+### 제안 이유 (제안자 설명)
+
+- 전주시는 상위 법령인 지방회계법에 맞춰 회계 관계 공무원 가운데 경리관을 재무관으로 바꾼다고 설명했다.
+  - 근거: "상위 법령인 지방회계법에 부합하도록 회계 관계 공무원 중 경리관을 재무관으로 변경하고" (기획조정실장 이강준, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+- 전주시는 물품 관리 운영 규정 개정에 따라 소모품의 취득 단가 기준을 3만 원 이하에서 50만 원 미만으로 바꾼다고 밝혔다.
+  - 근거: "지방자치단체 물품 관리 운영 규정 개정에 따라 소모품의 취득 단가 기준액을 3만 원 이하에서 50만 원 미만으로 변경하는 내용입니다" (기획조정실장 이강준, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+
+### 심사 과정
+
+- 행정위원회 심사에서는 질의와 반대토론이 없었다.
+  - 근거: "질의하실 위원님이 없으므로 질의를 종결합니다" (위원장 최용철, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+  - 근거: "반대토론 하실 위원님이 없으므로" (위원장 최용철, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+- 위원회는 상위 법령 개정 사항을 반영하는 것이 필요하다고 보아 원안가결했다.
+  - 근거: "상위 법령의 개정 사항을 반영하여 경리관을 재무관으로 명칭 변경 및" (행정위원장대리 김성규, [제416회 전주시의회 본회의 제4차, 2024-12-06](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110416004.html&daesu=12))
+  - 근거: "50만 원 미만으로 상향하는 것이 필요하다고 판단되어 원안가결 하였습니다" (행정위원장대리 김성규, [제416회 전주시의회 본회의 제4차, 2024-12-06](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110416004.html&daesu=12))
+
+## 163. 전주시 출자·출연기관 사이버보안 관리 조례
+
+- 안건: 전주시 출자·출연기관 사이버보안 관리 조례안 (전주시장 제출)
+- 회의: [제416회 전주시의회 행정위원회 제2차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12), 2024-11-28, 원안가결
+- 회의: [제416회 전주시의회 본회의 제4차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110416004.html&daesu=12), 2024-12-06, 가결
+
+### 제안 이유 (제안자 설명)
+
+- 전주시는 국가정보원의 사이버 보안 업무 대상이 되는 출자·출연 기관의 범위를 자치단체 조례로 정하도록 위임돼 조례를 제정한다고 설명했다.
+  - 근거: "대통령령 사이버 보안 업무 규정 개정으로 국가정보원의 사이버 보안 업무 대상 출자·출연 기관의 범위를 자치단체 조례로 정하도록 위임됨에 따라 조례를 제정하는 사항으로" (기획조정실장 이강준, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+- 전주시는 대상 기관의 범위를 밝히고 출자·출연 기관의 사이버 보안 관리에 필요한 사항을 규정한다고 밝혔다.
+  - 근거: "사이버 보안 관리 대상 출자·출연 기관의 범위를 명시하고 출자·출연 기관의 사이버 보안 관리에 필요한 사항을 규정하는 내용입니다" (기획조정실장 이강준, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+
+### 심사 과정
+
+- 행정위원회 심사에서는 질의와 반대토론이 없었다.
+  - 근거: "질의하실 위원님이 없으므로 질의를 종결합니다" (위원장 최용철, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+  - 근거: "반대토론 하실 위원님이 없으므로" (위원장 최용철, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+- 위원회는 사이버보안 업무를 전주시 출자·출연기관까지 넓히는 것이 필요하다고 보아 원안가결했다.
+  - 근거: "사이버보안 업무를 더욱 강화하기 위해 전주시가 관리하는 출자·출연기관까지 확대하는 것이 필요하다고 판단되어 원안가결 하였습니다" (행정위원장대리 김성규, [제416회 전주시의회 본회의 제4차, 2024-12-06](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110416004.html&daesu=12))
+
+## 164. 전주시 고향사랑 기부금 모금 및 운용에 관한 조례
+
+- 안건: 전주시 고향사랑 기부금 모금 및 운용에 관한 조례 일부개정조례안 (장재희 의원 대표발의)
+- 회의: [제416회 전주시의회 행정위원회 제2차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12), 2024-11-28, 원안가결
+- 회의: [제416회 전주시의회 본회의 제4차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110416004.html&daesu=12), 2024-12-06, 가결
+
+### 제안 이유 (제안자 설명)
+
+- 장재희 의원은 행정안전부가 모금 방법 제한을 완화하고 연간 상한액을 늘리는 등 제도를 정비함에 따라, 고향사랑기부제를 활성화하려면 조례 개정이 필요하다고 설명했다.
+  - 근거: "모금 방법 제한 완화, 연간 상한액 확대, 지정 기부 근거 마련 등의 기금 관련 제도를 정비하고 자율성을 크게 확대했습니다" (장재희 의원, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+  - 근거: "고향사랑기부제의 활성화를 도모하기 위해 조례 개정의 필요성이 대두되었습니다" (장재희 의원, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+- 장 의원은 기부금 관련 사무를 민간에 위탁할 근거와 홍보·행사, 기부자 예우에 관한 규정을 마련했다고 밝혔다.
+  - 근거: "고향사랑기부금 관련 사무를 민간에 위탁할 수 있는 근거를 신설하였습니다" (장재희 의원, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+  - 근거: "고향사랑기부제의 적극적인 홍보와 행사 개최에 관한 규정을 마련하였습니다" (장재희 의원, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+  - 근거: "고향사랑 기부자에 대한 예우 근거를 마련하여" (장재희 의원, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+
+### 심사 과정
+
+- 심사에서 김동헌 위원은 위탁 비용이 모금액보다 커질 수 있다고 우려했고, 전주시는 당분간 다른 자치단체의 추이를 보며 효율적인 방식을 판단하겠다고 답했다.
+  - 근거: "여기에 지불해야 되는 금액 대비 모금된 금액이 더 적거나 그런 경우도 생길 수가 있잖아요" (김동헌 위원, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+  - 근거: "당분간은 다른 자치단체의 추이를 지켜보고 또 어느 것이 더 효율적인지를 판단해서 앞으로 추진해 갈 계획입니다" (자치행정과장 채규성, [제416회 전주시의회 행정위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1370416002.html&daesu=12))
+- 행정위원회는 기부금의 효율적인 모금과 운용을 위해 민간 위탁이 필요하다고 보아 원안가결했다.
+  - 근거: "고향사랑 기부금의 효율적 모금 및 운용을 위해 민간 위탁이 필요하다고 판단되어 원안가결 하였습니다" (행정위원장대리 김성규, [제416회 전주시의회 본회의 제4차, 2024-12-06](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110416004.html&daesu=12))
+
+## 165. 전주시 장애인범죄 예방 및 피해자 보호 등에 관한 조례
+
+- 안건: 전주시 장애인범죄 예방 및 피해자 보호 등에 관한 조례안 (전주시장 제출)
+- 회의: [제416회 전주시의회 복지환경위원회 제1차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600416001.html&daesu=12), 2024-11-27, 원안가결
+- 회의: [제416회 전주시의회 본회의 제4차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110416004.html&daesu=12), 2024-12-06, 가결
+
+### 제안 이유 (제안자 설명)
+
+- 전주시는 장애인이 신체적·정신적 제약으로 범죄에 취약한 경우가 많아 범죄 예방과 피해자 보호 방안을 마련하려 한다고 설명했다.
+  - 근거: "신체적·정신적 제약으로 인해 현실적으로 범죄에 취약한 경우가 많아 범죄 예방과 피해자 보호를 위해 체계적이고 실질적인 방안을 마련하고자 조례안을 제정하고자 합니다" (복지환경국장 김재화, [제416회 전주시의회 복지환경위원회 제1차, 2024-11-27](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600416001.html&daesu=12))
+- 전주시는 시설 종사자와 장애인, 보호자를 교육하고 범죄 신고 체계를 구축하며, 경찰과 복지 기관 등이 협력하는 네트워크를 만들겠다고 밝혔다.
+  - 근거: "시설 종사자, 장애인과 보호자를 대상으로 체계적인 교육·홍보를 통해 장애인 범죄 예방 시스템을 강화하고 또한 범죄 신고 체계를 구축하여" (복지환경국장 김재화, [제416회 전주시의회 복지환경위원회 제1차, 2024-11-27](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600416001.html&daesu=12))
+  - 근거: "경찰, 사회 복지 기관, 민간단체와 협력하여 장애인 보호 지역 사회 네트워크를 구축하고자 합니다" (복지환경국장 김재화, [제416회 전주시의회 복지환경위원회 제1차, 2024-11-27](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600416001.html&daesu=12))
+
+### 심사 과정
+
+- 심사에서 제정이 늦은 이유를 묻자, 전주시는 작년에는 경찰 업무를 행정이 하는 것 아니냐는 의견이 있어 제정하지 못했다고 답했다.
+  - 근거: "우리 전주시는 이렇게 늦게 제정한 이유는 뭐예요?" (양영환 위원, [제416회 전주시의회 복지환경위원회 제1차, 2024-11-27](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600416001.html&daesu=12))
+  - 근거: "경찰 업무를 행정에서 하는 게 아니냐는 의견이 있어서 작년에는 안 됐던 것 같고요" (장애인복지과장 박은주, [제416회 전주시의회 복지환경위원회 제1차, 2024-11-27](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600416001.html&daesu=12))
+- 전주시는 장애인 복지 시설을 점검할 때 필요하면 경찰이 동행할 수 있는 근거를 마련하는 조례라고 덧붙였다.
+  - 근거: "장애인 복지 시설 점검을 나갈 때 필요한 경우에 경찰을 동행해서 나갈 수 있도록 명시해 가지고 경찰이 개입할 수 있는 근거를 마련하는 조례입니다" (장애인복지과장 박은주, [제416회 전주시의회 복지환경위원회 제1차, 2024-11-27](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600416001.html&daesu=12))
+- 복지환경위원회는 학대로부터 장애인을 보호하는 데 이바지할 것으로 보아 원안가결했다.
+  - 근거: "학대로부터 장애인을 보호하고 인간다운 삶을 살 수 있도록 이바지할 것으로 위원회의 의견이 일치하여 원안가결 하였습니다" (복지환경위원장대리 김정명, [제416회 전주시의회 본회의 제4차, 2024-12-06](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110416004.html&daesu=12))
+
+## 166. 전주시 전기자동차 전용주차구역의 화재예방 및 안전시설 지원 조례
+
+- 안건: 전주시 전기자동차 전용주차구역의 화재예방 및 안전시설 지원 조례안 (이보순 의원 대표발의)
+- 회의: [제416회 전주시의회 복지환경위원회 제1차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600416001.html&daesu=12), 2024-11-27, 원안가결
+- 회의: [제416회 전주시의회 복지환경위원회 제1차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600416001.html&daesu=12), 2024-11-27, 원안가결
+- 회의: [제416회 전주시의회 본회의 제4차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110416004.html&daesu=12), 2024-12-06, 가결
+
+### 제안 이유 (제안자 설명)
+
+- 이보순 의원은 전기자동차 보급이 늘면서 화재로 인명 피해와 재산 피해가 발생하고 있어 시민을 보호할 제도적 근거가 필요하다고 설명했다.
+  - 근거: "최근 전기자동차 보급의 확대로 차량 수가 늘어나는 양적인 부분은 점차 안정을 이루어가고 있으나 이에 따르는 화재 사고 등 인명 피해와 재산 피해가 발생하고 있는 실정입니다" (이보순 의원, [제416회 전주시의회 복지환경위원회 제1차, 2024-11-27](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600416001.html&daesu=12))
+  - 근거: "전기자동차 화재 위험으로부터 시민의 생명과 재산을 보호할 수 있는 법적·제도적 근거를 마련해야 할 필요성이 제기되어" (이보순 의원, [제416회 전주시의회 복지환경위원회 제1차, 2024-11-27](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600416001.html&daesu=12))
+- 이 의원은 방화벽과 이동식 방사 장치 같은 안전 시설 설치와 지하 충전 시설의 지상 이전을 지원하고, 대응 매뉴얼을 배포하는 내용을 담았다고 밝혔다.
+  - 근거: "방화벽과 이동식 상방향 방사 장치와 지하 충전 시설을 지상으로 이전하는 안전 시설과 관련된 설치 지원" (이보순 의원, [제416회 전주시의회 복지환경위원회 제1차, 2024-11-27](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600416001.html&daesu=12))
+  - 근거: "화재 발생 시 관계인이 신속하게 대응할 수 있는 대응 매뉴얼 배포" (이보순 의원, [제416회 전주시의회 복지환경위원회 제1차, 2024-11-27](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600416001.html&daesu=12))
+
+### 심사 과정
+
+- 심사에서 전주시는 수요 조사 결과 130개 단지의 충전기 1097기를 지상으로 옮길 계획이고, 지상 이전이 안 되는 아파트에는 화재 안전 시설을 설치한다고 밝혔다.
+  - 근거: "수요 조사를 통해서 130개 단지" (기후변화대응과장 이은정, [제416회 전주시의회 복지환경위원회 제1차, 2024-11-27](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600416001.html&daesu=12))
+  - 근거: "1097기를 지상으로 이전할 계획입니다" (기후변화대응과장 이은정, [제416회 전주시의회 복지환경위원회 제1차, 2024-11-27](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600416001.html&daesu=12))
+  - 근거: "지상 이전이 안 되는 아파트에 대해서는 화재 안전 시설을 설치하는데요" (기후변화대응과장 이은정, [제416회 전주시의회 복지환경위원회 제1차, 2024-11-27](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600416001.html&daesu=12))
+- 복지환경위원회는 간담회를 거쳐, 시민의 생명과 재산을 보호할 근거를 마련할 필요성이 충분하다고 보아 원안가결했다.
+  - 근거: "한 5분간만 간담회를 실시하도록 하겠습니다" (위원장 김윤철, [제416회 전주시의회 복지환경위원회 제1차, 2024-11-27](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600416001.html&daesu=12))
+  - 근거: "전기자동차 화재 위험으로부터 시민의 생명과 재산을 보호할 수 있는 법적·제도적 근거를 마련할 필요성이 충분하다고 위원회 의견이 일치하여 원안가결 하였습니다" (복지환경위원장대리 김정명, [제416회 전주시의회 본회의 제4차, 2024-12-06](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110416004.html&daesu=12))
+
+## 167. 전주시 단독주택 헌옷수거함 관리 및 재활용촉진 조례
+
+- 안건: 전주시 단독주택 헌옷수거함 관리 및 재활용촉진 조례 전부개정조례안 (채영병 의원 대표발의)
+- 회의: [제416회 전주시의회 복지환경위원회 제2차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600416002.html&daesu=12), 2024-11-28, 원안가결
+- 회의: [제416회 전주시의회 본회의 제4차](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110416004.html&daesu=12), 2024-12-06, 가결
+
+### 제안 이유 (제안자 설명)
+
+- 채영병 의원은 지금 조례에 의류수거함의 설치와 철거에 대한 규정이 없어, 무분별하게 설치된 수거함이 도심 미관을 해치는 실정이라고 설명했다.
+  - 근거: "의류수거함의 설치와 철거에 대한 규정이 부재하다 보니" (채영병 의원, [제416회 전주시의회 복지환경위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600416002.html&daesu=12))
+  - 근거: "무분별한 설치로 인하여 의류수거함이 오히려 도심 미관을 해치는 흉물이 되어 가는 실정입니다" (채영병 의원, [제416회 전주시의회 복지환경위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600416002.html&daesu=12))
+- 채 의원은 의류수거함의 설치·철거·관리·운영에 관한 사항을 명확히 하고, 명칭을 상위법과 같이 "의류수거함", "폐의류"로 바꾼다고 밝혔다.
+  - 근거: "조례 개정을 통해 의류수거함의 설치·철거·관리·운영에 관한 사항을 명확히 규정하여 제도적 근거를 마련하고" (채영병 의원, [제416회 전주시의회 복지환경위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600416002.html&daesu=12))
+  - 근거: "상위법에서 "헌옷수거함" 대신 "의류수거함", "헌옷" 대신 "폐의류"로 사용하고 있는바 이와 동일하게 명칭을 정비하였습니다" (채영병 의원, [제416회 전주시의회 복지환경위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600416002.html&daesu=12))
+
+### 심사 과정
+
+- 심사에서 불법으로 설치된 수거함을 제재할 방법을 묻자, 전주시는 도로 점용 허가를 받도록 하는 강행 규정을 조례에 넣었다고 답했다.
+  - 근거: "만약에 방치되거나 안 옮길 경우에 특별한 제재를 가할 수 있는 게 있나요?" (이국 위원, [제416회 전주시의회 복지환경위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600416002.html&daesu=12))
+  - 근거: "조례에다가 강행 규정을 넣어서 건설과에 도로 점용 허가를 받도록 했습니다" (청소지원과장 정대선, [제416회 전주시의회 복지환경위원회 제2차, 2024-11-28](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12C1600416002.html&daesu=12))
+- 복지환경위원회는 의류수거함의 설치와 철거, 관리·운영에 관한 제도적 근거를 마련하는 데 의견을 모아 원안가결했다.
+  - 근거: "의류수거함의 설치, 철거, 관리·운영에 관한 사항을 명확히 규정하여 제도적 근거를 마련하는 데에 위원회의 의견이 일치하여 원안가결 하였습니다" (복지환경위원장대리 김정명, [제416회 전주시의회 본회의 제4차, 2024-12-06](https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=12A0110416004.html&daesu=12))
