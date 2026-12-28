@@ -18,7 +18,7 @@ SQLite에 모든 상태를 저장하고, 크론 트리거가 매시 모니터링
 - `src/why.json` / `src/why.js` — 회의록을 근거로 미리 써 둔 "왜 바뀌었나" 요약과 표시 규칙 (`ARCHITECTURE.md` 2.7).
   Worker는 LLM을 부르지 않는다. 고친 뒤에는 저장소 루트에서 `node scripts/reviewWhy.mjs`를 실행한다.
 - `src/lawApi.js`, `src/telegram.js` — 레거시 소스의 이식 (axios → fetch 외 로직 동일).
-- `src/config.js` — watchList (레거시 `config.json`과 동일 필드). 전북·전주·경남·창원. 경남·창원은 `optIn`이라
+- `src/config.js` — watchList (레거시 `config.json`과 동일 필드). 전북·전주·경남·창원·완주. 경남·창원·완주는 `optIn`이라
   기본 수신자에게 가지 않고 `/subscribe 창원`처럼 직접 구독한 사람에게만 간다. 전북·경남은 `orgName`으로 도 자체 조례만 다룬다.
 - `src/members.json` / `src/members.js` — 전주시의회 의원 36명 프로필(정당·선거구·소속위원회 등) +
   이름/지역구 검색 헬퍼. `scripts/scrapeMembers.mjs`로 로컬 생성(아래 참고).
@@ -93,7 +93,8 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 
 1. **지역 코드**: 법제처 API에서 `org=6480000`과 `org=6480000&sborg=5670000`이 각각 경상남도·창원시 조례를
    반환하는지, `totalCnt`가 상식적인 수인지 확인한다. 코드가 틀려 0건이 와도 오류 없이 기준선이 완료된다.
-   창원 결과가 이상하면 전주와 같은 방식(`sborg` 대신 `query: '창원시'`)으로 바꾼다.
+   전주(`sborg=4641000`)와 완주(`sborg=4721000`)는 아래 "시군 코드 확인"을 따른다. 결과가 이상한 시군은 조례명 검색
+   (`sborg` 대신 `query: '창원시'`)으로 바꾼다. 이름에 시군 이름이 없는 조례는 놓치지만 알림이 끊기지는 않는다.
 2. **리다이렉트**: `https://www.law.go.kr/DRF/...`가 다른 주소로 리다이렉트되는지 확인한다. Cloudflare는
    리다이렉트도 외부 요청으로 세지만 예산 집계에는 잡히지 않는다. 리다이렉트된다면 최종 주소를 직접 호출하도록
    고치거나 `MAX_EXTERNAL_REQUESTS`를 20 정도로 낮춘다.
@@ -102,7 +103,19 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
    `LIST_MAX_PAGES`를 3 정도로 낮춘다.
 
 배포 후에는 `GET /status`에서 `scan`(항목별 진행 페이지), `baselines`(완료 시각), `lastRun.requests`(사용한 요청 수)를
-보고, 기준선이 끝나면 `trackedOrdinances`가 네 항목의 `totalCnt` 합과 비슷한지 확인한다.
+보고, 기준선이 끝나면 `trackedOrdinances`가 다섯 항목의 `totalCnt` 합과 비슷한지 확인한다.
+
+**시군 코드 확인** (전주 `4641000`, 완주 `4721000`은 법제처 API로 확인하지 않은 값이다). 코드가 틀리면 전주 알림이 오류 없이 끊기므로
+배포 직후 `POST /admin/run-monitor`를 한 번 실행하고 본다:
+
+1. `GET /status`의 `scan["전주시 전체 조례"].totalPages`와 `scan["완주군 전체 조례"].totalPages`(100건 단위).
+   0이면 없는 코드다. 전북 항목의 `totalPages`와 같으면 `sborg`가 무시돼 도 전체가 온 것이다. 둘 다 아니면 다음을 본다.
+   `lastRun.failedItems`에 그 항목이 있으면 조회 실패이므로 판단하지 말고 다시 실행한다.
+2. `GET /api/recent?region=완주`의 모든 `orgName`이 완주군인지 본다. 최근 90일 공포분이 없으면 비어 있을 수 있다.
+3. `GET /api/recent?region=전주`의 모든 `orgName`이 전주시인지 본다. 전환 전 기록이 남아 있으므로 전주시 조례가 보인다는 것만으로는
+   코드가 맞다는 증거가 안 된다. 다른 기관이 섞였는지와, 조례명에 "전주시"가 없는 조례가 새로 보이는지를 확인한다.
+
+코드가 틀렸으면 `src/config.js`의 그 항목을 `query`로 되돌려 다시 배포한다. 이때도 기준선은 무음으로 다시 잡힌다.
 
 조문 비교 저장은 배포 후 실제 개정 알림이 왔을 때 확인한다:
 
@@ -185,7 +198,7 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 |---|---|---|
 | `GET /` | 없음 | 알림 동작 원리 설명 페이지 (HTML) |
 | `GET /how`, `GET /how/` | 없음 | `/`로 리다이렉트 (301, 예전 주소 호환) |
-| `GET /recent` | 없음 | 최근 변경된 조례 목록 (HTML, 공포일자 최신순 최대 100건). `?region=전북\|전주\|경남\|창원`, 없으면 전체 |
+| `GET /recent` | 없음 | 최근 변경된 조례 목록 (HTML, 공포일자 최신순 최대 100건). `?region=전북\|전주\|경남\|창원\|완주`, 없으면 전체 |
 | `GET /api/recent` | 없음 | 위 목록의 JSON. `region` 동일, 모르는 지역은 400. `kind`: `new`(신규 감지) / `amended`(개정 감지) / `recent`(최근 공포, `detectedAt`은 `null`). 항목마다 상세 조회용 `id`와 `comparison: { status, articleCount }`가 있고 조문 전문은 없다. `meetings`는 관련 회의 배열(`meeting`·`date`·`billTitle`·`proposer`·`result`·`url`)로, 전주 외 지역이나 확실하지 않은 경우 빈 배열. `why`는 회의록 요약 `{ reasonFound, proposal, review }`로 문장마다 `text`와 `sources`(`speaker`·`meeting`·`date`·`url`)가 있고, 요약이 없으면 `null` |
 | `GET /api/recent/:id` | 없음 | 변경 한 건의 상세 JSON. `comparison.articles`에 조문별 `type`·`preview`·`before`·`after`. `status` 값은 `ARCHITECTURE.md` 2.5 참고. 없는 `id`는 404 |
 | `GET /recent/:id` | 없음 | 위 상세의 HTML (조문 비교 페이지) |

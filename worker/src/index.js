@@ -35,7 +35,7 @@ export default {
       return Response.redirect(`${url.origin}/`, 301);
     }
 
-    // 최근 변경된 조례 (?region=전북|전주|경남|창원, 없으면 전체)
+    // 최근 변경된 조례 (?region=전북|전주|경남|창원|완주, 없으면 전체)
     if (/^\/(api\/)?recent\/?$/.test(url.pathname) && request.method === 'GET') {
       const isApi = url.pathname.startsWith('/api/');
       const regions = regionNames(config.watchList);

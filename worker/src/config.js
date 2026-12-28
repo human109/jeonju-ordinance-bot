@@ -18,7 +18,7 @@ export default {
       name: '전주시 전체 조례',
       region: '전주',
       org: '6540000',
-      query: '전주시',
+      sborg: '4641000', // 조례명 검색(query)은 이름에 '전주시'가 없는 조례를 놓친다
       knd: '30001',
       display: 50,
     },
@@ -36,6 +36,16 @@ export default {
       region: '창원',
       org: '6480000',
       sborg: '5670000',
+      knd: '30001',
+      display: 50,
+      optIn: true,
+    },
+    // 새 지역은 맨 뒤에 넣는다. `/subscribe 번호`의 번호가 이 순서다.
+    {
+      name: '완주군 전체 조례',
+      region: '완주',
+      org: '6540000',
+      sborg: '4721000',
       knd: '30001',
       display: 50,
       optIn: true,

@@ -19,8 +19,14 @@ const { createSqlStore, ensureMonitorSchema } = await import('./src/sqlStore.js'
 const { renderRecentPage } = await import('./src/recent.js');
 
 const deployedWatchList = config.watchList;
+/** 완주를 추가하고 전주를 sborg로 바꾸기 전의 배포 설정 (전주는 조례명 검색). */
+const previousWatchList = deployedWatchList.filter((item) => item.region !== '완주').map((item) => {
+  if (item.region !== '전주') return item;
+  const { sborg, ...rest } = item;
+  return { ...rest, query: '전주시' };
+});
 /** 기관명 필터(orgName)를 넣기 전의 배포 설정. 2026-12-25 사고는 이 설정에서 일어났다. */
-const unfilteredWatchList = deployedWatchList.map(({ orgName, ...item }) => item);
+const unfilteredWatchList = previousWatchList.map(({ orgName, ...item }) => item);
 const world = createFakeWorld();
 let env;
 let agent;
@@ -134,8 +140,9 @@ test('로컬 새 형식 state.json(__meta 포함)을 이관하면 기준선과 �
   assert.equal(agent.sql`SELECT COUNT(*) AS n FROM ordinance_state WHERE item_key = '__meta'`[0].n, 0);
 });
 
-// --- 실제 배포 설정 (전북·전주·경남·창원) ---
-const [JEONBUK, JEONJU, GYEONGNAM, CHANGWON] = ['6540000', '6540000/전주시', '6480000', '6480000/5670000'];
+// --- 실제 배포 설정 (전북·전주·경남·창원·완주) ---
+const [JEONBUK, JEONJU, GYEONGNAM, CHANGWON, WANJU] = ['6540000', '6540000/4641000', '6480000', '6480000/5670000', '6540000/4721000'];
+const JEONJU_BY_QUERY = '6540000/전주시'; // previousWatchList의 전주 항목
 const bulk = (count, prefix, org) => Array.from({ length: count }, (_, i) => world.ordinance({
   serial: `${prefix}${10000 + i}`, title: `${org} 조례 ${i}`, org, date: String(20251231 - i), no: String(90000 - i),
 }));
@@ -145,12 +152,14 @@ const useDeployedConfig = () => {
   world.list[JEONJU] = bulk(700, 'jj', '전주시');
   world.list[GYEONGNAM] = bulk(3000, 'gn', '경상남도');
   world.list[CHANGWON] = bulk(600, 'cw', '창원시');
+  world.list[WANJU] = bulk(600, 'wj', '전북특별자치도 완주군');
+  world.list[JEONJU_BY_QUERY] = world.list[JEONJU];
 };
 const command = (chatId, text) => agent.handleTelegramUpdate({ message: { text, chat: { id: chatId } } });
 const lastReply = () => world.sent.at(-1).text;
 const seedAll = async () => { for (let i = 0; i < 12; i++) await agent.monitor(); };
 
-test('배포 설정: 네 지역 기준선을 기본값으로 실행당 45건 이하로 나눠 수집하고 알림은 없다', async () => {
+test('배포 설정: 다섯 지역 기준선을 기본값으로 실행당 45건 이하로 나눠 수집하고 알림은 없다', async () => {
   useDeployedConfig();
   const done = [];
   for (let i = 0; i < 12; i++) {
@@ -158,11 +167,11 @@ test('배포 설정: 네 지역 기준선을 기본값으로 실행당 45건 이
     done.push(...(await agent.monitor()).baselined);
     assert.ok(world.requests() - before <= 45, `${world.requests() - before}건`);
   }
-  assert.equal(done.length, 4);
+  assert.equal(done.length, 5);
   assert.equal(world.attempts.length, 0);
   assert.equal(agent.getStatus().baselineDone, true);
-  const changwon = world.listCalls.find((c) => c.sborg);
-  assert.deepEqual([changwon.org, changwon.sborg], ['6480000', '5670000']);
+  const cities = new Set(world.listCalls.filter((c) => c.sborg || c.query).map((c) => [c.org, c.sborg, c.query].join('/')));
+  assert.deepEqual([...cities].sort(), ['6480000/5670000/', '6540000/4641000/', '6540000/4721000/']);
 });
 
 test('배포 설정: 수신자가 많은 알림이 몰려도 기본 한도 45건을 넘지 않는다', async () => {
@@ -185,9 +194,9 @@ const useBurst = async ({ jeonjuCount = 28, othersCount = 75 } = {}) => {
   useDeployedConfig();
   config.watchList = unfilteredWatchList;
   const withId = (o) => ({ ...o, 자치법규ID: `L${o.자치법규일련번호}` });
-  const jeonju = world.list[JEONJU].map(withId);
+  const jeonju = world.list[JEONJU_BY_QUERY].map(withId);
   const others = world.list[JEONBUK].map(withId);
-  world.list[JEONJU] = jeonju;
+  world.list[JEONJU_BY_QUERY] = jeonju;
   world.list[JEONBUK] = [...jeonju, ...others].sort((a, b) => b.공포일자.localeCompare(a.공포일자));
   await seedAll();
   assert.equal(world.sent.length, 0, '기준선이 끝난 직후의 실행은 알리지 않는다');
@@ -197,7 +206,7 @@ const useBurst = async ({ jeonjuCount = 28, othersCount = 75 } = {}) => {
   const replaced = new Set([...jeonjuNew, ...othersNew].map((o) => o.자치법규ID));
   const rest = (list) => list.filter((o) => !replaced.has(o.자치법규ID));
   world.list[JEONBUK] = [...othersNew, ...jeonjuNew, ...rest(world.list[JEONBUK])];
-  world.list[JEONJU] = [...jeonjuNew, ...rest(jeonju)];
+  world.list[JEONJU_BY_QUERY] = [...jeonjuNew, ...rest(jeonju)];
 };
 const pendingAlerts = () => Object.values(agent.getStatus().scan).reduce((sum, s) => sum + s.pendingAlerts, 0);
 const messageKeys = () => world.sent.map((m) => `${m.chat_id}|${/<b>조례명<\/b>: (.*)/.exec(m.text)[1]}`);
@@ -251,7 +260,7 @@ test('사고 재현: 11시 실행은 전북 조회가 실패해 대기열의 남
 
   env.ARTICLE_BACKFILL_LIMIT = '10';
   const lists = world.list;
-  world.list = { [JEONJU]: lists[JEONJU] };
+  world.list = { [JEONJU_BY_QUERY]: lists[JEONJU_BY_QUERY] };
   const eleven = await agent.monitor();
   const { requests, checked, changes, alertsSent, alertsDeferred, pendingChanges, failedItems } = eleven;
   assert.deepEqual({ used: requests.used, checked, changes, alertsSent, alertsDeferred, pendingChanges },
@@ -304,7 +313,7 @@ test('필터 배포: 전북 80건, 전주 25건이 밀린 상태에서 배포하
   const history = agent.sql`SELECT COUNT(*) AS n FROM ordinance_changes WHERE kind <> 'recent'`[0].n;
   const before = world.sent.length;
 
-  config.watchList = deployedWatchList;
+  config.watchList = previousWatchList;
   const first = await agent.monitor();
   assert.ok(first.requests.used <= 45);
   assert.deepEqual(first.baselined, []);
@@ -343,7 +352,7 @@ test('/admin/skip-pending: 관리자만 쓸 수 있고, 밀린 알림만 보내�
   assert.equal((await post('/admin/skip-pending', { 'x-admin-key': 'webhook-value' })).status, 403);
   assert.ok(pendingAlerts() > 0);
   const before = world.sent.length;
-  world.list[JEONJU].unshift(world.ordinance({ serial: 'fresh', title: '방금 공포된 조례', org: '전주시', date: '20261225' }));
+  world.list[JEONJU_BY_QUERY].unshift(world.ordinance({ serial: 'fresh', title: '방금 공포된 조례', org: '전주시', date: '20261225' }));
   const summary = await (await post('/admin/skip-pending', { 'x-admin-key': 'admin-value' })).json();
   assert.equal(summary.changesSkipped, 93);
   assert.equal(pendingAlerts(), 0);
@@ -380,17 +389,17 @@ test('구독 명령: 지역 이름으로 구독하고 그 지역만 받는다', 
   assert.match(lastReply(), /해지/);
 });
 
-test('기존 all 구독자는 전북·전주 구독으로 이관되고, 새 all 구독은 네 지역 모두를 뜻한다', async () => {
+test('기존 all 구독자는 전북·전주 구독으로 이관되고, 새 all 구독은 다섯 지역 모두를 뜻한다', async () => {
   config.watchList = deployedWatchList;
   agent.importLegacyState({ subscribers: { all: ['5'] } });
   await command(5, '/subscribe');
-  assert.match(lastReply(), /✅ 1\. 전북[^\n]*\n✅ 2\. 전주[^\n]*\n3\. 경상남도[^\n]*\n4\. 창원시/);
+  assert.match(lastReply(), /✅ 1\. 전북[^\n]*\n✅ 2\. 전주[^\n]*\n3\. 경상남도[^\n]*\n4\. 창원시[^\n]*\n5\. 완주군/);
   await command(5, '/unsubscribe 전북');
   assert.match(lastReply(), /해지/);
   await command(6, '/subscribe all');
   const keys = (id) => agent.sql`SELECT item_key FROM subscriptions WHERE chat_id = ${id}`.map((r) => r.item_key).sort();
   assert.deepEqual(keys('5'), ['전주시 전체 조례']);
-  assert.equal(keys('6').length, 4);
+  assert.equal(keys('6').length, 5);
   await command(6, '/unsubscribe all');
   assert.deepEqual(keys('6'), []);
 });
@@ -399,6 +408,9 @@ test('/ 안내에 지역 선택 구독 방법이 있다', async () => {
   const html = await (await worker.fetch(new Request('https://worker.test/'), env)).text();
   assert.match(html, /창원/);
   assert.match(html, /\/subscribe 창원/);
+  assert.match(html, /전북특별자치도·전주시·경상남도·창원시·완주군별로/);
+  assert.match(html, /경남·창원·완주는 직접 구독한 사람에게만/);
+  assert.match(html, /전북·전주·경남·창원·완주 중에서/);
 });
 
 test('수집 도중의 로컬 state.json을 이관하면 진행 위치부터 이어받는다', async () => {
@@ -423,7 +435,7 @@ const change = (fields) => ({
   ordinanceKey: `id:${fields.title}`, promKey: `${fields.promDate}-1`, orgName: '전주시', kind: 'new', revision: '',
   promNo: '1', url: 'https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=1', detectedAt: '2026-01-31T16:30:00.000Z', ...fields,
 });
-const [JB, JJ, GN, CW] = deployedWatchList.map((w) => w.name);
+const [JB, JJ, GN, CW, WJ] = deployedWatchList.map((w) => w.name);
 const seedChanges = (byItem) => {
   config.watchList = deployedWatchList;
   agent.getStatus(); // 테이블 생성
@@ -431,6 +443,125 @@ const seedChanges = (byItem) => {
   for (const [itemKey, changes] of Object.entries(byItem)) store.addChanges(itemKey, changes.map(change));
   return store;
 };
+
+// --- 완주 추가, 전주 sborg 전환 ---
+const cityOrdinance = (org, serial, title, date, extra = {}) => world.ordinance({ serial, title, org, date, ...extra });
+const JEONJU_ORG = '전북특별자치도 전주시';
+const WANJU_ORG = '전북특별자치도 완주군';
+const labelOf = (m) => /\] (.*?)<\/b>/.exec(m.text)[1];
+
+/** 이전 설정으로 기준선이 끝난 운영 상태. 전주에는 조례명에 '전주시'가 없어 검색에 안 잡히던 조례 150건이 더 있다. */
+const usePreviousDeployment = async () => {
+  useDeployedConfig();
+  config.watchList = previousWatchList;
+  const named = world.list[JEONJU_BY_QUERY];
+  const unnamed = [
+    cityOrdinance(JEONJU_ORG, 'plain-recent', '한옥마을 보전 조례', daysAgo(20)),
+    ...Array.from({ length: 149 }, (_, i) => cityOrdinance(JEONJU_ORG, `plain${i}`, `이름 없는 조례 ${i}`, String(20251231 - i * 4))),
+  ];
+  world.list[JEONJU] = [...named, ...unnamed].sort((a, b) => b.공포일자.localeCompare(a.공포일자));
+  world.list[WANJU] = [
+    cityOrdinance(WANJU_ORG, 'wj-new', '완주군 최근 조례', daysAgo(5)),
+    cityOrdinance(WANJU_ORG, 'wj-90', '완주군 90일 전 조례', daysAgo(89)),
+    cityOrdinance(WANJU_ORG, 'wj-old', '완주군 오래된 조례', daysAgo(95)),
+    ...world.list[WANJU],
+  ];
+  await seedAll();
+  assert.equal(agent.getStatus().baselineDone, true);
+  assert.equal(world.attempts.length, 0);
+};
+
+test('완주 추가: 기존 조례는 알리지 않고 기준선만 잡으며, 최근 90일 공포분은 /recent 완주에 채워진다', async () => {
+  await usePreviousDeployment();
+  await command(7, '/subscribe all');
+  world.sent.length = 0;
+  world.attempts.length = 0;
+  config.watchList = deployedWatchList;
+  await command(8, '/subscribe 완주');
+  assert.match(lastReply(), /완주군 전체 조례/);
+  world.attempts.length = 0;
+  await seedAll();
+  assert.equal(world.attempts.length, 0);
+  assert.ok(agent.getStatus().baselines[WJ]);
+  const { items } = await api(`/api/recent${at('완주')}`);
+  assert.deepEqual(items.map((i) => [i.title, i.kind, i.orgName, i.regions]), [
+    ['완주군 최근 조례', 'recent', WANJU_ORG, ['완주']], ['완주군 90일 전 조례', 'recent', WANJU_ORG, ['완주']],
+  ]);
+
+  // 기준선 뒤의 새 조례는 완주를 직접 구독한 사람만 받는다 (기본 수신자와 이전 all 구독자는 받지 않는다)
+  world.sent.length = 0;
+  world.list[WANJU].unshift(cityOrdinance(WANJU_ORG, 'wj-next', '완주군 새 조례', daysAgo(0)));
+  world.list[JEONBUK].unshift(cityOrdinance(WANJU_ORG, 'wj-next', '완주군 새 조례', daysAgo(0)));
+  await agent.monitor();
+  assert.deepEqual(world.sent.map((m) => [String(m.chat_id), labelOf(m)]), [['8', WJ]]);
+});
+
+test('전주 sborg 전환: 기준선을 무음으로 다시 잡고 다른 항목의 기준선과 전주 구독은 그대로다', async () => {
+  await usePreviousDeployment();
+  await command(7, '/subscribe 전주');
+  world.attempts.length = 0;
+  const before = agent.getStatus().baselines;
+  config.watchList = deployedWatchList;
+  const baselined = [];
+  for (let i = 0; i < 12; i++) {
+    const summary = await agent.monitor();
+    baselined.push(...summary.baselined);
+    assert.ok(summary.requests.used <= 45);
+    assert.deepEqual([summary.changes, summary.pendingChanges], [0, 0]);
+  }
+  assert.equal(world.attempts.length, 0, '이름에 전주시가 없던 기존 조례 150건도 알리지 않는다');
+  assert.deepEqual(baselined.sort(), [WJ, JJ].sort());
+  const after = agent.getStatus().baselines;
+  for (const key of [JB, GN, CW]) assert.equal(after[key], before[key]);
+  const saved = agent.sql`SELECT scope FROM item_baselines WHERE item_key = ${JJ}`[0].scope;
+  assert.deepEqual(JSON.parse(saved), ['6540000', '4641000', '', '30001', '']);
+  assert.ok(titles(await api(`/api/recent${at('전주')}`)).includes('한옥마을 보전 조례'));
+
+  world.sent.length = 0;
+  world.list[JEONJU].unshift(cityOrdinance(JEONJU_ORG, 'plain-new', '덕진공원 관리 조례', daysAgo(0)));
+  await agent.monitor();
+  assert.deepEqual(world.sent.map((m) => [String(m.chat_id), labelOf(m)]).sort(), [['7', JJ], ['chat_a', JJ]]);
+  assert.match(world.sent[0].text, /덕진공원 관리 조례/);
+});
+
+test('전주 sborg 전환: 밀린 알림과 기존 조례의 개정은 전환 첫 실행에서 알리고, 전환 직전에 올라온 새 조례는 /recent에만 남는다', async () => {
+  await usePreviousDeployment();
+  const add = (o) => { for (const key of [JEONJU, JEONJU_BY_QUERY]) world.list[key] = [o, ...world.list[key].filter((x) => x.자치법규일련번호 !== o.자치법규일련번호)]; };
+  add(cityOrdinance(JEONJU_ORG, 'waiting', '전주시 밀린 조례', daysAgo(1)));
+  world.failChats.add('chat_a');
+  await agent.monitor();
+  assert.equal(world.sent.length, 0);
+  world.failChats.clear();
+
+  config.watchList = deployedWatchList;
+  add({ ...world.list[JEONJU].find((o) => o.자치법규일련번호 === 'jj10005'), 공포일자: daysAgo(0), 공포번호: '2' });
+  add(cityOrdinance(JEONJU_ORG, 'gap', '전주시 전환 직전 조례', daysAgo(0)));
+  await seedAll();
+  const names = messageKeys().map((k) => k.split('|')[1]).sort();
+  assert.deepEqual(names, ['전주시 밀린 조례', '전주시 조례 5']);
+  assert.ok(titles(await api(`/api/recent${at('전주')}`)).includes('전주시 전환 직전 조례'));
+});
+
+test('지역 코드가 틀려 0건이 오면 /status의 totalPages가 0으로 드러난다', async () => {
+  await usePreviousDeployment();
+  config.watchList = deployedWatchList;
+  world.list[JEONJU] = [];
+  world.list[WANJU] = [];
+  await agent.monitor();
+  const { scan } = agent.getStatus();
+  assert.deepEqual([scan[JJ].totalPages, scan[WJ].totalPages], [0, 0]);
+  assert.ok(scan[JB].totalPages > 0);
+});
+
+test('배포 설정: 다섯 항목 모두 뒤 페이지가 많아도 평소 40건이고, 5건은 여유로 남는다', async () => {
+  useDeployedConfig();
+  await seedAll();
+  const before = world.requests();
+  const { requests, alertsSent } = await agent.monitor();
+  assert.equal(alertsSent, 0);
+  assert.equal(requests.used, 5 + 5 * 5 + 10);
+  assert.equal(world.requests() - before, requests.used, '집계와 실제 요청 수가 같다');
+});
 
 test('/recent: 기록이 없어도 안내 문구와 함께 열린다', async () => {
   config.watchList = deployedWatchList;
@@ -445,7 +576,7 @@ test('/recent: 기록이 없어도 안내 문구와 함께 열린다', async () 
 
 test('/recent: 감지부터 페이지까지 이어지고, 페이지 조회는 외부 요청을 하지 않는다', async () => {
   config.watchList = deployedWatchList;
-  for (const key of [JEONBUK, JEONJU, GYEONGNAM, CHANGWON]) world.list[key] = [];
+  for (const key of [JEONBUK, JEONJU, GYEONGNAM, CHANGWON, WANJU]) world.list[key] = [];
   world.list[JEONJU] = [world.ordinance({ serial: '1', title: '공포된 조례', date: daysAgo(30) })];
   await agent.monitor();
   world.list[JEONJU] = [world.ordinance({ serial: '2', title: '감지된 조례', date: daysAgo(1) }), ...world.list[JEONJU]];
@@ -477,15 +608,16 @@ test('/recent: 지역 필터는 해당 지역만 보여주고 고른 지역을 �
   seedChanges({
     [JB]: [{ title: '전북 것', promDate: '20260101' }], [JJ]: [{ title: '전주 것', promDate: '20260102' }],
     [GN]: [{ title: '경남 것', promDate: '20260103' }], [CW]: [{ title: '창원 것', promDate: '20260104' }],
+    [WJ]: [{ title: '완주 것', promDate: '20260105' }],
   });
-  for (const region of ['전북', '전주', '경남', '창원']) {
+  for (const region of ['전북', '전주', '경남', '창원', '완주']) {
     assert.deepEqual(titles(await api(`/api/recent${at(region)}`)), [`${region} 것`]);
     const html = await page(`/recent${at(region)}`);
     assert.match(html, new RegExp(`aria-current="page">${region}</a>`));
     assert.equal(html.split('<li class="change">').length - 1, 1);
   }
-  assert.deepEqual(titles(await api('/api/recent')), ['창원 것', '경남 것', '전주 것', '전북 것']);
-  assert.equal((await api(`/api/recent${at('전체')}`)).items.length, 4);
+  assert.deepEqual(titles(await api('/api/recent')), ['완주 것', '창원 것', '경남 것', '전주 것', '전북 것']);
+  assert.equal((await api(`/api/recent${at('전체')}`)).items.length, 5);
   assert.match(await page('/recent'), /aria-current="page">전체<\/a>/);
 });
 
@@ -496,7 +628,7 @@ test('/recent: 모르는 지역은 페이지에서는 전체를 보여주고 API
   assert.doesNotMatch(html, /<script/);
   const res = await get(`/api/recent${at('부산')}`);
   assert.equal(res.status, 400);
-  assert.deepEqual((await res.json()).regions, ['전북', '전주', '경남', '창원']);
+  assert.deepEqual((await res.json()).regions, ['전북', '전주', '경남', '창원', '완주']);
 });
 
 test('/recent: 두 지역에 걸린 조례는 한 번만 보여주고, 어느 지역에서 보든 감지된 구분을 따른다', async () => {
@@ -627,7 +759,7 @@ test('/recent: 요약 값을 이스케이프하고, 이유를 못 찾았으면 �
 /** 실제 감지 흐름으로 전주시 개정 1건과 비교를 만든다. */
 const detectAmendment = async (before, after) => {
   config.watchList = deployedWatchList;
-  for (const key of [JEONBUK, JEONJU, GYEONGNAM, CHANGWON]) world.list[key] = [];
+  for (const key of [JEONBUK, JEONJU, GYEONGNAM, CHANGWON, WANJU]) world.list[key] = [];
   world.list[JEONJU] = [world.ordinance({ serial: '1', title: '바뀐 조례', ordinId: 'L1', date: daysAgo(30) })];
   world.articles['1'] = before;
   await agent.monitor();
