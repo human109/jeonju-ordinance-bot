@@ -64,14 +64,20 @@ function scopeOf(item) {
   return JSON.stringify([item.org, item.sborg, item.query, item.knd, item.search].map((v) => String(v ?? '')));
 }
 
+/** 저장할 식별 기록. title, promDate는 판정에 쓰지 않고 Worker의 조례 검색에만 쓴다. */
 function toRecord(ordinance) {
   return {
     serial: ordinance.id,
     promKey: promKeyOf(ordinance),
     ordinId: ordinance.ordinId || '',
     nameKey: nameKeyOf(ordinance),
+    title: ordinance.title || '',
+    promDate: ordinance.promDate || '',
   };
 }
+
+/** 변경 판정에 쓰는 값이 저장된 기록과 모두 같은지. */
+const sameIdentity = (known, record) => ['promKey', 'ordinId', 'nameKey'].every((key) => known[key] === record[key]);
 
 /**
  * 공개 페이지(/recent)에 보여줄 변경 기록.
@@ -197,7 +203,8 @@ function classify(ordinance, { item, mode, boundary, records, page, rank, confir
   if (known) {
     if (known.promKey !== promKey) return { type: 'change', previous: known };
     const record = toRecord(ordinance);
-    return record.ordinId !== known.ordinId || record.nameKey !== known.nameKey ? { type: 'silent' } : null;
+    // 제목 없이 저장된 이전 기록은 여기서 무음으로 채워진다.
+    return sameIdentity(known, record) && known.title === record.title ? null : { type: 'silent' };
   }
 
   const isNew = confirmed || mode === 'normal'
@@ -525,8 +532,9 @@ export async function runMonitor({ watchList, store, lawOc, token, recipientsFor
       const wanted = inScope(item, ordinance);
       if (!wanted && !isRetry) {
         // 알리지도 /recent에 남기지도 않는다. 나중에 필터를 꺼도 신규로 쏟아지지 않도록 기록만 한다.
+        // 검색에도 나오지 않으므로 제목만 채우려고 다시 쓰지는 않는다 (Free 플랜의 일일 행 쓰기 한도).
         const [known, record] = [records.get(ordinance.id), toRecord(ordinance)];
-        if (!known || Object.keys(record).some((key) => known[key] !== record[key])) silent.push(record);
+        if (!known || !sameIdentity(known, record)) silent.push(record);
         return;
       }
       const result = classify(ordinance, {

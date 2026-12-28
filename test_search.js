@@ -100,7 +100,17 @@ async function runSearchTest() {
     };
 
     // 3. Start Listener
-    await startTelegramListener('test_bot_token', 'test_oc_key');
+    const logLines = [];
+    const originalLog = console.log;
+    console.log = (...args) => { logLines.push(args.join(' ')); originalLog(...args); };
+    try {
+      await startTelegramListener('test_bot_token', 'test_oc_key');
+    } finally {
+      console.log = originalLog;
+    }
+    if (logLines.some((line) => line.includes('98765') && line.includes('청소년'))) {
+      throw new Error('FAIL: The search term is logged together with the chat ID!');
+    }
 
     // 4. Verify results
     console.log('\n--- Verifying Search Results ---');

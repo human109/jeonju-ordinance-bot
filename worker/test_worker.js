@@ -74,6 +74,16 @@ defineReliabilityTests({
   async savedPromKey(itemKey, serial) {
     return agent.sql`SELECT prom_key FROM ordinance_state WHERE item_key = ${itemKey} AND ordinance_id = ${serial}`[0]?.prom_key;
   },
+  async savedTitle(itemKey, serial) {
+    return { ...agent.sql`SELECT title, prom_date AS promDate FROM ordinance_identity WHERE item_key = ${itemKey} AND ordinance_id = ${serial}`[0] };
+  },
+  async clearTitles() { agent.sql`UPDATE ordinance_identity SET title = '', prom_date = ''`; },
+  async countRecordWrites(run) {
+    const lastRow = () => agent.sql`SELECT MAX(rowid) AS id FROM ordinance_identity`[0].id; // INSERT OR REPLACE는 새 rowid를 쓴다
+    const before = lastRow();
+    await run();
+    return lastRow() - before;
+  },
   async savedSnapshot(serial) {
     const row = agent.sql`SELECT snapshot FROM article_snapshots WHERE ordinance_id = ${serial}`[0];
     return row && JSON.parse(row.snapshot);
@@ -173,6 +183,17 @@ test('배포 설정: 다섯 지역 기준선을 기본값으로 실행당 45건 
   assert.equal(agent.getStatus().baselineDone, true);
   const cities = new Set(world.listCalls.filter((c) => c.sborg || c.query).map((c) => [c.org, c.sborg, c.query].join('/')));
   assert.deepEqual([...cities].sort(), ['6480000/5670000/', '6540000/4641000/', '6540000/4721000/']);
+});
+
+test('검색용 제목: 기준선이 끝난 배포에 컬럼이 추가되면 순환 점검 한 바퀴에 모두 채우고, 알림과 요청 수는 그대로다', async () => {
+  useDeployedConfig(); // 가장 큰 항목이 30페이지. 실행당 뒤 페이지 5장이므로 6회
+  await seedAll();
+  agent.sql`UPDATE ordinance_identity SET title = '', prom_date = ''`;
+  const left = () => agent.sql`SELECT COUNT(*) AS n FROM ordinance_identity WHERE title = ''`[0].n;
+  let runs = 0;
+  for (; left() > 0 && runs < 20; runs++) assert.ok((await agent.monitor()).requests.used <= 40);
+  assert.ok(runs <= 7, `${runs}회`); // 도는 도중에 시작하면 한 번 더 걸릴 수 있다
+  assert.equal(world.attempts.length, 0);
 });
 
 test('배포 설정: 수신자가 많은 알림이 몰려도 기본 한도 45건을 넘지 않는다', async () => {
@@ -886,6 +907,7 @@ test('/search 답장 링크에 API 키가 없다', async () => {
   env.LAW_OC = 'fake-oc-value';
   config.watchList = [{ name: '항목', org: '1' }];
   world.list['1'] = [{ ...world.ordinance({ serial: '77' }), 자치법규상세링크: '/DRF/lawService.do?OC=fake-oc-value&target=ordin&MST=77&type=HTML' }];
+  await agent.monitor();
   await command(1, '/search 조례');
   assert.match(lastReply(), /href="https:\/\/www\.law\.go\.kr\/LSW\/ordinInfoP\.do\?ordinSeq=77"/);
   assert.doesNotMatch(lastReply(), /OC=|fake-oc-value/);

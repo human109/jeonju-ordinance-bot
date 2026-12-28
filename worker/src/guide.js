@@ -1,4 +1,6 @@
-// /와 /recent가 함께 쓰는 색, 글꼴, 여백.
+import { escapeHtml } from './format.js';
+
+// /, /recent, /search가 함께 쓰는 색, 글꼴, 여백.
 export const BASE_CSS = `  :root {
     --bg: #f7f8fa; --card: #ffffff; --text: #1c2330; --muted: #5d6778;
     --line: #dde2ea; --accent: #2563eb; --accent-bg: #e8f0fe;
@@ -28,7 +30,20 @@ export const BASE_CSS = `  :root {
   .tag.new { background: var(--new-bg); color: var(--new); }
   .tag.amend { background: var(--amend-bg); color: var(--amend); }
   footer { margin-top: 40px; color: var(--muted); font-size: .88rem; }
+  .search { display: flex; gap: 8px; margin: 16px 0; }
+  .search input {
+    flex: 1; min-width: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--card); color: var(--text); font: inherit;
+  }
+  .search button { padding: 10px 20px; border: 0; border-radius: 8px; background: var(--accent-bg); color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
 `;
+
+/** /search로 보내는 검색창. 글자 수 제한은 search.js와 같아야 한다. region이 있으면 그 지역을 유지한다. */
+export const renderSearchForm = ({ q = '', region = '' } = {}) => `<form class="search" action="/search" method="get" role="search">
+    <input type="search" name="q" aria-label="조례명 검색" placeholder="조례명 검색 (예: 주차장, 유기견)" required minlength="2" maxlength="50" value="${escapeHtml(q)}">${
+  region ? `<input type="hidden" name="region" value="${escapeHtml(region)}">` : ''}
+    <button type="submit">검색</button>
+  </form>`;
 
 // Static explainer page served at GET / — how an ordinance change becomes a Telegram alert.
 export const GUIDE_HTML = `<!doctype html>
@@ -83,7 +98,7 @@ ${BASE_CSS}
 <main>
   <h1>조례 알림은 어떻게 텔레그램으로 오나요?</h1>
   <p class="lead">조례가 새로 만들어지거나 고쳐지면, 사람이 확인하지 않아도 매시간 자동으로 감지해서 어떤 조문이 바뀌었는지까지 텔레그램으로 보내줍니다.</p>
-  <p><a href="/recent">최근 변경된 조례 보기 →</a></p>
+  <p><a href="/recent">최근 변경된 조례 보기 →</a> · <a href="/search">조례 검색 →</a></p>
 
   <h2>한눈에 보기</h2>
   <div class="card">
@@ -168,7 +183,7 @@ ${BASE_CSS}
       <tr><th>알림 지연</th><td>보통 최대 약 1시간입니다. 법제처에 공포 정보가 올라온 뒤 다음 정각 점검에서 감지됩니다. 보낼 알림이 한꺼번에 몰리면 나머지는 다음 정각에 이어서 보냅니다.</td></tr>
       <tr><th>처음 보는 조례</th><td>스냅샷이 없으면 조문 비교 없이 기본 정보만 보냅니다.</td></tr>
       <tr><th>API 오류</th><td>조회에 실패하면 그 회차는 빈 결과로 넘어가고, 상태를 갱신하지 않아 다음 정각에 다시 시도합니다.</td></tr>
-      <tr><th>명령어</th><td><code>/search</code> 조례 검색, <code>/subscribe</code> 지역 구독, <code>/unsubscribe</code> 구독 취소, <code>/의원</code> 전주시의회 의원 정보</td></tr>
+      <tr><th>명령어</th><td><code>/search 유기견</code> 조례명 검색(5개 지역), <code>/subscribe</code> 지역 구독, <code>/unsubscribe</code> 구독 취소, <code>/의원</code> 전주시의회 의원 정보</td></tr>
     </table>
   </div>
 

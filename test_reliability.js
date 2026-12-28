@@ -43,6 +43,21 @@ defineReliabilityTests({
   async seedLegacyState(state) { await fs.writeFile('state.json', JSON.stringify(state)); },
   async seedSubscribers(subscribers) { await fs.writeFile('subscribers.json', JSON.stringify(subscribers)); },
   async savedPromKey(itemKey, serial) { return (await readJson('state.json'))[itemKey]?.[serial]; },
+  async savedTitle(itemKey, serial) {
+    const { title = '', promDate = '' } = (await readJson('state.json')).__meta.identities[itemKey][serial];
+    return { title, promDate };
+  },
+  async clearTitles() {
+    const state = await readJson('state.json');
+    for (const records of Object.values(state.__meta.identities)) for (const record of Object.values(records)) delete record.title, delete record.promDate;
+    await fs.writeFile('state.json', JSON.stringify(state));
+  },
+  async countRecordWrites(run) {
+    const before = (await readJson('state.json')).__meta.identities;
+    await run();
+    const after = (await readJson('state.json')).__meta.identities;
+    return Object.keys(after).filter((key) => JSON.stringify(after[key]) !== JSON.stringify(before[key])).length;
+  },
   async savedSnapshot(serial) { return (await readJson('articles_state.json').catch(() => ({})))[serial]; },
   async savedChanges() { return Object.values(await readJson('recent_changes.json').catch(() => ({}))); },
   async savedComparisons() { return Object.values(await readJson('change_comparisons.json').catch(() => ({}))); },

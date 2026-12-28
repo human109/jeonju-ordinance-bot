@@ -7,7 +7,7 @@ const META_KEY = '__meta';
  *
  * state.json: { [itemKey]: { [일련번호]: "공포일자-공포번호" }, __meta: {
  *   baselines:  { [itemKey]: { at, scope } },
- *   identities: { [itemKey]: { [일련번호]: { ordinId, nameKey } } },
+ *   identities: { [itemKey]: { [일련번호]: { ordinId, nameKey, title, promDate } } },
  *   deliveries: { '["chatId","조례키","공포일자-공포번호"]': 발송시각 },
  *   progress:   { [itemKey]: monitorCore.js의 newProgress() 참고 },
  *   rotation:   다음 실행에서 먼저 점검할 항목 번호,
@@ -44,16 +44,16 @@ export async function openFileStore(statePath, articlesPath, changesPath, compar
     getRecords(itemKey) {
       const identities = meta.identities[itemKey] || {};
       return new Map(Object.entries(state[itemKey] || {}).map(([serial, promKey]) => [
-        serial, { serial, promKey, ordinId: '', nameKey: '', ...identities[serial] },
+        serial, { serial, promKey, ordinId: '', nameKey: '', title: '', promDate: '', ...identities[serial] },
       ]));
     },
     putRecords(itemKey, records) {
       if (records.length === 0) return;
       const tracked = (state[itemKey] ??= {});
       const identities = (meta.identities[itemKey] ??= {});
-      for (const { serial, promKey, ordinId, nameKey } of records) {
+      for (const { serial, promKey, ordinId, nameKey, title, promDate } of records) {
         tracked[serial] = promKey;
-        identities[serial] = { ordinId, nameKey };
+        identities[serial] = { ordinId, nameKey, title, promDate };
       }
       stateDirty = true;
     },

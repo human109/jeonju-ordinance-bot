@@ -160,29 +160,13 @@ async function requestOrdinancePage(oc, queryParams, page) {
   return { totalCnt, items: cleanOrdinanceData(ordin) };
 }
 
-/**
- * Fetch latest ordinances from the Law API (law.go.kr)
- * @param {string} oc Open API Certification Key (OC ID)
- * @param {Object} queryParams Config parameters for the query
- * @returns {Promise<Object[]>} Array of cleaned ordinance objects
- */
-export async function fetchOrdinanceList(oc, queryParams = {}) {
-  try {
-    return (await requestOrdinancePage(oc, queryParams, 1)).items;
-  } catch (error) {
-    // Return empty array instead of throwing to prevent crashing the caller
-    console.error('[LawAPI] Failed to fetch ordinance list:', redactOc(error.message, oc));
-    return [];
-  }
-}
-
 const PAGE_SIZE = 100; // API maximum
 
 /**
  * Fetch one page (100 per page) of the ordinance list for the monitor. Makes
  * exactly one request and never throws: on failure `error` is set.
  * @param {string} oc
- * @param {Object} queryParams Same as fetchOrdinanceList (`display` is ignored)
+ * @param {Object} queryParams Watch item: org, sborg, query, knd, search (`display` is ignored)
  * @param {number} page 1-based page number
  * @returns {Promise<{ totalCnt: number, items: Object[], error: string|null }>}
  */
@@ -239,68 +223,5 @@ export async function fetchOrdinanceDetail(oc, ordinanceId) {
   } catch (error) {
     console.error('[LawAPI] Failed to fetch ordinance detail:', redactOc(error.message, oc));
     return null;
-  }
-}
-
-/**
- * Real-time search of ordinances (used by the /search Telegram command).
- * @param {string} oc Open API Certification Key
- * @param {string} searchTerm Search keyword
- * @param {Object} [options={}] Search options ({ watchList, limit, searchMode })
- * @returns {Promise<Object[]>} Cleaned ordinance results
- */
-export async function searchOrdinanceList(oc, searchTerm, options = {}) {
-  const limit = options.limit || 5;
-  const searchMode = options.searchMode || 1; // 1: 조례명 검색, 2: 본문 전체 검색
-  const watchList = options.watchList || [];
-
-  if (watchList.length > 0) {
-    console.log(`[LawAPI] Searching for "${searchTerm}" within ${watchList.length} configured targets (mode: ${searchMode === 2 ? 'fulltext' : 'title'})...`);
-    const allResults = [];
-
-    for (const watcher of watchList) {
-      // Fetch a large enough pool (up to 100) per target before slicing to limit,
-      // so relevant results outside the top N aren't invisible after merging.
-      const fetchCount = Math.min(100, limit * 10);
-
-      const queryParams = {
-        org: watcher.org,
-        sborg: watcher.sborg,
-        knd: watcher.knd,
-        query: searchTerm,
-        search: searchMode,
-        display: fetchCount,
-      };
-      const results = await fetchOrdinanceList(oc, queryParams);
-      allResults.push(...results);
-    }
-
-    // Sort combined results by promDate descending
-    allResults.sort((a, b) => {
-      const dateA = a.promDate || '';
-      const dateB = b.promDate || '';
-      return dateB.localeCompare(dateA);
-    });
-
-    // Deduplicate by ordinance ID, then trim to limit
-    const seenIds = new Set();
-    const uniqueResults = [];
-    for (const res of allResults) {
-      if (!seenIds.has(res.id)) {
-        seenIds.add(res.id);
-        uniqueResults.push(res);
-      }
-      if (uniqueResults.length >= limit) break;
-    }
-    return uniqueResults;
-  } else {
-    // Nationwide search — no org filter
-    console.log(`[LawAPI] Searching for "${searchTerm}" nationwide (mode: ${searchMode === 2 ? 'fulltext' : 'title'})...`);
-    const results = await fetchOrdinanceList(oc, {
-      query: searchTerm,
-      search: searchMode,
-      display: Math.min(100, limit * 10),
-    });
-    return results.slice(0, limit);
   }
 }

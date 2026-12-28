@@ -6,7 +6,7 @@ SQLite에 모든 상태를 저장하고, 크론 트리거가 매시 모니터링
 
 ## 구조
 
-- `src/index.js` — Worker 진입점. HTTP 라우팅(`/`, `/recent`, `/api/recent`, `/status`, `/telegram`, `/admin/*`) + 크론 `scheduled` 핸들러.
+- `src/index.js` — Worker 진입점. HTTP 라우팅(`/`, `/recent`, `/search`, `/api/*`, `/status`, `/telegram`, `/admin/*`) + 크론 `scheduled` 핸들러.
 - `src/councilAgent.js` — 에이전트 본체. `monitor()`(조례 변경 감지·알림), `handleTelegramUpdate()`
   (`/search`·`/subscribe`·`/unsubscribe`·`/member`(`/의원`) 명령), `importLegacyState()`(기존 JSON
   상태 이관), `getStatus()`.
@@ -14,12 +14,14 @@ SQLite에 모든 상태를 저장하고, 크론 트리거가 매시 모니터링
 - `src/sqlStore.js` — `monitorCore.js`용 SQLite 저장소.
 - `src/recent.js` — 최근 변경된 조례 페이지(`/recent`)와 상세(`/recent/:id`)의 항목별 기록 병합, HTML. 색·글꼴은 `src/guide.js`와 공유.
 - `src/regions.js` — `/recent`에 보여줄 지역과 기관명 매핑(화면 전용, 알림 설정과 별개).
-- `src/cache.js` — `/recent` 계열의 5분 메모리 캐시.
+- `src/cache.js` — `/recent`, `/search` 계열의 5분 메모리 캐시.
+- `src/search.js` / `src/searchPage.js` — 저장된 조례명 검색(웹·API·봇 공용)과 `/search` 페이지 (`ARCHITECTURE.md` 2.9).
+- `src/searchTerms.json` — 생활어 사전(예: 유기견 → 동물보호·유기동물). 낱말을 더하면 `test_search.js`가 형식을 검사한다.
 - `src/bills.json` / `src/bills.js` — 전주시의회 회의록의 조례 안건 정보와, 공포된 조례에 관련 회의를 잇는 규칙
   (`ARCHITECTURE.md` 2.6). JSON은 저장소 루트에서 `node scripts/extractBills.mjs`로 만든다.
 - `src/why.json` / `src/why.js` — 회의록을 근거로 미리 써 둔 "왜 바뀌었나" 요약과 표시 규칙 (`ARCHITECTURE.md` 2.7).
   Worker는 LLM을 부르지 않는다. 고친 뒤에는 저장소 루트에서 `node scripts/reviewWhy.mjs`를 실행한다.
-- `src/lawApi.js`, `src/telegram.js` — 레거시 소스의 이식 (axios → fetch 외 로직 동일).
+- `src/lawApi.js`, `src/telegram.js` — 레거시 소스의 이식 (axios → fetch 외 로직 동일. 실시간 검색 함수는 없다).
 - `src/config.js` — watchList (레거시 `config.json`과 동일 필드). 전북·전주·경남·창원·완주. 경남·창원·완주는 `optIn`이라
   기본 수신자에게 가지 않고 `/subscribe 창원`처럼 직접 구독한 사람에게만 간다. 전북·경남은 `orgName`으로 도 자체 조례만 다룬다.
 - `src/members.json` / `src/members.js` — 전주시의회 의원 36명 프로필(정당·선거구·소속위원회 등) +
@@ -144,6 +146,17 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
    기관명 표기가 `src/regions.js`와 다른 것이므로 `orgNames`에 추가한다. "다음 30건 더 보기"를 끝까지 눌러 본 건수가 화면의 "전체 N건"과 같은지 본다.
 3. `curl -sD - -o /dev/null <worker-url>/recent`에 `cache-control: public, max-age=…`(300 이하)가, `/status`에는 `no-store`가 있는지 본다.
 
+조례 검색은 배포 후 이렇게 확인한다:
+
+1. `GET /status`의 `search`를 본다. `ordinances`(검색되는 조례 수)가 0이 아니고, `titled`(제목이 채워진 수)가 매시 늘어 `ordinances`와
+   같아지면 끝이다. 걸리는 시간은 `scan`의 항목별 `(totalPages - 1) ÷ 5`시간 중 가장 긴 것이 기준이다. `pendingAlerts`가 100건 이상인
+   항목은 대기열이 줄 때까지 멈춘다.
+2. `/search?q=유기견`에 전주시 동물 관련 조례와 가축사육 제한 조례가 나오는지 본다. 제목이 덜 채워졌으면 띄어쓰기 없이 보인다.
+3. 봇에서 `/search 유기견`을 보내 구독 지역이 먼저 나오고 "웹에서 전체 보기" 링크가 열리는지 본다.
+4. `npx wrangler tail`의 `[Search]` 줄에 건수만 있는지 본다.
+5. 배포 직후 하루는 대시보드에서 Durable Objects 행 쓰기가 Free 한도 안인지 본다. 인덱스를 만들 때 `trackedOrdinances`만큼, 제목을
+   채울 때 다섯 지역 조례 1건당 5행 안팎(추정)을 한 번 쓴다.
+
 배포 후 1회 설정:
 
 1. **기존 상태 이관** (재베이스라인 없이 이어받기, 구독자 유지):
@@ -212,6 +225,8 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 | `GET /api/recent` | 없음 | 위 목록의 JSON. `region`·`cursor` 동일, 모르는 지역이나 잘못된 `cursor`는 400. `total`은 그 지역의 전체 건수, `nextCursor`는 다음 페이지용이며 마지막이면 `null`. `kind`: `new`(신규 감지) / `amended`(개정 감지) / `recent`(최근 공포, `detectedAt`은 `null`). 지역은 `orgName`으로 정하며 `regions`(원소 하나)와 화면 문구 `regionLabel`로 준다. 항목마다 상세 조회용 `id`와 `comparison: { status, articleCount }`가 있고 조문 전문은 없다. `meetings`는 관련 회의 배열(`meeting`·`date`·`billTitle`·`proposer`·`result`·`url`)로, 전주 외 지역이나 확실하지 않은 경우 빈 배열. `why`는 회의록 요약 `{ reasonFound, proposal, review }`로 문장마다 `text`와 `sources`(`speaker`·`meeting`·`date`·`url`)가 있고, 요약이 없으면 `null` |
 | `GET /api/recent/:id` | 없음 | 변경 한 건의 상세 JSON. `comparison.articles`에 조문별 `type`·`preview`·`before`·`after`. `status` 값은 `ARCHITECTURE.md` 2.5 참고. 없는 `id`는 404 |
 | `GET /recent/:id` | 없음 | 위 상세의 HTML (바뀐 조문, 원문 링크, 요약, 관련 회의) |
+| `GET /search` | 없음 | 조례명 검색 페이지 (HTML, 5분 캐시). `?q=`는 2~50자, `?region=`은 `/recent`와 동일 |
+| `GET /api/search` | 없음 | 위 검색의 JSON. 검색어가 짧거나 길거나 모르는 지역이면 400. `total`(전체 건수), `limit`(50), `items`(`title`·`titlePending`·`region`·`regionLabel`·`promDate`·`url`·`match`: `title`/`related`·`history`), `relatedTerms`(함께 찾은 용어), 0건일 때 `totalAllRegions`와 `hints`. `history`는 `/recent/:id`로 이어지는 변경 최대 5건이며 `why`와 `meetings`(건수)는 있을 때만 값이 있다 |
 | `GET /status` | 없음 | 상태 요약 (베이스라인 여부, 마지막 실행, 카운트) |
 | `POST /telegram` | 텔레그램 `secret_token` 헤더 | 웹훅 수신 |
 | `POST /admin/run-monitor` | `x-admin-key` | 모니터링 1회 수동 실행 (`npm run once` 대응) |

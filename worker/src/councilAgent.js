@@ -1,6 +1,5 @@
 import { Agent } from 'agents';
 import config from './config.js';
-import { searchOrdinanceList } from './lawApi.js';
 import { runMonitor } from './monitorCore.js';
 import { createSqlStore, ensureMonitorSchema } from './sqlStore.js';
 import { sendTelegramMessage } from './telegram.js';
@@ -10,7 +9,12 @@ import {
 import { escapeHtml } from './format.js';
 import { findMembers, allMembers } from './members.js';
 import { listPage, toDetail, toItems } from './recent.js';
+import { ALL, REGIONS, resolveRegion } from './regions.js';
+import { buildEntries, parseQuery, searchOrdinances } from './search.js';
+import { QUERY_ERRORS, searchHref } from './searchPage.js';
 import { speechesFor, totalSpeeches } from './speeches.js';
+
+const BOT_RESULT_LIMIT = 5;
 
 /**
  * Singleton agent holding all bot state in its SQLite storage.
@@ -27,6 +31,7 @@ import { speechesFor, totalSpeeches } from './speeches.js';
 export class CouncilAgent extends Agent {
   #schemaReady = false;
   #monitoring = false;
+  #searchEntries = null; // 검색용 조례 목록. 기록을 바꾸는 monitor()와 이관 뒤에 비운다.
   #sql = (strings, ...values) => this.sql(strings, ...values);
 
   #ensureSchema() {
@@ -111,6 +116,7 @@ export class CouncilAgent extends Agent {
       return summary;
     } finally {
       this.#monitoring = false;
+      this.#searchEntries = null;
       createSqlStore(this.#sql).clearChangeTotals(); // 정리로 줄어든 건수를 다음 /recent 조회가 다시 센다
     }
   }
@@ -120,9 +126,10 @@ export class CouncilAgent extends Agent {
    * src/telegramListener.js (long polling → webhook).
    * All errors are caught so the webhook always returns 200 to Telegram.
    * @param {Object} update Telegram Update object
+   * @param {{ origin?: string }} [options] origin은 이 Worker의 주소 (웹 전체 보기 링크용)
    * @returns {Promise<Object>} What was handled (for logging/testing)
    */
-  async handleTelegramUpdate(update) {
+  async handleTelegramUpdate(update, { origin = '' } = {}) {
     this.#ensureSchema();
 
     try {
@@ -146,7 +153,7 @@ export class CouncilAgent extends Agent {
         return { handled: 'unsubscribe', chatId };
       }
       if (searchMatch) {
-        await this.#handleSearchCommand(chatId, searchMatch[2]);
+        await this.#handleSearchCommand(chatId, searchMatch[2], origin);
         return { handled: 'search', chatId };
       }
       if (memberMatch) {
@@ -160,44 +167,51 @@ export class CouncilAgent extends Agent {
     }
   }
 
-  async #handleSearchCommand(chatId, rawTerm) {
+  async #handleSearchCommand(chatId, rawTerm, origin) {
     const token = this.env.TELEGRAM_BOT_TOKEN;
-    const searchTerm = (rawTerm || '').trim();
-
-    if (!searchTerm) {
-      const helpText = `⚠️ 검색어를 입력해 주세요.\n예시) <code>/search 청소년</code> 또는 <code>/검색 청소년</code>`;
-      await sendTelegramMessage(token, chatId, helpText);
+    const query = parseQuery(rawTerm);
+    if (query.error) {
+      await sendTelegramMessage(token, chatId,
+        `⚠️ ${QUERY_ERRORS[query.error]}\n예시) <code>/search 청소년</code> 또는 <code>/검색 청소년</code>`);
       return;
     }
 
-    console.log(`[Webhook] User searched for: "${searchTerm}" in chat ${chatId}`);
-
     try {
-      const results = await searchOrdinanceList(this.env.LAW_OC, searchTerm, {
-        watchList: config.watchList,
-        limit: 5,
+      const { total, items, relatedTerms } = this.searchOrdinances({
+        tokens: query.tokens, limit: BOT_RESULT_LIMIT, preferredRegions: this.#subscribedRegions(chatId),
       });
-
-      if (results.length === 0) {
-        await sendTelegramMessage(token, chatId,
-          `🔍 '<b>${escapeHtml(searchTerm)}</b>'에 대한 검색 결과가 없습니다. 다른 검색어로 시도해 보세요.`);
+      const shown = `'<b>${escapeHtml(query.text)}</b>'`;
+      const webLink = (label) => (origin ? `<a href="${escapeHtml(origin + searchHref(query.text))}">${label}</a>` : '');
+      if (total === 0) {
+        await sendTelegramMessage(token, chatId, [
+          `🔍 ${shown}에 맞는 조례가 없습니다. 더 짧거나 넓은 말로 검색해 보세요.`,
+          `검색 범위는 ${REGIONS.map(({ label }) => label).join('·')}의 조례명입니다.`,
+          webLink('웹에서 검색 도움말 보기'),
+        ].filter(Boolean).join('\n'));
         return;
       }
 
-      const formattedResults = results.map((res, idx) => {
-        return `${idx + 1}. [${escapeHtml(res.orgName || '지자체')}] <b>${escapeHtml(res.title)}</b> (${res.promDate || '미지정'})\n` +
-               `🔗 <a href="${res.url}">국가법령정보센터에서 확인하기</a>`;
-      }).join('\n\n');
-
-      const responseText = `🔍 '<b>${escapeHtml(searchTerm)}</b>'에 대한 조례 검색 결과입니다. (최신순 ${results.length}건)\n\n` +
-                           `${formattedResults}\n\n` +
-                           `---------------------------------------\n` +
-                           `💡 팁: 더 자세한 검색은 키워드를 좁혀서 입력해 보세요!`;
-      await sendTelegramMessage(token, chatId, responseText);
+      const lines = items.map(({ title, regionLabel, promDate, url, history }, index) => {
+        const change = origin && history[0] ? ` · <a href="${escapeHtml(`${origin}/recent/${history[0].id}`)}">최근 변경 내용</a>` : '';
+        return `${index + 1}. [${escapeHtml(regionLabel)}] <b>${escapeHtml(title)}</b> (${escapeHtml(promDate) || '날짜 미지정'})\n`
+          + `🔗 <a href="${escapeHtml(url)}">원문</a>${change}`;
+      });
+      await sendTelegramMessage(token, chatId, [
+        `🔍 ${shown} 조례 검색 결과 (전체 ${total}건${total > items.length ? ` 중 ${items.length}건` : ''})`,
+        ...lines,
+        relatedTerms.length > 0 ? `💡 관련 용어로도 찾았습니다: ${relatedTerms.map(escapeHtml).join(', ')}` : '',
+        webLink(`🌐 웹에서 전체 ${total}건 보기`),
+      ].filter(Boolean).join('\n\n'));
     } catch (searchError) {
-      console.error('[Webhook] Search processing failed:', searchError.message);
+      console.error('[Search] failed:', searchError.name); // 메시지에 검색어가 섞일 수 있어 종류만 남긴다
       await sendTelegramMessage(token, chatId, `❌ 검색 처리 도중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.`);
     }
+  }
+
+  /** 이 채팅이 구독한 지역 이름 (regions.js의 name과 같다). */
+  #subscribedRegions(chatId) {
+    const keys = new Set(this.sql`SELECT item_key FROM subscriptions WHERE chat_id = ${String(chatId)}`.map((r) => r.item_key));
+    return config.watchList.filter((item, index) => keys.has(itemKeyOf(item, index))).map(({ region }) => region);
   }
 
   async #handleMemberCommand(chatId, rawTerm) {
@@ -310,6 +324,7 @@ export class CouncilAgent extends Agent {
           const identity = monitorMeta.identities?.[itemKey]?.[ordinanceId];
           store.putRecords(itemKey, [{
             serial: ordinanceId, promKey: String(promKey), ordinId: identity?.ordinId ?? '', nameKey: identity?.nameKey ?? '',
+            title: identity?.title ?? '', promDate: identity?.promDate ?? '',
           }]);
           counts.ordinances++;
         }
@@ -344,6 +359,7 @@ export class CouncilAgent extends Agent {
       this.#migrateLegacyAll();
     }
 
+    this.#searchEntries = null;
     console.log('[Import]', JSON.stringify(counts));
     return counts;
   }
@@ -362,12 +378,31 @@ export class CouncilAgent extends Agent {
     return item ? toDetail(item, store.getComparison(ordinanceKey, promKey)) : null;
   }
 
+  /** 보여줄 지역의 조례 목록. 검색마다 테이블을 읽지 않도록 메모리에 둔다. 기준선 수집 전의 빈 목록은 두지 않는다. */
+  #loadSearchEntries() {
+    const entries = this.#searchEntries ?? buildEntries(createSqlStore(this.#sql).listOrdinances(resolveRegion(ALL).orgNames));
+    this.#searchEntries = entries.length > 0 ? entries : null;
+    return entries;
+  }
+
+  /**
+   * 조례명 검색 (search.js). 외부 요청은 하지 않는다.
+   * 로그에는 검색어를 남기지 않는다. 누가 무엇을 찾았는지 알 수 없도록 건수만 남긴다.
+   */
+  searchOrdinances(options) {
+    this.#ensureSchema();
+    const result = searchOrdinances(createSqlStore(this.#sql), this.#loadSearchEntries(), options);
+    console.log(`[Search] results=${result.total}`);
+    return result;
+  }
+
   /** Lightweight status snapshot for the status endpoint. */
   getStatus() {
     this.#ensureSchema();
     const count = (rows) => Number(rows[0]?.n ?? 0);
     const store = createSqlStore(this.#sql);
     const keys = config.watchList.map(itemKeyOf);
+    const entries = this.#loadSearchEntries();
     const baselines = Object.fromEntries(keys.map((key) => [key, store.getBaseline(key)?.at ?? null]));
     const scan = Object.fromEntries(keys.map((key) => {
       const { nextPage, totalPages, retry } = store.getProgress(key) ?? {};
@@ -379,6 +414,7 @@ export class CouncilAgent extends Agent {
       scan,
       lastRun: JSON.parse(this.#getMeta('last_run_summary') ?? 'null'),
       trackedOrdinances: count(this.sql`SELECT COUNT(*) AS n FROM ordinance_state`),
+      search: { ordinances: entries.length, titled: entries.filter(({ title }) => title).length },
       articleSnapshots: count(this.sql`SELECT COUNT(*) AS n FROM article_snapshots`),
       subscriptions: count(this.sql`SELECT COUNT(*) AS n FROM subscriptions`),
       databaseBytes: this.ctx.storage?.sql?.databaseSize ?? null,

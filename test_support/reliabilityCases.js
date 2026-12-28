@@ -15,6 +15,21 @@ export function defineReliabilityTests(h) {
   }));
   const chats = () => world.sent.map((m) => String(m.chat_id)).sort();
 
+  // --- 검색용 제목 ---
+  test('제목 없이 저장된 기록은 순환 점검에서 알림 없이 채우고, 채운 뒤에는 다시 쓰지 않는다', async () => {
+    h.setWatchList([{ ...ITEM, orgName: '전주시' }]);
+    world.list['1'] = [...many(150), ord({ serial: 'other', title: '군산시 조례', org: '군산시', date: '20200101' })];
+    await h.run();
+    assert.deepEqual(await h.savedTitle('항목', '1149'), { title: '조례 149', promDate: '20251082' });
+    await h.clearTitles();
+    await h.run();
+    for (const [serial, title] of [['1000', '조례 0'], ['1149', '조례 149']]) assert.equal((await h.savedTitle('항목', serial)).title, title);
+    assert.equal((await h.savedTitle('항목', 'other')).title, '', '범위 밖 조례는 제목만을 위해 다시 쓰지 않는다');
+    assert.equal(world.attempts.length, 0);
+    const writes = await h.countRecordWrites(() => h.run());
+    assert.equal(writes, 0);
+  });
+
   // --- a. 항목별 기준선 ---
   test('조회 실패는 기준선 완료로 처리하지 않고, 복구 후 무음으로 기준선을 잡는다', async () => {
     h.setWatchList([ITEM]);

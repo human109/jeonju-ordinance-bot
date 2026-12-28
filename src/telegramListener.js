@@ -170,8 +170,6 @@ export async function startTelegramListener(token, oc) {
             continue;
           }
 
-          console.log(`[Listener] User searched for: "${searchTerm}" in chat ${chatId}`);
-
           try {
             // Read target regions from config.json if available
             let watchList = [];

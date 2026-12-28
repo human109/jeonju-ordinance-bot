@@ -1,9 +1,11 @@
 import { getAgentByName } from 'agents';
 import { CouncilAgent } from './councilAgent.js';
-import { detailCache, listCache } from './cache.js';
+import { detailCache, listCache, searchCache } from './cache.js';
 import { GUIDE_HTML } from './guide.js';
 import { parseChangeId, parseCursor, renderChangePage, renderRecentPage } from './recent.js';
 import { REGIONS, resolveRegion } from './regions.js';
+import { RESULT_LIMIT, parseQuery } from './search.js';
+import { QUERY_ERRORS, renderSearchPage } from './searchPage.js';
 
 export { CouncilAgent };
 
@@ -22,7 +24,7 @@ function isAdmin(request, env) {
   return request.headers.get('x-admin-key') === adminKey;
 }
 
-/** /recent 계열의 성공 응답에만 붙인다. maxAge는 메모리 캐시의 남은 시간이라 둘을 합쳐도 5분을 넘지 않는다. */
+/** /recent와 /search 계열의 성공 응답에만 붙인다. maxAge는 메모리 캐시의 남은 시간이라 둘을 합쳐도 5분을 넘지 않는다. */
 const cacheControl = (maxAge) => ({ 'cache-control': `public, max-age=${maxAge}` });
 const htmlType = { 'content-type': 'text/html; charset=utf-8' };
 
@@ -69,6 +71,24 @@ export default {
       if (item) return new Response(renderChangePage(item), { headers: { ...htmlType, ...headers } });
     }
 
+    // 조례명 검색 (?q=검색어&region=지역)
+    const searchMatch = /^\/(api\/)?search\/?$/.exec(url.pathname);
+    if (searchMatch && request.method === 'GET') {
+      const [, isApi] = searchMatch;
+      const { text, tokens, error } = parseQuery(url.searchParams.get('q'));
+      const target = resolveRegion(url.searchParams.get('region'));
+      if (isApi && error) return Response.json({ error: QUERY_ERRORS[error] }, { status: 400 });
+      const regions = REGIONS.map(({ name }) => name);
+      if (isApi && !target) return Response.json({ error: 'unknown region', regions }, { status: 400 });
+      const { region } = target ?? resolveRegion('');
+      if (error) return new Response(renderSearchPage({ q: text, region, error }), { headers: htmlType });
+      const { value: result, maxAge } = await searchCache.get(JSON.stringify([region, tokens]),
+        async () => (await getAgent(env)).searchOrdinances({ tokens, region }));
+      const headers = cacheControl(maxAge);
+      if (isApi) return Response.json({ query: text, region, regions, limit: RESULT_LIMIT, ...result }, { headers });
+      return new Response(renderSearchPage({ q: text, region, result }), { headers: { ...htmlType, ...headers } });
+    }
+
     // Status (no secrets exposed)
     if (url.pathname === '/status' && request.method === 'GET') {
       const agent = await getAgent(env);
@@ -85,7 +105,7 @@ export default {
       const update = await request.json().catch(() => null);
       if (!update) return new Response('bad request', { status: 400 });
       const agent = await getAgent(env);
-      const result = await agent.handleTelegramUpdate(update);
+      const result = await agent.handleTelegramUpdate(update, { origin: url.origin });
       return Response.json({ ok: true, ...result });
     }
 

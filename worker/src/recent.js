@@ -2,7 +2,7 @@
 import { meetingsFor } from './bills.js';
 import bills from './bills.json';
 import { escapeHtml, formatArticlePreviewHtml } from './format.js';
-import { BASE_CSS } from './guide.js';
+import { BASE_CSS, renderSearchForm } from './guide.js';
 import { ALL, REGIONS, regionOf } from './regions.js';
 import { REASON_NOT_FOUND, whyFor } from './why.js';
 import whySummaries from './why.json';
@@ -116,7 +116,7 @@ export function toDetail(item, stored) {
 const EXCERPT_LENGTH = 120;
 
 const titleOf = (item) => escapeHtml(item.title) || '(조례명 없음)';
-const dateOf = ({ promDate }) => escapeHtml(promDate.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3')) || '날짜 미지정';
+export const dateOf = ({ promDate }) => escapeHtml(promDate.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3')) || '날짜 미지정';
 const promNoOf = ({ promNo }) => (promNo ? `제${escapeHtml(promNo.replace(/^제|호$/g, ''))}호` : '');
 
 /** 유형은 법제처의 제개정구분을 그대로 쓰고, 없을 때만 감지한 구분으로 채운다. 둘 다 없으면 빈 문자열 */
@@ -133,7 +133,7 @@ const COMMON_CSS = `  .meta { display: flex; flex-wrap: wrap; align-items: cente
   .meta b { color: var(--text); }
   .tag.plain { background: var(--code-bg); color: var(--muted); }`;
 
-const LIST_CSS = `${COMMON_CSS}
+export const LIST_CSS = `${COMMON_CSS}
   .card, .change { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
   nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0; }
   nav a {
@@ -171,13 +171,16 @@ const isWebUrl = (url) => /^https?:\/\//.test(url);
 const linkTo = (url, html) => (isWebUrl(url)
   ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${html}</a>` : html);
 
+/** 요약과 관련 회의가 있다는 표시. 상세의 해당 구역으로 간다. */
+export const renderBadges = ({ id, why, meetingCount }) => [
+  why && ['why', why.reasonFound ? '왜 바뀌었나' : '심사 과정'],
+  meetingCount > 0 && ['meetings', `관련 회의 ${meetingCount}건`],
+].filter(Boolean).map(([anchor, label]) => `<a class="badge" href="/recent/${id}#${anchor}">${label}</a>`).join('');
+
 /** 목록의 카드: 지역·유형·날짜 / 조례명 / 행동 링크. 내용은 상세에만 두고 여기서는 있다는 것만 알린다. */
 function renderItem(item) {
   const href = `/recent/${item.id}`;
-  const badges = [
-    item.why && ['why', item.why.reasonFound ? '왜 바뀌었나' : '심사 과정'],
-    item.meetings.length > 0 && ['meetings', `관련 회의 ${item.meetings.length}건`],
-  ].filter(Boolean).map(([anchor, label]) => `<a class="badge" href="${href}#${anchor}">${label}</a>`).join('');
+  const badges = renderBadges({ ...item, meetingCount: item.meetings.length });
   const action = item.comparison?.status === 'compared' ? `바뀐 조문 ${item.comparison.articleCount}건 보기` : '상세 보기';
   const promNo = promNoOf(item);
   return `<li class="change">
@@ -275,22 +278,24 @@ ${DETAIL_CSS}
 
 const recentHref = (region, cursor) => {
   const query = new URLSearchParams({ ...(region === ALL ? {} : { region }), ...(cursor ? { cursor } : {}) }).toString();
-  return escapeHtml(query ? `/recent?${query}` : '/recent');
+  return query ? `/recent?${query}` : '/recent';
 };
+
+/** 지역 필터. @param {(name: string) => string} hrefOf 지역 이름으로 이스케이프하지 않은 주소를 만든다 */
+export const renderRegionNav = (region, hrefOf) => `<nav aria-label="지역 선택">
+    ${[{ name: ALL, label: ALL }, ...REGIONS].map(({ name, label }) => `<a href="${escapeHtml(hrefOf(name))}"${
+  name === region ? ' aria-current="page"' : ''}>${label}</a>`).join('\n    ')}
+  </nav>`;
 
 /**
  * @param {Object} options region은 resolveRegion()이 준 이름, total·items·nextCursor는 listPage() 결과
  * @param {boolean} options.isFirst 첫 페이지인지
  */
 export function renderRecentPage({ region, total, items, nextCursor, isFirst }) {
-  const regions = [{ name: ALL, label: ALL }, ...REGIONS];
-  const current = regions.find(({ name }) => name === region);
-  const filters = regions.map(({ name, label }) => {
-    return `<a href="${recentHref(name)}"${name === region ? ' aria-current="page"' : ''}>${label}</a>`;
-  }).join('\n    ');
+  const current = REGIONS.find(({ name }) => name === region);
   const more = nextCursor
-    ? `<a class="more" href="${recentHref(region, nextCursor)}" rel="next">다음 ${PAGE_SIZE}건 더 보기</a>` : '';
-  const back = isFirst ? '' : `<a href="${recentHref(region)}">처음으로</a>`;
+    ? `<a class="more" href="${escapeHtml(recentHref(region, nextCursor))}" rel="next">다음 ${PAGE_SIZE}건 더 보기</a>` : '';
+  const back = isFirst ? '' : `<a href="${escapeHtml(recentHref(region))}">처음으로</a>`;
   const emptyNote = isFirst ? '아직 기록된 변경이 없습니다. 매시 정각 점검에서 새로 공포된 조례를 찾으면 여기에 나타납니다.' : '더 보여줄 조례가 없습니다.';
   const list = items.length > 0
     ? `<ol class="changes">\n    ${items.map(renderItem).join('\n    ')}\n  </ol>`
@@ -301,7 +306,7 @@ export function renderRecentPage({ region, total, items, nextCursor, isFirst }) 
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>최근 변경된 조례${region === ALL ? '' : ` - ${current.label}`}</title>
+<title>최근 변경된 조례${current ? ` - ${current.label}` : ''}</title>
 <style>
 ${BASE_CSS}
 ${LIST_CSS}
@@ -312,9 +317,8 @@ ${LIST_CSS}
   <h1>최근 변경된 조례</h1>
   <p class="lead">새로 만들어지거나 고쳐진 조례를 공포일 최신순으로 ${PAGE_SIZE}건씩 보여줍니다.</p>
   <p class="lead">“왜 바뀌었나” 요약과 관련 회의는 전주시 조례 일부부터 제공합니다.</p>
-  <nav aria-label="지역 선택">
-    ${filters}
-  </nav>
+  ${renderSearchForm({ region: current?.name })}
+  ${renderRegionNav(region, recentHref)}
   <p class="lead">전체 ${total}건</p>
   ${list}${more || back ? `\n  <p class="pager">${more}${back}</p>` : ''}
   <footer>

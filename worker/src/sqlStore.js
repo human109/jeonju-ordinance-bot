@@ -1,3 +1,5 @@
+import { orgKey } from './regions.js';
+
 /**
  * runMonitor()용 Durable Object SQLite 저장소.
  * @param {Function} sql Agent의 this.sql 태그드 템플릿 (this에 바인딩된 것)
@@ -15,8 +17,16 @@ export function ensureMonitorSchema(sql) {
     ordinance_id TEXT NOT NULL,
     ordin_id TEXT NOT NULL,
     name_key TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    prom_date TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (item_key, ordinance_id)
   )`;
+  // 검색용 컬럼이 없던 배포에는 컬럼만 더한다. 빈 값은 목록 순환 점검이 채운다 (ARCHITECTURE.md 2.9).
+  const columns = new Set(sql`PRAGMA table_info(ordinance_identity)`.map((c) => c.name));
+  if (!columns.has('title')) sql`ALTER TABLE ordinance_identity ADD COLUMN title TEXT NOT NULL DEFAULT ''`;
+  if (!columns.has('prom_date')) sql`ALTER TABLE ordinance_identity ADD COLUMN prom_date TEXT NOT NULL DEFAULT ''`;
+  // name_key는 '기관명|조례명'이라 기관별로 읽을 수 있다.
+  sql`CREATE INDEX IF NOT EXISTS ordinance_identity_by_name ON ordinance_identity (name_key)`;
   sql`CREATE TABLE IF NOT EXISTS item_baselines (
     item_key TEXT PRIMARY KEY,
     completed_at TEXT NOT NULL,
@@ -95,20 +105,21 @@ export function createSqlStore(sql) {
       sql`INSERT OR REPLACE INTO item_baselines (item_key, completed_at, scope) VALUES (${itemKey}, ${at}, ${scope})`;
     },
     getRecords(itemKey) {
-      const rows = sql`SELECT s.ordinance_id, s.prom_key, i.ordin_id, i.name_key
+      const rows = sql`SELECT s.ordinance_id, s.prom_key, i.ordin_id, i.name_key, i.title, i.prom_date
                        FROM ordinance_state s LEFT JOIN ordinance_identity i
                          ON i.item_key = s.item_key AND i.ordinance_id = s.ordinance_id
                        WHERE s.item_key = ${itemKey}`;
       return new Map(rows.map((r) => [r.ordinance_id, {
         serial: r.ordinance_id, promKey: r.prom_key, ordinId: r.ordin_id ?? '', nameKey: r.name_key ?? '',
+        title: r.title ?? '', promDate: r.prom_date ?? '',
       }]));
     },
     putRecords(itemKey, records) {
-      for (const { serial, promKey, ordinId, nameKey } of records) {
+      for (const { serial, promKey, ordinId, nameKey, title, promDate } of records) {
         sql`INSERT OR REPLACE INTO ordinance_state (item_key, ordinance_id, prom_key)
             VALUES (${itemKey}, ${serial}, ${promKey})`;
-        sql`INSERT OR REPLACE INTO ordinance_identity (item_key, ordinance_id, ordin_id, name_key)
-            VALUES (${itemKey}, ${serial}, ${ordinId}, ${nameKey})`;
+        sql`INSERT OR REPLACE INTO ordinance_identity (item_key, ordinance_id, ordin_id, name_key, title, prom_date)
+            VALUES (${itemKey}, ${serial}, ${ordinId}, ${nameKey}, ${title}, ${promDate})`;
       }
     },
     getSnapshot(serial) {
@@ -228,6 +239,25 @@ export function createSqlStore(sql) {
                  FROM ordinance_changes c LEFT JOIN change_comparisons d
                    ON d.ordinance_key = c.ordinance_key AND d.prom_key = c.prom_key
                  WHERE c.ordinance_key = ${ordinanceKey} AND c.prom_key = ${promKey}`.map(toChangeRow);
+    },
+    /** 기관명이 orgNames 중 하나인 조례의 식별 기록 (검색 전용). 공포일 컬럼이 아직 비어 있으면 prom_key에서 얻는다. */
+    listOrdinances(orgNames) {
+      const orgKeys = JSON.stringify([...new Set(orgNames.map(orgKey))]);
+      // '}'는 '|' 바로 다음 문자라, 두 조건이 '기관명|'으로 시작하는 범위가 된다.
+      return sql`SELECT i.ordinance_id, i.ordin_id, i.name_key, i.title,
+                        CASE WHEN i.prom_date <> '' THEN i.prom_date ELSE COALESCE((
+                          SELECT substr(s.prom_key, 1, instr(s.prom_key, '-') - 1) FROM ordinance_state s
+                          WHERE s.item_key = i.item_key AND s.ordinance_id = i.ordinance_id), '') END AS prom_date
+                 FROM json_each(${orgKeys}) o CROSS JOIN ordinance_identity i
+                   ON i.name_key >= o.value || '|' AND i.name_key < o.value || '}'`
+        .map((r) => ({ serial: r.ordinance_id, ordinId: r.ordin_id, nameKey: r.name_key, title: r.title, promDate: r.prom_date }));
+    },
+    /** 조례 키들의 모든 변경 기록 (검색 결과의 변경 이력용). */
+    listChangesOf(ordinanceKeys) {
+      return sql`SELECT c.*, d.status AS comparison_status, d.article_count
+                 FROM json_each(${JSON.stringify(ordinanceKeys)}) k CROSS JOIN ordinance_changes c ON c.ordinance_key = k.value
+                 LEFT JOIN change_comparisons d
+                   ON d.ordinance_key = c.ordinance_key AND d.prom_key = c.prom_key`.map(toChangeRow);
     },
     getProgress(itemKey) {
       const row = sql`SELECT progress FROM item_progress WHERE item_key = ${itemKey}`[0];
