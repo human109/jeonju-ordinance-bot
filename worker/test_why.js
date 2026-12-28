@@ -28,8 +28,9 @@ test('실제 자료: 모든 요약 문장의 인용이 회의록 원문의 그 �
   const { summaries, bills: realBills, minutesOf } = await load();
   assert.ok(summaries.length >= 16);
   assert.deepEqual(checkSummaries(summaries, realBills, minutesOf), []);
-  const until = '2026-10-26';
-  assert.deepEqual(missingSummaries(summaries, realBills).filter((b) => b.date <= until), []);
+  // 요약은 제432회(2026-07-01)부터 쓴다. 그 전 회기는 안건만 있고 요약이 없다.
+  const [from, until] = ['2026-07-01', '2026-10-26'];
+  assert.deepEqual(missingSummaries(summaries, realBills).filter((b) => b.date >= from && b.date <= until), []);
 });
 
 test('실제 자료: 요약마다 공포된 조례에 연결되고 모든 문장에 출처 링크가 있다', async () => {
