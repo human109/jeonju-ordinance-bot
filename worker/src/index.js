@@ -2,7 +2,7 @@ import { getAgentByName } from 'agents';
 import { CouncilAgent } from './councilAgent.js';
 import { detailCache, listCache, searchCache } from './cache.js';
 import { GUIDE_HTML } from './guide.js';
-import { parseChangeId, parseCursor, renderChangePage, renderRecentPage } from './recent.js';
+import { parseChangeId, parseCursor, renderChangePage, renderChangePanel, renderRecentPage } from './recent.js';
 import { REGIONS, resolveRegion } from './regions.js';
 import { RESULT_LIMIT, parseQuery } from './search.js';
 import { QUERY_ERRORS, renderSearchPage } from './searchPage.js';
@@ -59,7 +59,7 @@ export default {
       return new Response(renderRecentPage({ region: target.region, isFirst: !after, ...list }), { headers: { ...htmlType, ...headers } });
     }
 
-    // 변경 한 건의 상세. id는 /api/recent 목록의 id
+    // 변경 한 건의 상세. id는 /api/recent 목록의 id. ?panel=1이면 목록의 카드 안에 펼칠 내용만 준다.
     const detailMatch = /^\/(api\/)?recent\/([\w-]+)$/.exec(url.pathname);
     if (detailMatch && request.method === 'GET') {
       const key = parseChangeId(detailMatch[2]);
@@ -68,7 +68,8 @@ export default {
         : { value: null };
       const headers = cacheControl(maxAge);
       if (detailMatch[1]) return item ? Response.json(item, { headers }) : Response.json({ error: 'not found' }, { status: 404 });
-      if (item) return new Response(renderChangePage(item), { headers: { ...htmlType, ...headers } });
+      const render = url.searchParams.has('panel') ? renderChangePanel : renderChangePage;
+      if (item) return new Response(render(item), { headers: { ...htmlType, ...headers } });
     }
 
     // 조례명 검색 (?q=검색어&region=지역)

@@ -1,6 +1,7 @@
 // 최근 변경된 조례 페이지 (GET /recent, GET /api/recent)와 상세 (뒤에 /:id). 저장된 기록만 읽고 외부 요청은 하지 않는다.
 import { meetingsFor } from './bills.js';
 import bills from './bills.json';
+import { EXPAND_SCRIPT } from './expand.js';
 import { escapeHtml, formatArticlePreviewHtml } from './format.js';
 import { BASE_CSS, renderSearchForm } from './guide.js';
 import { ALL, REGIONS, regionOf } from './regions.js';
@@ -133,28 +134,8 @@ const COMMON_CSS = `  .meta { display: flex; flex-wrap: wrap; align-items: cente
   .meta b { color: var(--text); }
   .tag.plain { background: var(--code-bg); color: var(--muted); }`;
 
-export const LIST_CSS = `${COMMON_CSS}
-  .card, .change { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
-  nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0; }
-  nav a {
-    padding: 7px 16px; border: 1px solid var(--line); border-radius: 99px;
-    background: var(--card); color: var(--text); text-decoration: none;
-  }
-  nav a[aria-current] { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); font-weight: 700; }
-  .changes { list-style: none; margin: 0; padding: 0; }
-  .change { margin: 10px 0; }
-  .change h2 { font-size: 1.1rem; line-height: 1.5; margin: 4px 0; overflow-wrap: anywhere; }
-  .change h2 a { color: var(--text); text-decoration: none; }
-  .change h2 a:hover { text-decoration: underline; }
-  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; font-size: .9rem; }
-  .actions small { margin-left: auto; color: var(--muted); }
-  .badge { padding: 1px 9px; border-radius: 99px; background: var(--accent-bg); font-size: .85rem; text-decoration: none; }
-  .pager { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 20px 0; }
-  .more { padding: 10px 20px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent-bg); font-weight: 600; text-decoration: none; }`;
-
-const DETAIL_CSS = `${COMMON_CSS}
-  h1 { font-size: 1.45rem; line-height: 1.45; margin: 6px 0 12px; overflow-wrap: anywhere; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 12px 0; }
+// 상세 내용. 상세 페이지와 목록에서 펼친 카드가 함께 쓴다.
+const BODY_CSS = `  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 12px 0; }
   .card h3 { font-size: 1rem; margin: 0 0 8px; }
   .card h3:not(:first-child), .card h4 { font-size: .9rem; margin: 12px 0 4px; color: var(--muted); }
   .card ul { margin: 0; padding-left: 20px; }
@@ -165,37 +146,78 @@ const DETAIL_CSS = `${COMMON_CSS}
   .button { display: inline-block; padding: 8px 16px; border-radius: 8px; background: var(--accent-bg); font-weight: 600; text-decoration: none; }
   .body { white-space: pre-wrap; overflow-wrap: anywhere; }
   .preview { background: var(--code-bg); border-radius: 8px; padding: 8px 12px; }
-  summary { cursor: pointer; color: var(--accent); }`;
+  .card summary { cursor: pointer; color: var(--accent); padding: 8px 0; }`;
+
+// 카드에서 누르는 곳은 높이를 44px 안팎으로 두고 서로 띄운다. 카드의 빈 곳은 눌러도 아무 일이 없다.
+export const LIST_CSS = `${COMMON_CSS}
+${BODY_CSS}
+  nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0; }
+  nav a {
+    padding: 7px 16px; border: 1px solid var(--line); border-radius: 99px;
+    background: var(--card); color: var(--text); text-decoration: none;
+  }
+  nav a[aria-current] { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); font-weight: 700; }
+  .changes { list-style: none; margin: 0; padding: 0; }
+  .change { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 10px 0; }
+  .change h2 { font-size: 1.1rem; line-height: 1.5; margin: 0; overflow-wrap: anywhere; }
+  .change h2 a, .basic summary { display: block; padding: 9px 28px 9px 0; position: relative; color: var(--text); text-decoration: none; cursor: pointer; touch-action: manipulation; }
+  .change h2 a:hover, .basic summary:hover { text-decoration: underline; }
+  .basic summary { list-style: none; }
+  .basic summary::-webkit-details-marker { display: none; }
+  h2 a[aria-expanded]::after, .basic summary::after {
+    content: ""; position: absolute; right: 6px; top: 17px; width: 8px; height: 8px;
+    border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg);
+  }
+  h2 a[aria-expanded="true"]::after, .basic[open] summary::after { top: 21px; transform: rotate(225deg); }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0; font-size: .9rem; }
+  .actions a { display: inline-block; padding: 8px 0; touch-action: manipulation; }
+  .actions small { margin-left: auto; color: var(--muted); }
+  .actions .badge { padding: 8px 14px; border-radius: 99px; background: var(--accent-bg); text-decoration: none; }
+  .history { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
+  .history a[aria-current] { font-weight: 700; }
+  .panel { margin-top: 10px; border-top: 1px solid var(--line); }
+  .panel h2 { margin: 20px 0 8px; }
+  .panel section { scroll-margin-top: 12px; }
+  .fold { width: 100%; padding: 11px; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--accent); font: inherit; cursor: pointer; }
+  .pager { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 20px 0; }
+  .more { padding: 10px 20px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent-bg); font-weight: 600; text-decoration: none; }`;
+
+const DETAIL_CSS = `${COMMON_CSS}
+${BODY_CSS}
+  h1 { font-size: 1.45rem; line-height: 1.45; margin: 6px 0 12px; overflow-wrap: anywhere; }`;
 
 const isWebUrl = (url) => /^https?:\/\//.test(url);
 const linkTo = (url, html) => (isWebUrl(url)
   ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${html}</a>` : html);
 
-/** 요약과 관련 회의가 있다는 표시. 상세의 해당 구역으로 간다. */
-export const renderBadges = ({ id, why, meetingCount }) => [
+/** 바뀐 조문, 요약, 관련 회의가 있다는 표시. 누르면 카드를 펼쳐(스크립트가 없으면 상세 페이지로 가서) 해당 구역을 보여준다. */
+export const renderBadges = ({ id, articleCount = 0, why, meetingCount }) => [
+  articleCount > 0 && ['changes', `바뀐 조문 ${articleCount}건`],
   why && ['why', why.reasonFound ? '왜 바뀌었나' : '심사 과정'],
   meetingCount > 0 && ['meetings', `관련 회의 ${meetingCount}건`],
 ].filter(Boolean).map(([anchor, label]) => `<a class="badge" href="/recent/${id}#${anchor}">${label}</a>`).join('');
 
-/** 목록의 카드: 지역·유형·날짜 / 조례명 / 행동 링크. 내용은 상세에만 두고 여기서는 있다는 것만 알린다. */
+/** 공유용 상세 페이지 링크. expand.js가 가로채지 않는다. */
+export const renderShareLink = (id) => `<a class="share" href="/recent/${id}">상세 페이지</a>`;
+
+/** 목록의 카드: 지역·유형·날짜 / 조례명 / 표시와 링크. 내용은 펼칠 때 받고 여기서는 있다는 것만 알린다. */
 function renderItem(item) {
-  const href = `/recent/${item.id}`;
-  const badges = renderBadges({ ...item, meetingCount: item.meetings.length });
-  const action = item.comparison?.status === 'compared' ? `바뀐 조문 ${item.comparison.articleCount}건 보기` : '상세 보기';
+  const { id, why, meetings, comparison } = item;
+  const badges = renderBadges({ id, why, meetingCount: meetings.length, articleCount: comparison?.status === 'compared' ? comparison.articleCount : 0 });
   const promNo = promNoOf(item);
   return `<li class="change">
       ${renderMeta(item)}
-      <h2><a href="${href}">${titleOf(item)}</a></h2>
-      <p class="actions"><a href="${href}">${action}</a>${badges}${promNo ? `<small>${promNo}</small>` : ''}</p>
+      <h2><a href="/recent/${id}">${titleOf(item)}</a></h2>
+      <p class="actions">${badges}${renderShareLink(id)}${promNo ? `<small>${promNo}</small>` : ''}</p>
     </li>`;
 }
 
-function renderMeetings(meetings) {
+function renderMeetings(meetings, idPrefix) {
   if (!meetings?.length) return '';
   const rows = meetings.map(({ meeting, date, proposer, result, url }) => `<li>${linkTo(url, escapeHtml(meeting))} · ${
     [date, proposer, result].filter(Boolean).map(escapeHtml).join(' · ')}</li>`);
   return `
-  <section id="meetings">
+  <section id="${idPrefix}meetings">
     <h2>관련 회의</h2>
     <div class="card"><ul>${rows.join('')}</ul></div>
   </section>`;
@@ -204,11 +226,11 @@ function renderMeetings(meetings) {
 const renderSource = ({ speaker, meeting, date, url }) => `${escapeHtml(speaker)}, ${linkTo(url, escapeHtml(meeting))}, ${escapeHtml(date)}`;
 
 /** "왜 바뀌었나" 요약. 제안자의 주장과 심사 과정을 나누고 문장마다 발언자와 회의를 밝힌다. */
-function renderWhy(why) {
+function renderWhy(why, idPrefix) {
   if (!why) return '';
   const list = (lines) => `<ul>${lines.map(({ text, sources }) => `<li>${escapeHtml(text)} <small>(${sources.map(renderSource).join(' / ')})</small></li>`).join('')}</ul>`;
   return `
-  <section id="why">
+  <section id="${idPrefix}why">
     <h2>왜 바뀌었나</h2>
     <div class="card">
       <h3>제안 이유 (제안자 설명)</h3>${why.reasonFound ? list(why.proposal) : `<p>${REASON_NOT_FOUND}</p>`}${
@@ -232,9 +254,9 @@ function renderArticle({ no, title, type, preview, before, after }) {
     </div>`;
 }
 
-function renderComparison({ comparison, revision }) {
+function renderComparison({ comparison, revision }, idPrefix) {
   if (comparison?.status === 'compared') {
-    return `<section id="changes">
+    return `<section id="${idPrefix}changes">
     <h2>바뀐 조문 ${comparison.articleCount}건</h2>
     ${comparison.textOmitted ? '<p class="card">본문이 너무 길어 조문 전문은 저장하지 않았습니다.</p>' : ''}
     ${(comparison.articles ?? []).map(renderArticle).join('\n    ')}
@@ -245,10 +267,25 @@ function renderComparison({ comparison, revision }) {
   return `<p class="card">${note}</p>`;
 }
 
+/** 기본 정보와 원문 버튼. @param {string[][]} facts [이름, 이스케이프한 값]. 값이 비면 뺀다. */
+export const renderFacts = (facts, url) => `<div class="card">
+    <dl class="facts">${facts.filter(([, value]) => value).map(([name, value]) => `<dt>${name}</dt><dd>${value}</dd>`).join('')}</dl>
+    ${isWebUrl(url) ? `<a class="button" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">국가법령정보센터 원문 보기</a>` : ''}
+  </div>`;
+
+/** @param {string} idPrefix 한 페이지에 여러 건을 펼쳐도 구역 id가 겹치지 않게 앞에 붙인다. */
+function renderBody(item, idPrefix = '') {
+  const facts = [['지자체', escapeHtml(item.orgName)], ['유형', escapeHtml(revisionOf(item))], ['공포일', dateOf(item)], ['공포번호', promNoOf(item)]];
+  return `${renderFacts(facts, item.url)}
+  ${renderComparison(item, idPrefix)}${renderWhy(item.why, idPrefix)}${renderMeetings(item.meetings, idPrefix)}`;
+}
+
+/** 목록의 카드 안에 펼칠 내용 (GET /recent/:id?panel=1). 조례명은 카드에 있어 넣지 않는다. 구역 id 규칙은 expand.js와 같아야 한다. */
+export const renderChangePanel = (item) => `${renderBody(item, `${item.id}-`)}
+  <button class="fold" type="button">접기</button>`;
+
 /** 조례 한 건의 상세 페이지 (GET /recent/:id) */
 export function renderChangePage(item) {
-  const facts = [['지자체', escapeHtml(item.orgName)], ['유형', escapeHtml(revisionOf(item))], ['공포일', dateOf(item)], ['공포번호', promNoOf(item)]]
-    .filter(([, value]) => value).map(([name, value]) => `<dt>${name}</dt><dd>${value}</dd>`).join('');
   return `<!doctype html>
 <html lang="ko">
 <head>
@@ -265,11 +302,7 @@ ${DETAIL_CSS}
   <p><a href="/recent">← 최근 변경된 조례</a></p>
   ${renderMeta(item)}
   <h1>${titleOf(item)}</h1>
-  <div class="card">
-    <dl class="facts">${facts}</dl>
-    ${isWebUrl(item.url) ? `<a class="button" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">국가법령정보센터 원문 보기</a>` : ''}
-  </div>
-  ${renderComparison(item)}${renderWhy(item.why)}${renderMeetings(item.meetings)}
+  ${renderBody(item)}
   <footer><p>데이터 출처: 법제처 국가법령정보 Open API</p></footer>
 </main>
 </body>
@@ -327,6 +360,7 @@ ${LIST_CSS}
     <p><a href="/">조례 알림 동작 원리</a> · 데이터 출처: 법제처 국가법령정보 Open API</p>
   </footer>
 </main>
+${EXPAND_SCRIPT}
 </body>
 </html>`;
 }

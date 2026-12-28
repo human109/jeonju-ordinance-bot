@@ -18,6 +18,7 @@ const { default: config } = await import('./src/config.js');
 const { createSqlStore, ensureMonitorSchema } = await import('./src/sqlStore.js');
 const { renderChangePage } = await import('./src/recent.js');
 const { detailCache, listCache } = await import('./src/cache.js');
+const { EXPAND_SCRIPT } = await import('./src/expand.js');
 
 const deployedWatchList = config.watchList;
 /** 완주를 추가하고 전주를 sborg로 바꾸기 전의 배포 설정 (전주는 조례명 검색). */
@@ -647,7 +648,7 @@ test('/recent: 모르는 지역은 페이지에서는 전체를 보여주고 API
   seedChanges({ [JJ]: [{ title: 'A', promDate: '20260101' }] });
   const html = await page(`/recent${at('"><script>alert(1)</script>')}`);
   assert.match(html, /aria-current="page">전체<\/a>/);
-  assert.doesNotMatch(html, /<script/);
+  assert.doesNotMatch(html.replace(EXPAND_SCRIPT, ''), /<script/);
   const res = await get(`/api/recent${at('부산')}`);
   assert.equal(res.status, 400);
   assert.deepEqual((await res.json()).regions, ['전북', '전주', '경남', '창원', '완주']);
@@ -670,9 +671,9 @@ test('/recent: 조례명, 구분, 공포번호를 이스케이프하고 http(s)�
     { title: '나쁜 링크', promDate: '20260101', url: 'javascript:alert(1)' },
   ] });
   const { items } = await api('/api/recent');
-  for (const path of ['/recent', ...items.map((i) => `/recent/${i.id}`)]) {
-    const html = await page(path);
-    if (!path.endsWith(items[1].id)) assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt; &amp; &quot;조례&quot;/);
+  for (const path of ['/recent', ...items.flatMap((i) => [`/recent/${i.id}`, `/recent/${i.id}?panel=1`])]) {
+    const html = (await page(path)).replace(EXPAND_SCRIPT, '');
+    if (path === '/recent' || path.endsWith(items[0].id)) assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt; &amp; &quot;조례&quot;/);
     assert.doesNotMatch(html, /<img|<script|<i>|<u>|javascript:/);
   }
 });
@@ -848,13 +849,15 @@ test('/api/recent/:id와 /recent/:id: 없거나 잘못된 id는 404를 준다', 
 test('/recent: 비교가 있는 개정에만 바뀐 조문 링크를 두고, 상세는 본문을 이스케이프한다', async () => {
   const [amended, recent] = await detectAmendment('<img src=x> 옛 "내용"', '<script>alert(1)</script> 새 내용');
   const list = await page('/recent');
-  assert.match(list, new RegExp(`href="/recent/${amended.id}">바뀐 조문 1건`));
-  assert.doesNotMatch(list, new RegExp(`href="/recent/${recent.id}">바뀐 조문`));
-  const html = await page(`/recent/${amended.id}`);
-  assert.match(html, /바뀐 조례/);
-  assert.match(html, /&lt;img src=x&gt; 옛 &quot;내용&quot;/);
-  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt; 새 내용/);
-  assert.doesNotMatch(html, /<img|<script/);
+  assert.match(list, new RegExp(`href="/recent/${amended.id}#changes">바뀐 조문 1건`));
+  assert.doesNotMatch(list, new RegExp(`href="/recent/${recent.id}[^"]*">바뀐 조문`));
+  assert.match(await page(`/recent/${amended.id}`), /바뀐 조례/);
+  for (const query of ['', '?panel=1']) {
+    const html = await page(`/recent/${amended.id}${query}`);
+    assert.match(html, /&lt;img src=x&gt; 옛 &quot;내용&quot;/);
+    assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt; 새 내용/);
+    assert.doesNotMatch(html, /<img|<script/);
+  }
 });
 
 test('기존 배포의 ordinance_changes를 그대로 두고 비교 테이블만 추가한다', async () => {

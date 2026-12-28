@@ -17,6 +17,7 @@ const { createSqlStore } = await import('./src/sqlStore.js');
 const { REGIONS, regionOf } = await import('./src/regions.js');
 const { changeIdOf } = await import('./src/recent.js');
 const { createCache, detailCache, listCache } = await import('./src/cache.js');
+const { openPage } = await import('../test_support/miniDom.js');
 
 globalThis.fetch = async (input) => { throw new Error(`예상하지 못한 외부 호출: ${input}`); };
 
@@ -132,7 +133,6 @@ test('더 보기는 지역과 위치를 주소에 담은 링크이고, 마지막
   assert.match(last, /aria-current="page">전주<\/a>/);
   assert.match(last, /<a href="\/recent\?region=%EC%A0%84%EC%A3%BC">[^<]*처음/);
   assert.doesNotMatch(last, /class="more"/);
-  assert.doesNotMatch(html + last, /<script/);
   assert.doesNotMatch(html, />[^<]*처음으로</);
 });
 
@@ -220,6 +220,114 @@ test('카드에는 요약과 관련 회의가 있다는 표시만 있고 내용�
 test('목록 위에 요약과 관련 회의의 제공 범위를 알린다', async () => {
   const html = await page('/recent');
   assert.match(html.slice(0, html.indexOf('<nav')), /관련 회의[^<]*전주시 조례 일부/);
+});
+
+// --- 카드 안에서 펼치기 ---
+/** 목록을 열어 첫 카드의 요소를 찾는다. requests에는 페이지가 보낸 요청이 쌓인다. */
+const openList = async (path = '/recent', respond = get) => {
+  const requests = [];
+  const { document, click } = openPage(await page(path), (url) => { requests.push(url); return respond(url); });
+  const card = document.querySelector('.change');
+  return { document, click, requests, card, title: card.querySelector('h2 a'), panel: () => card.querySelector('.panel') };
+};
+
+test('조례명을 누르면 이동하지 않고 카드 안에 상세가 펼쳐지고, 다시 누르면 접힌다', async () => {
+  seed(JJ, linked);
+  compare(linked, 'compared', [article]);
+  const { click, requests, title, panel } = await openList();
+  assert.equal(panel().hidden, true);
+  assert.equal(title.getAttribute('aria-expanded'), 'false');
+  assert.equal(await click(title), true);
+  assert.equal(title.getAttribute('aria-expanded'), 'true');
+  assert.equal(title.getAttribute('aria-controls'), panel().id);
+  for (const text of [JEONJU, '제1234호', '원문 보기', '바뀐 조문 1건', '새 내용 전문', '제안 이유', '관련 회의']) assert.ok(panel().textContent.includes(text), text);
+  assert.equal(await click(title), true);
+  assert.equal(panel().hidden, true);
+  assert.equal(title.getAttribute('aria-expanded'), 'false');
+  await click(title);
+  assert.equal(panel().hidden, false);
+  assert.equal(requests.length, 1, '다시 펼칠 때는 받아 둔 내용을 쓴다');
+});
+
+test('표시를 누르면 펼치면서 그 구역으로 가고, 펼친 뒤에 눌러도 접히지 않는다', async () => {
+  seed(JJ, linked);
+  compare(linked, 'compared', [article]);
+  const { click, card, panel, requests } = await openList();
+  const [changes, why, meetings] = card.querySelectorAll('.badge');
+  for (const [badge, heading] of [[why, '왜 바뀌었나'], [meetings, '관련 회의'], [changes, '바뀐 조문 1건']]) {
+    assert.equal(await click(badge), true);
+    assert.equal(panel().hidden, false);
+    const section = panel().querySelectorAll('section').find((el) => el.scrolled);
+    assert.equal(section.querySelector('h2').textContent, heading);
+    section.scrolled = 0;
+  }
+  assert.equal(requests.length, 1);
+});
+
+test('맨 아래 접기 버튼은 카드를 접고 조례명으로 돌아간다', async () => {
+  seed(JJ, linked);
+  const { click, title, panel } = await openList();
+  await click(title);
+  await click(panel().querySelector('.fold'));
+  assert.equal(panel().hidden, true);
+  assert.ok(title.scrolled && title.focused);
+});
+
+test('불러오지 못하면 안내와 상세 페이지 링크를 보여주고, 다시 펼치면 다시 시도한다', async () => {
+  seed(JJ, linked);
+  for (const fail of [async () => { throw new Error('연결 끊김'); }, async () => new Response('x', { status: 500 })]) {
+    let broken = true;
+    const { click, title, panel } = await openList('/recent', (url) => (broken ? fail() : get(url)));
+    await click(title);
+    assert.match(panel().textContent, /불러오지 못했습니다/);
+    const link = panel().querySelector('a');
+    assert.equal(link.pathname, detailPath(linked));
+    assert.equal(await click(link), false, '안내의 링크는 상세 페이지로 이동한다');
+    broken = false;
+    await click(title);
+    await click(title);
+    assert.match(panel().textContent, /제1234호/);
+  }
+});
+
+test('새 탭으로 여는 누름, 상세 페이지 링크, 카드의 빈 곳은 가로채지 않는다', async () => {
+  seed(JJ, linked);
+  const { click, card, title, panel, requests } = await openList();
+  for (const init of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { button: 1 }]) assert.equal(await click(title, init), false);
+  const share = card.querySelector('.share');
+  assert.equal(share.pathname, detailPath(linked));
+  for (const target of [share, card, card.querySelector('.meta')]) assert.equal(await click(target), false);
+  assert.equal(panel().hidden, true);
+  assert.equal(requests.length, 0);
+});
+
+test('여러 카드를 펼쳐도 id가 겹치지 않는다', async () => {
+  seed(JJ, linked, { ...linked, promDate: '20261111', promNo: '2' });
+  const { document, click } = await openList();
+  for (const title of document.querySelectorAll('.change h2 a')) await click(title);
+  const ids = document.querySelectorAll('[id]').map((el) => el.id);
+  assert.ok(ids.length >= 4);
+  assert.equal(new Set(ids).size, ids.length);
+});
+
+test('목록에는 상세 내용을 싣지 않고, 30건 목록이 50KB를 넘지 않는다', async () => {
+  const items = many(30, '전주시 주차장 조례 ', JEONJU, 20260100).map((c) => ({ ...c, kind: 'amended' }));
+  seed(JJ, ...items);
+  for (const item of items) compare(item, 'compared', [{ ...article, before: '가'.repeat(5000), after: '나'.repeat(5000) }]);
+  const html = await page('/recent');
+  assert.doesNotMatch(html, /가가가|나나나|옛/);
+  assert.ok(Buffer.byteLength(html) < 50_000, String(Buffer.byteLength(html)));
+});
+
+test('펼칠 내용은 상세 페이지와 캐시를 함께 쓰고, 없는 조례면 404다', async () => {
+  const calls = countCalls('getRecentChange');
+  seed(JJ, linked);
+  await get(detailPath(linked));
+  const res = await get(`${detailPath(linked)}?panel=1`);
+  assert.match(res.headers.get('cache-control'), /^public, max-age=\d+$/);
+  assert.doesNotMatch(await res.text(), /<html|<style|<h1/);
+  assert.equal(calls.getRecentChange, 1);
+  assert.equal((await get(`${detailPath({ title: '없음', promDate: '20260101' })}?panel=1`)).status, 404);
 });
 
 // --- 상세 ---

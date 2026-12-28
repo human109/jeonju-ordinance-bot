@@ -13,6 +13,7 @@ SQLite에 모든 상태를 저장하고, 크론 트리거가 매시 모니터링
 - `src/monitorCore.js`, `src/articleDiff.js`, `src/format.js`, `src/subscriptions.js` — 로컬판과 내용이 같은 공용 모듈(함께 수정할 것).
 - `src/sqlStore.js` — `monitorCore.js`용 SQLite 저장소.
 - `src/recent.js` — 최근 변경된 조례 페이지(`/recent`)와 상세(`/recent/:id`)의 항목별 기록 병합, HTML. 색·글꼴은 `src/guide.js`와 공유.
+- `src/expand.js` — `/recent`, `/search` 카드를 페이지 이동 없이 펼치는 브라우저 스크립트 (`ARCHITECTURE.md` 2.10).
 - `src/regions.js` — `/recent`에 보여줄 지역과 기관명 매핑(화면 전용, 알림 설정과 별개).
 - `src/cache.js` — `/recent`, `/search` 계열의 5분 메모리 캐시.
 - `src/search.js` / `src/searchPage.js` — 저장된 조례명 검색(웹·API·봇 공용)과 `/search` 페이지 (`ARCHITECTURE.md` 2.9).
@@ -146,6 +147,15 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
    기관명 표기가 `src/regions.js`와 다른 것이므로 `orgNames`에 추가한다. "다음 30건 더 보기"를 끝까지 눌러 본 건수가 화면의 "전체 N건"과 같은지 본다.
 3. `curl -sD - -o /dev/null <worker-url>/recent`에 `cache-control: public, max-age=…`(300 이하)가, `/status`에는 `no-store`가 있는지 본다.
 
+카드 펼치기는 배포 후 휴대폰에서 이렇게 확인한다:
+
+1. `/recent`에서 조례명을 눌러 주소가 바뀌지 않고 카드 안에 상세가 펼쳐지는지, 다시 누르거나 맨 아래 "접기"를 누르면 접히는지 본다.
+   "왜 바뀌었나"·"관련 회의" 표시는 펼치면서 그 구역으로 가야 한다.
+2. "상세 페이지"를 누르면 `/recent/<id>`로 이동하고, 그 주소를 새 탭에서 열어도 같은 내용이 나오는지 본다.
+3. `/search?q=주차장`에서 변경 이력이 있는 결과는 상세가, 없는 결과는 기본 정보와 원문 버튼만 펼쳐지는지 본다.
+4. 목록을 연 뒤 비행기 모드로 아직 펼치지 않은 카드를 눌러 실패 안내와 상세 페이지 링크가 나오는지 본다.
+5. 브라우저의 JavaScript를 끄고 조례명을 누르면 상세 페이지로 이동하는지 본다.
+
 조례 검색은 배포 후 이렇게 확인한다:
 
 1. `GET /status`의 `search`를 본다. `ordinances`(검색되는 조례 수)가 0이 아니고, `titled`(제목이 채워진 수)가 매시 늘어 `ordinances`와
@@ -224,7 +234,7 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 | `GET /recent` | 없음 | 최근 변경된 조례 목록 (HTML, 공포일자 최신순 30건씩, 5분 캐시). `?region=전북\|전주\|경남\|창원\|완주`, 없으면 전체. `?cursor=`는 다음 페이지 위치(잘못된 값이면 첫 페이지). 전북·경남은 도 자체 조례만 |
 | `GET /api/recent` | 없음 | 위 목록의 JSON. `region`·`cursor` 동일, 모르는 지역이나 잘못된 `cursor`는 400. `total`은 그 지역의 전체 건수, `nextCursor`는 다음 페이지용이며 마지막이면 `null`. `kind`: `new`(신규 감지) / `amended`(개정 감지) / `recent`(최근 공포, `detectedAt`은 `null`). 지역은 `orgName`으로 정하며 `regions`(원소 하나)와 화면 문구 `regionLabel`로 준다. 항목마다 상세 조회용 `id`와 `comparison: { status, articleCount }`가 있고 조문 전문은 없다. `meetings`는 관련 회의 배열(`meeting`·`date`·`billTitle`·`proposer`·`result`·`url`)로, 전주 외 지역이나 확실하지 않은 경우 빈 배열. `why`는 회의록 요약 `{ reasonFound, proposal, review }`로 문장마다 `text`와 `sources`(`speaker`·`meeting`·`date`·`url`)가 있고, 요약이 없으면 `null` |
 | `GET /api/recent/:id` | 없음 | 변경 한 건의 상세 JSON. `comparison.articles`에 조문별 `type`·`preview`·`before`·`after`. `status` 값은 `ARCHITECTURE.md` 2.5 참고. 없는 `id`는 404 |
-| `GET /recent/:id` | 없음 | 위 상세의 HTML (바뀐 조문, 원문 링크, 요약, 관련 회의) |
+| `GET /recent/:id` | 없음 | 위 상세의 HTML (바뀐 조문, 원문 링크, 요약, 관련 회의). 공유용 주소. `?panel=1`이면 목록 카드 안에 펼칠 HTML 조각만 준다 |
 | `GET /search` | 없음 | 조례명 검색 페이지 (HTML, 5분 캐시). `?q=`는 2~50자, `?region=`은 `/recent`와 동일 |
 | `GET /api/search` | 없음 | 위 검색의 JSON. 검색어가 짧거나 길거나 모르는 지역이면 400. `total`(전체 건수), `limit`(50), `items`(`title`·`titlePending`·`region`·`regionLabel`·`promDate`·`url`·`match`: `title`/`related`·`history`), `relatedTerms`(함께 찾은 용어), 0건일 때 `totalAllRegions`와 `hints`. `history`는 `/recent/:id`로 이어지는 변경 최대 5건이며 `why`와 `meetings`(건수)는 있을 때만 값이 있다 |
 | `GET /status` | 없음 | 상태 요약 (베이스라인 여부, 마지막 실행, 카운트) |
