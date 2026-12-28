@@ -73,15 +73,84 @@ test('감시하지 않는 시군 조례는 목록과 상세에서 빠지고, 저
   assert.equal(agent.sql`SELECT COUNT(*) AS n FROM ordinance_changes`[0].n, 2);
 });
 
-test('제외할 조례가 더 최신이어도 100건을 채운다', async () => {
-  const many = (n, prefix, orgName, from) => Array.from({ length: n }, (_, i) => ({ title: `${prefix}${i}`, promDate: String(from + i), orgName }));
-  seed(JB, ...many(130, '군산', GUNSAN, 20260500), ...many(120, '전주', JEONJU, 20260100));
-  for (const path of ['/api/recent', `/api/recent${at('전주')}`]) {
-    const { items } = await api(path);
-    assert.equal(items.length, 100);
-    assert.equal(items[0].title, '전주119');
-    assert.ok(items.every((i) => i.orgName === JEONJU));
+// --- 30건씩 더 보기 ---
+const many = (n, prefix, orgName, from) => Array.from({ length: n }, (_, i) => ({ title: `${prefix}${i}`, promDate: String(from + i), orgName }));
+/** nextCursor를 따라 끝까지 읽는다. */
+const allPages = async (query = '') => {
+  const pages = [];
+  for (let cursor = ''; cursor !== null; cursor = pages.at(-1).nextCursor) {
+    assert.ok(pages.length < 20, '끝나지 않는다');
+    pages.push(await api(`/api/recent?${query}${cursor && `&cursor=${cursor}`}`));
   }
+  return pages;
+};
+const regionQuery = (region) => at(region).slice(1);
+
+test('제외할 조례가 더 최신이어도 30건을 채우고, 전체 건수는 보여줄 지역만 센다', async () => {
+  seed(JB, ...many(130, '군산', GUNSAN, 20260500), ...many(70, '전주', JEONJU, 20260100));
+  for (const query of ['', regionQuery('전주')]) {
+    const pages = await allPages(query);
+    assert.deepEqual(pages.map((p) => p.items.length), [30, 30, 10]);
+    assert.deepEqual(pages.map((p) => p.total), [70, 70, 70]);
+    assert.equal(pages[0].items[0].title, '전주69');
+    assert.ok(pages.every((p) => p.items.every((i) => i.orgName === JEONJU)));
+  }
+});
+
+test('공포일이 모두 같고 여러 항목에 걸린 조례도 페이지를 넘겨 중복과 누락이 없다', async () => {
+  const same = Array.from({ length: 75 }, (_, i) => ({ title: `조례${i}`, promDate: '20260101' }));
+  seed(JJ, ...same.map((c, i) => ({ ...c, detectedAt: `2026-01-${String(i % 28 + 1).padStart(2, '0')}T00:00:00.000Z` })));
+  seed(JB, ...same.filter((_, i) => i % 2).map((c) => ({ ...c, kind: 'recent' })));
+  const pages = await allPages();
+  const seen = pages.flatMap(titles);
+  assert.deepEqual(pages.map((p) => p.total), [75, 75, 75]);
+  assert.equal(seen.length, 75);
+  assert.deepEqual([...seen].sort(), same.map((c) => c.title).sort());
+});
+
+test('첫 페이지를 본 뒤 새 조례가 올라와도 다음 페이지가 밀리지 않는다', async () => {
+  seed(JJ, ...many(40, '조례', JEONJU, 20260100));
+  const first = await api('/api/recent');
+  seed(JJ, { title: '방금 올라온 조례', promDate: '20261231' });
+  const second = await api(`/api/recent?cursor=${first.nextCursor}`);
+  assert.deepEqual(titles(second), Array.from({ length: 10 }, (_, i) => `조례${9 - i}`));
+  assert.equal(second.total, 41, '전체 건수는 새 기록을 반영한다');
+});
+
+test('더 보기는 지역과 위치를 주소에 담은 링크이고, 마지막 페이지에는 없다', async () => {
+  seed(JJ, ...many(35, '전주', JEONJU, 20260100));
+  seed(JB, ...many(35, '도청', JEONBUK, 20260100));
+  const html = await page(`/recent${at('전주')}`);
+  assert.match(html, /전체 35건/);
+  assert.equal(cardsOf(html).length, 30);
+  const more = /<a class="more" href="([^"]+)"[^>]*>([^<]*)</.exec(html);
+  assert.match(more[2], /더 보기/);
+  const url = new URL(more[1].replaceAll('&amp;', '&'), 'https://worker.test');
+  assert.equal(url.searchParams.get('region'), '전주');
+  const last = await page(url.pathname + url.search);
+  assert.deepEqual(cardsOf(last).map((card) => /전주\d+/.exec(card)[0]), ['전주4', '전주3', '전주2', '전주1', '전주0']);
+  assert.match(last, /aria-current="page">전주<\/a>/);
+  assert.match(last, /<a href="\/recent\?region=%EC%A0%84%EC%A3%BC">[^<]*처음/);
+  assert.doesNotMatch(last, /class="more"/);
+  assert.doesNotMatch(html + last, /<script/);
+  assert.doesNotMatch(html, />[^<]*처음으로</);
+});
+
+test('잘못된 cursor는 페이지에서는 처음부터 보여주고 API에서는 400을 준다', async () => {
+  seed(JJ, ...many(3, '조례', JEONJU, 20260100));
+  for (const cursor of ['x', 'bnVsbA', Buffer.from('[1,2,3]').toString('base64url'), Buffer.from('["a","b"]').toString('base64url')]) {
+    assert.equal((await get(`/api/recent?cursor=${cursor}`)).status, 400, cursor);
+    assert.equal(cardsOf(await page(`/recent?cursor=${cursor}`)).length, 3);
+  }
+});
+
+test('전체 건수는 모니터링이 기록을 정리하면 다시 센다', async () => {
+  seed(JJ, ...many(3, '조례', JEONJU, 20260100));
+  assert.equal((await api('/api/recent')).total, 3);
+  agent.sql`DELETE FROM ordinance_changes WHERE title = '조례0'`;
+  await agent.monitor();
+  listCache.clear();
+  assert.equal((await api('/api/recent')).total, 2);
 });
 
 test('기관명의 공백 차이는 무시하고, 이름이 일부만 같은 기관은 섞지 않는다', async () => {

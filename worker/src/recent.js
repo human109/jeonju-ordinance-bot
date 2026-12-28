@@ -7,7 +7,7 @@ import { ALL, REGIONS, regionOf } from './regions.js';
 import { REASON_NOT_FOUND, whyFor } from './why.js';
 import whySummaries from './why.json';
 
-export const RECENT_LIMIT = 100;
+export const PAGE_SIZE = 30;
 
 // 비교 결과가 없을 때 상세 페이지에 보여줄 설명 (status의 뜻은 monitorCore.js compareArticles() 참고)
 const COMPARISON_NOTES = {
@@ -33,9 +33,50 @@ export function parseChangeId(id) {
   }
 }
 
+const encodeCursor = ({ promDate, ordinanceKey, promKey }) => Buffer.from(JSON.stringify([promDate, ordinanceKey, promKey])).toString('base64url');
+
+/** @returns {string[]|null} sqlStore.js listChanges()의 after. 잘못된 cursor면 null */
+export function parseCursor(cursor) {
+  try {
+    const after = JSON.parse(Buffer.from(cursor, 'base64url').toString());
+    return Array.isArray(after) && after.length === 3 && after.every((v) => typeof v === 'string') ? after : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 지역별 조례 수. 여러 항목에 걸린 조례는 한 번만 센다. @returns {Object} { [지역 이름|'전체']: 건수 } */
+export function countByRegion(rows) {
+  const seen = Object.fromEntries([ALL, ...REGIONS.map(({ name }) => name)].map((name) => [name, new Set()]));
+  for (const { ordinanceKey, promKey, orgName } of rows) {
+    const region = regionOf(orgName);
+    if (region) for (const name of [ALL, region.name]) seen[name].add(JSON.stringify([ordinanceKey, promKey]));
+  }
+  return Object.fromEntries(Object.entries(seen).map(([name, keys]) => [name, keys.size]));
+}
+
+/**
+ * 목록 한 페이지. 다음 페이지가 있는지 알기 위해 한 건 더 읽는다.
+ * @param {Object} store sqlStore.js
+ * @param {{ region: string, orgNames: string[], after: string[]|null }} options
+ * @returns {{ total: number, items: Object[], nextCursor: string|null }}
+ */
+export function listPage(store, { region, orgNames, after }) {
+  const rows = store.listChanges(orgNames, { limit: PAGE_SIZE + 1, after });
+  const items = toItems(rows);
+  const page = items.slice(0, PAGE_SIZE);
+  const last = page.at(-1);
+  return {
+    total: store.getChangeTotals(countByRegion)[region],
+    items: page,
+    nextCursor: items.length > PAGE_SIZE ? encodeCursor({ promDate: last.promDate, ...parseChangeId(last.id) }) : null,
+  };
+}
+
 /**
  * 항목별 기록을 조례 단위로 합친다. 한 항목에서라도 변경으로 감지했으면 '최근 공포' 대신 그 구분을 쓴다.
  * 지역은 기록한 항목이 아니라 기관명으로 정하고, 보여줄 지역이 아닌 기관의 기록은 뺀다 (regions.js).
+ * 순서는 rows에서 처음 나온 순서를 그대로 둔다. 여기서 다시 정렬하면 커서와 어긋난다.
  * @param {Object[]} rows sqlStore.js listChanges() 결과
  */
 export function toItems(rows) {
@@ -46,7 +87,7 @@ export function toItems(rows) {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(row);
   }
-  const items = [...groups.values()].map((group) => {
+  return [...groups.values()].map((group) => {
     const detected = group.filter((row) => row.kind !== 'recent')
       .sort((a, b) => a.detectedAt.localeCompare(b.detectedAt))[0];
     const { title, orgName, kind, revision, promDate, promNo, url, comparisonStatus, articleCount } = detected ?? group[0];
@@ -59,8 +100,6 @@ export function toItems(rows) {
       meetings, why: whyFor(meetings, whySummaries),
     };
   });
-  return items.sort((a, b) => b.promDate.localeCompare(a.promDate)
-    || (b.detectedAt ?? '').localeCompare(a.detectedAt ?? '') || a.title.localeCompare(b.title));
 }
 
 /**
@@ -109,7 +148,9 @@ const LIST_CSS = `${COMMON_CSS}
   .change h2 a:hover { text-decoration: underline; }
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; font-size: .9rem; }
   .actions small { margin-left: auto; color: var(--muted); }
-  .badge { padding: 1px 9px; border-radius: 99px; background: var(--accent-bg); font-size: .85rem; text-decoration: none; }`;
+  .badge { padding: 1px 9px; border-radius: 99px; background: var(--accent-bg); font-size: .85rem; text-decoration: none; }
+  .pager { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 20px 0; }
+  .more { padding: 10px 20px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent-bg); font-weight: 600; text-decoration: none; }`;
 
 const DETAIL_CSS = `${COMMON_CSS}
   h1 { font-size: 1.45rem; line-height: 1.45; margin: 6px 0 12px; overflow-wrap: anywhere; }
@@ -232,17 +273,28 @@ ${DETAIL_CSS}
 </html>`;
 }
 
-/** @param {{ region: string, items: Object[] }} options region은 resolveRegion()이 준 이름 */
-export function renderRecentPage({ region, items }) {
+const recentHref = (region, cursor) => {
+  const query = new URLSearchParams({ ...(region === ALL ? {} : { region }), ...(cursor ? { cursor } : {}) }).toString();
+  return escapeHtml(query ? `/recent?${query}` : '/recent');
+};
+
+/**
+ * @param {Object} options region은 resolveRegion()이 준 이름, total·items·nextCursor는 listPage() 결과
+ * @param {boolean} options.isFirst 첫 페이지인지
+ */
+export function renderRecentPage({ region, total, items, nextCursor, isFirst }) {
   const regions = [{ name: ALL, label: ALL }, ...REGIONS];
   const current = regions.find(({ name }) => name === region);
   const filters = regions.map(({ name, label }) => {
-    const href = name === ALL ? '/recent' : `/recent?region=${encodeURIComponent(name)}`;
-    return `<a href="${href}"${name === region ? ' aria-current="page"' : ''}>${label}</a>`;
+    return `<a href="${recentHref(name)}"${name === region ? ' aria-current="page"' : ''}>${label}</a>`;
   }).join('\n    ');
+  const more = nextCursor
+    ? `<a class="more" href="${recentHref(region, nextCursor)}" rel="next">다음 ${PAGE_SIZE}건 더 보기</a>` : '';
+  const back = isFirst ? '' : `<a href="${recentHref(region)}">처음으로</a>`;
+  const emptyNote = isFirst ? '아직 기록된 변경이 없습니다. 매시 정각 점검에서 새로 공포된 조례를 찾으면 여기에 나타납니다.' : '더 보여줄 조례가 없습니다.';
   const list = items.length > 0
     ? `<ol class="changes">\n    ${items.map(renderItem).join('\n    ')}\n  </ol>`
-    : '<div class="card">아직 기록된 변경이 없습니다. 매시 정각 점검에서 새로 공포된 조례를 찾으면 여기에 나타납니다.</div>';
+    : `<div class="card">${emptyNote}</div>`;
 
   return `<!doctype html>
 <html lang="ko">
@@ -258,12 +310,13 @@ ${LIST_CSS}
 <body>
 <main>
   <h1>최근 변경된 조례</h1>
-  <p class="lead">새로 만들어지거나 고쳐진 조례를 공포일 최신순으로 최대 ${RECENT_LIMIT}건 보여줍니다.</p>
+  <p class="lead">새로 만들어지거나 고쳐진 조례를 공포일 최신순으로 ${PAGE_SIZE}건씩 보여줍니다.</p>
   <p class="lead">“왜 바뀌었나” 요약과 관련 회의는 전주시 조례 일부부터 제공합니다.</p>
   <nav aria-label="지역 선택">
     ${filters}
   </nav>
-  ${list}
+  <p class="lead">전체 ${total}건</p>
+  ${list}${more || back ? `\n  <p class="pager">${more}${back}</p>` : ''}
   <footer>
     <p>관련 회의는 전주시의회 회의록에서 조례명과 의결일이 분명히 맞는 안건만 보여주고, “왜 바뀌었나”는 그 회의록을 AI로 미리 요약한 것입니다.</p>
     <p>새 변경은 최대 5분 늦게 보일 수 있습니다.</p>

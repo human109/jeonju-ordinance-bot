@@ -186,20 +186,41 @@ export function createSqlStore(sql) {
       return sql`SELECT * FROM change_comparisons WHERE status = 'pending' AND serial = ${serial}`.map(toComparison);
     },
     /**
-     * 기관명이 orgNames 중 하나인 조례를 공포일자 최신순으로 limit건 고르고, 그 조례의 기록을 모든 항목에서 가져온다.
+     * 기관명이 orgNames 중 하나인 조례를 최신순으로 limit건 고르고, 그 조례의 기록을 모든 항목에서 가져온다.
+     * 순서는 (공포일자, 조례 키, 공포 건) 내림차순 하나뿐이고 커서도 같은 값이라, 페이지를 넘겨도 겹치거나 빠지지 않는다.
      * 공백은 무시한다 (regions.js orgKey()와 같은 규칙).
      * runMonitor()는 쓰지 않는다 (/recent 전용).
+     * @param {{ limit: number, after?: string[]|null }} options after는 앞 페이지 마지막 건의 [공포일자, 조례 키, 공포 건]
      */
-    listChanges(orgNames, limit) {
+    listChanges(orgNames, { limit, after = null }) {
+      const [promDate, ordinanceKey, promKey] = after ?? ['\u{10FFFF}', '', '']; // 없으면 어떤 공포일자보다도 큰 값
       return sql`WITH picked AS (
                    SELECT DISTINCT prom_date, ordinance_key, prom_key FROM ordinance_changes
                    WHERE REPLACE(org_name, ' ', '') IN (SELECT REPLACE(value, ' ', '') FROM json_each(${JSON.stringify(orgNames)}))
+                     AND (prom_date, ordinance_key, prom_key) < (${promDate}, ${ordinanceKey}, ${promKey})
                    ORDER BY prom_date DESC, ordinance_key DESC, prom_key DESC LIMIT ${limit})
                  SELECT c.*, d.status AS comparison_status, d.article_count
                  FROM picked CROSS JOIN ordinance_changes c
                    ON c.ordinance_key = picked.ordinance_key AND c.prom_key = picked.prom_key
                  LEFT JOIN change_comparisons d
-                   ON d.ordinance_key = c.ordinance_key AND d.prom_key = c.prom_key`.map(toChangeRow);
+                   ON d.ordinance_key = c.ordinance_key AND d.prom_key = c.prom_key
+                 ORDER BY picked.prom_date DESC, picked.ordinance_key DESC, picked.prom_key DESC`.map(toChangeRow);
+    },
+    /**
+     * /recent 전체 건수. 테이블 전체를 읽으므로 count()의 결과를 저장해 두고, 새 기록이 생겼거나 clearChangeTotals() 뒤에만 다시 센다.
+     * @param {(rows: { ordinanceKey: string, promKey: string, orgName: string }[]) => Object} count
+     */
+    getChangeTotals(count) {
+      const lastRow = sql`SELECT MAX(rowid) AS id FROM ordinance_changes`[0]?.id ?? 0;
+      const saved = JSON.parse(sql`SELECT value FROM meta WHERE key = 'change_totals'`[0]?.value ?? 'null');
+      if (saved?.lastRow === lastRow) return saved.totals;
+      const totals = count(sql`SELECT DISTINCT ordinance_key, prom_key, org_name FROM ordinance_changes`
+        .map((r) => ({ ordinanceKey: r.ordinance_key, promKey: r.prom_key, orgName: r.org_name })));
+      sql`INSERT OR REPLACE INTO meta (key, value) VALUES ('change_totals', ${JSON.stringify({ lastRow, totals })})`;
+      return totals;
+    },
+    clearChangeTotals() {
+      sql`DELETE FROM meta WHERE key = 'change_totals'`;
     },
     /** 조례·공포 건 하나의 기록을 모든 항목에서 가져온다 (/recent 상세 전용). */
     getChange(ordinanceKey, promKey) {

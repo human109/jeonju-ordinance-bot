@@ -9,7 +9,7 @@ import {
 } from './subscriptions.js';
 import { escapeHtml } from './format.js';
 import { findMembers, allMembers } from './members.js';
-import { RECENT_LIMIT, toDetail, toItems } from './recent.js';
+import { listPage, toDetail, toItems } from './recent.js';
 import { speechesFor, totalSpeeches } from './speeches.js';
 
 /**
@@ -111,6 +111,7 @@ export class CouncilAgent extends Agent {
       return summary;
     } finally {
       this.#monitoring = false;
+      createSqlStore(this.#sql).clearChangeTotals(); // 정리로 줄어든 건수를 다음 /recent 조회가 다시 센다
     }
   }
 
@@ -347,10 +348,10 @@ export class CouncilAgent extends Agent {
     return counts;
   }
 
-  /** 기관들의 최근 변경 목록 (recent.js, regions.js 참고). */
-  getRecentChanges(orgNames) {
+  /** 한 지역의 최근 변경 목록 한 페이지 (recent.js listPage() 참고). */
+  getRecentChanges(options) {
     this.#ensureSchema();
-    return toItems(createSqlStore(this.#sql).listChanges(orgNames, RECENT_LIMIT));
+    return listPage(createSqlStore(this.#sql), options);
   }
 
   /** 변경 한 건의 상세와 조문 비교. 기록이 없거나 /recent에 보여줄 지역이 아니면 null. */

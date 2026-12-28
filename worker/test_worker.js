@@ -215,8 +215,9 @@ const messageKeys = () => world.sent.map((m) => `${m.chat_id}|${/<b>조례명<\/
 test('사고 재현: 수신자 2명에게 변경 103건이 몰리면 두 번째 실행이 운영 기록과 같고, 같은 채팅에는 다시 가지 않는다', async () => {
   await useBurst();
   await agent.monitor();
-  const detected = (await api('/api/recent')).items.filter((c) => c.detectedAt);
-  assert.equal(detected.length, 100, '/api/recent는 최대 100건만 보여준다');
+  const { items, total } = await api('/api/recent');
+  const detected = items.filter((c) => c.detectedAt);
+  assert.deepEqual([detected.length, total], [30, 103], '/api/recent는 30건씩 주고 전체 건수를 함께 준다');
   assert.equal(new Set(detected.map((c) => c.detectedAt)).size, 1);
   const { requests, changes, alertsSent, alertsDeferred, pendingChanges } = await agent.monitor();
   assert.deepEqual({ used: requests.used, changes, alertsSent, alertsDeferred, pendingChanges },
@@ -655,10 +656,10 @@ test('/recent: 조례명, 구분, 공포번호를 이스케이프하고 http(s)�
   }
 });
 
-test('/recent: 최신 100건까지만 보여준다', async () => {
+test('/recent: 한 번에 최신 30건을 보여준다', async () => {
   seedChanges({ [JB]: Array.from({ length: 130 }, (_, i) => ({ title: `조례${i}`, promDate: String(20260100 + i) })) });
   const { items } = await api('/api/recent');
-  assert.equal(items.length, 100);
+  assert.equal(items.length, 30);
   assert.equal(items[0].title, '조례129');
 });
 

@@ -2,7 +2,7 @@ import { getAgentByName } from 'agents';
 import { CouncilAgent } from './councilAgent.js';
 import { detailCache, listCache } from './cache.js';
 import { GUIDE_HTML } from './guide.js';
-import { parseChangeId, renderChangePage, renderRecentPage } from './recent.js';
+import { parseChangeId, parseCursor, renderChangePage, renderRecentPage } from './recent.js';
 import { REGIONS, resolveRegion } from './regions.js';
 
 export { CouncilAgent };
@@ -40,18 +40,21 @@ export default {
       return Response.redirect(`${url.origin}/`, 301);
     }
 
-    // 최근 변경된 조례 (?region=전북|전주|경남|창원|완주, 없으면 전체)
+    // 최근 변경된 조례 (?region=전북|전주|경남|창원|완주, 없으면 전체. ?cursor=는 앞 페이지의 nextCursor)
     if (/^\/(api\/)?recent\/?$/.test(url.pathname) && request.method === 'GET') {
       const isApi = url.pathname.startsWith('/api/');
       const regions = REGIONS.map(({ name }) => name);
       let target = resolveRegion(url.searchParams.get('region'));
       if (!target && isApi) return Response.json({ error: 'unknown region', regions }, { status: 400 });
       target ??= resolveRegion('');
-      const { value: items, maxAge } = await listCache.get(target.region,
-        async () => (await getAgent(env)).getRecentChanges(target.orgNames));
+      const cursor = url.searchParams.get('cursor');
+      const after = cursor ? parseCursor(cursor) : null;
+      if (cursor && !after && isApi) return Response.json({ error: 'invalid cursor' }, { status: 400 });
+      const { value: list, maxAge } = await listCache.get(JSON.stringify([target.region, after]),
+        async () => (await getAgent(env)).getRecentChanges({ ...target, after }));
       const headers = cacheControl(maxAge);
-      if (isApi) return Response.json({ region: target.region, regions, items }, { headers });
-      return new Response(renderRecentPage({ region: target.region, items }), { headers: { ...htmlType, ...headers } });
+      if (isApi) return Response.json({ region: target.region, regions, ...list }, { headers });
+      return new Response(renderRecentPage({ region: target.region, isFirst: !after, ...list }), { headers: { ...htmlType, ...headers } });
     }
 
     // 변경 한 건의 상세. id는 /api/recent 목록의 id

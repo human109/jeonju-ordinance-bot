@@ -27,6 +27,6 @@ export function createCache({ ttlMs, max }) {
   };
 }
 
-export const listCache = createCache({ ttlMs: TTL_MS, max: 10 }); // 지역 수 + 전체
+export const listCache = createCache({ ttlMs: TTL_MS, max: 40 }); // 지역(전체 포함)별 앞쪽 몇 페이지
 // 비교 전문은 건당 1.5MB까지 커질 수 있어 Worker 메모리(128MB)에 맞춰 적게 둔다.
 export const detailCache = createCache({ ttlMs: TTL_MS, max: 30 });
