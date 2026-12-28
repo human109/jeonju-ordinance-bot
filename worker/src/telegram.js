@@ -28,30 +28,17 @@ export async function sendTelegramMessage(token, chatId, text) {
       disable_web_page_preview: false,
     }),
     signal: AbortSignal.timeout(10000),
+  }).catch((error) => {
+    // 응답이 없으면 텔레그램이 받았는지 알 수 없다. 오류 메시지에는 토큰이 든 주소가 있을 수 있어 종류만 남긴다.
+    console.error('[Telegram] No response (delivery unknown):', error.name);
+    throw error;
   });
 
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     console.error('[Telegram] Failed to send message:', JSON.stringify(data));
-    throw new Error(`sendMessage failed with HTTP ${response.status}`);
+    throw Object.assign(new Error(`sendMessage failed with HTTP ${response.status}`), { status: response.status });
   }
-  return data;
-}
-
-/**
- * Send multiple Telegram messages with a delay to avoid rate limiting.
- * @param {string} token Telegram bot token
- * @param {string} chatId Target chat ID
- * @param {string[]} messages Array of HTML formatted texts
- */
-export async function sendTelegramMessagesSequentially(token, chatId, messages) {
-  for (const message of messages) {
-    try {
-      await sendTelegramMessage(token, chatId, message);
-    } catch (error) {
-      console.error('[Telegram] Sequential sender encountered an error, continuing next message...');
-    }
-    // Sleep 200ms between messages to comply with Telegram rate limits
-    await sleep(200);
-  }
+  // HTTP 2xx면 이미 전달됐다. 본문을 읽지 못했다고 실패로 보면 다음 실행이 같은 알림을 다시 보낸다.
+  return data || { ok: true };
 }

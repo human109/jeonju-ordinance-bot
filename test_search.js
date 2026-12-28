@@ -78,7 +78,8 @@ async function runSearchTest() {
                   공포일자: '20260601',
                   공포번호: '제45호',
                   지자체명: '전주시',
-                  법령종류명: '조례'
+                  법령종류명: '조례',
+                  자치법규상세링크: '/DRF/lawService.do?OC=test_oc_key&target=ordin&MST=5001&type=HTML'
                 }
               ]
             }
@@ -99,7 +100,17 @@ async function runSearchTest() {
     };
 
     // 3. Start Listener
-    await startTelegramListener('test_bot_token', 'test_oc_key');
+    const logLines = [];
+    const originalLog = console.log;
+    console.log = (...args) => { logLines.push(args.join(' ')); originalLog(...args); };
+    try {
+      await startTelegramListener('test_bot_token', 'test_oc_key');
+    } finally {
+      console.log = originalLog;
+    }
+    if (logLines.some((line) => line.includes('98765') && line.includes('청소년'))) {
+      throw new Error('FAIL: The search term is logged together with the chat ID!');
+    }
 
     // 4. Verify results
     console.log('\n--- Verifying Search Results ---');
@@ -120,12 +131,21 @@ async function runSearchTest() {
       throw new Error('FAIL: Link text is missing or wrong format!');
     }
 
+    if (/OC=|test_oc_key/.test(response.text)) {
+      throw new Error('FAIL: Link exposes the API key (OC)!');
+    }
+
+    if (!response.text.includes('href="https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=5001"')) {
+      throw new Error('FAIL: Link does not use the public serial-number URL!');
+    }
+
     console.log('PASS: Search request was parsed, queries made, and formatting done correctly.');
     console.log('Response content:\n', response.text);
 
     console.log('\n🎉 SEARCH TEST PASSED SUCCESSFULLY! 🎉');
 
   } catch (error) {
+    process.exitCode = 1;
     console.error('\n❌ Search Test Failed:', error);
   } finally {
     // Restore config

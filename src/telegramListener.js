@@ -3,6 +3,7 @@ import fs from 'fs/promises';
 import { searchOrdinanceList } from './lawApi.js';
 import { sendTelegramMessage } from './telegram.js';
 import { loadState, saveState } from './store.js';
+import { expandLegacyAll, resolveSubscriptionTarget, formatSubscriptionMenu, INVALID_TARGET_TEXT } from './subscriptions.js';
 
 const SUBSCRIBERS_PATH = 'subscribers.json';
 
@@ -36,49 +37,6 @@ async function loadWatchList() {
 }
 
 /**
- * Resolve a user-provided /subscribe or /unsubscribe argument ("2", "all", "전체")
- * into the itemKey used in subscribers.json / state.json.
- * @param {string} arg
- * @param {Object[]} watchList
- * @returns {{ key: string, label: string }|null} null if the argument is invalid
- */
-function resolveSubscriptionTarget(arg, watchList) {
-  const normalized = (arg || '').trim().toLowerCase();
-  if (normalized === 'all' || normalized === '전체') {
-    return { key: 'all', label: '전체 항목' };
-  }
-  const idx = parseInt(normalized, 10);
-  if (!Number.isInteger(idx) || idx < 1 || idx > watchList.length) {
-    return null;
-  }
-  const item = watchList[idx - 1];
-  const itemKey = item.name || `watch_${idx - 1}`;
-  return { key: itemKey, label: item.name || itemKey };
-}
-
-/**
- * Build the numbered watchList menu shown by a bare /subscribe or /unsubscribe.
- * @param {Object[]} watchList
- * @param {Set<string>} subscribedKeys itemKeys (and possibly 'all') the requesting chat is subscribed to
- * @returns {string} HTML message
- */
-function formatSubscriptionMenu(watchList, subscribedKeys) {
-  if (watchList.length === 0) {
-    return '⚠️ 감시 항목(watchList)이 설정되어 있지 않습니다.';
-  }
-  const lines = watchList.map((item, idx) => {
-    const itemKey = item.name || `watch_${idx}`;
-    const mark = subscribedKeys.has(itemKey) ? '✅ ' : '';
-    return `${mark}${idx + 1}. ${escapeHtml(item.name || itemKey)}`;
-  });
-  const allMark = subscribedKeys.has('all') ? '✅ ' : '';
-
-  return `📋 <b>구독 가능한 항목</b>\n\n${lines.join('\n')}\n${allMark}전체 항목 한 번에 구독: <code>all</code>\n\n` +
-    `구독: <code>/subscribe 번호</code> (예: <code>/subscribe 2</code>, <code>/subscribe all</code>)\n` +
-    `해지: <code>/unsubscribe 번호</code>`;
-}
-
-/**
  * Handle a /subscribe or /unsubscribe command.
  * @param {string} token Telegram bot token
  * @param {number|string} chatId
@@ -88,7 +46,7 @@ function formatSubscriptionMenu(watchList, subscribedKeys) {
 async function handleSubscriptionCommand(token, chatId, rawArg, isSubscribe) {
   const chatIdStr = String(chatId);
   const watchList = await loadWatchList();
-  const subscribers = (await loadState(SUBSCRIBERS_PATH)) || {};
+  const subscribers = expandLegacyAll((await loadState(SUBSCRIBERS_PATH)) || {}, watchList);
 
   const arg = (rawArg || '').trim();
   if (!arg) {
@@ -101,29 +59,32 @@ async function handleSubscriptionCommand(token, chatId, rawArg, isSubscribe) {
 
   const target = resolveSubscriptionTarget(arg, watchList);
   if (!target) {
-    const helpText = `⚠️ 올바른 번호를 입력해 주세요. 목록을 보려면 <code>/subscribe</code>라고만 입력하세요.`;
-    await sendTelegramMessage(token, chatId, helpText);
+    await sendTelegramMessage(token, chatId, INVALID_TARGET_TEXT);
     return;
   }
 
-  const list = subscribers[target.key] || [];
-  const alreadyIn = list.includes(chatIdStr);
+  const isIn = (key) => (subscribers[key] || []).includes(chatIdStr);
+  const label = escapeHtml(target.label);
 
   if (isSubscribe) {
-    if (!alreadyIn) {
-      subscribers[target.key] = [...list, chatIdStr];
-      await saveState(subscribers, SUBSCRIBERS_PATH);
+    for (const key of target.keys.filter((k) => !isIn(k))) {
+      subscribers[key] = [...(subscribers[key] || []), chatIdStr];
     }
-    await sendTelegramMessage(token, chatId, `✅ '${escapeHtml(target.label)}' 알림을 구독했습니다.`);
-  } else {
-    if (alreadyIn) {
-      subscribers[target.key] = list.filter((id) => id !== chatIdStr);
-      await saveState(subscribers, SUBSCRIBERS_PATH);
-      await sendTelegramMessage(token, chatId, `🔕 '${escapeHtml(target.label)}' 구독을 해지했습니다.`);
-    } else {
-      await sendTelegramMessage(token, chatId, `'${escapeHtml(target.label)}'은(는) 구독하고 있지 않습니다.`);
-    }
+    await saveState(subscribers, SUBSCRIBERS_PATH);
+    await sendTelegramMessage(token, chatId, `✅ '${label}' 알림을 구독했습니다.`);
+    return;
   }
+
+  const subscribed = target.keys.filter(isIn);
+  if (subscribed.length === 0) {
+    await sendTelegramMessage(token, chatId, `'${label}'은(는) 구독하고 있지 않습니다.`);
+    return;
+  }
+  for (const key of subscribed) {
+    subscribers[key] = subscribers[key].filter((id) => id !== chatIdStr);
+  }
+  await saveState(subscribers, SUBSCRIBERS_PATH);
+  await sendTelegramMessage(token, chatId, `🔕 '${label}' 구독을 해지했습니다.`);
 }
 
 /**
@@ -208,8 +169,6 @@ export async function startTelegramListener(token, oc) {
             await sendTelegramMessage(token, chatId, helpText);
             continue;
           }
-
-          console.log(`[Listener] User searched for: "${searchTerm}" in chat ${chatId}`);
 
           try {
             // Read target regions from config.json if available

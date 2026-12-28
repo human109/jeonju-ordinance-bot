@@ -37,7 +37,8 @@ function buildPreview(oldText, newText) {
  * Compare two article snapshots ({ [조문번호]: { title, content } }) and summarize what changed.
  * @param {Object|undefined} previous Previous snapshot, or undefined if none was recorded yet
  * @param {Object} current Current snapshot
- * @returns {Object[]} List of { no, title, type: '신설'|'개정'|'삭제', preview }
+ * @returns {Object[]} List of { no, title, type: '신설'|'개정'|'삭제', preview, before, after };
+ *   before/after are the full article texts (null when the article did not exist on that side)
  */
 export function diffArticles(previous, current) {
   if (!previous) return [];
@@ -50,15 +51,18 @@ export function diffArticles(previous, current) {
     const before = previous[no];
     const after = current[no];
     if (!before) {
-      changes.push({ no, title: after.title, type: '신설', preview: '' });
+      changes.push({ no, title: after.title, type: '신설', preview: '', before: null, after: after.content });
     } else if (before.content !== after.content) {
-      changes.push({ no, title: after.title, type: '개정', preview: buildPreview(before.content, after.content) });
+      changes.push({
+        no, title: after.title, type: '개정', preview: buildPreview(before.content, after.content),
+        before: before.content, after: after.content,
+      });
     }
   }
 
   for (const no of prevKeys) {
     if (!current[no]) {
-      changes.push({ no, title: previous[no].title, type: '삭제', preview: '' });
+      changes.push({ no, title: previous[no].title, type: '삭제', preview: '', before: previous[no].content, after: null });
     }
   }
 
