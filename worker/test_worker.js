@@ -16,7 +16,8 @@ registerHooks({
 const { default: worker, CouncilAgent } = await import('./src/index.js');
 const { default: config } = await import('./src/config.js');
 const { createSqlStore, ensureMonitorSchema } = await import('./src/sqlStore.js');
-const { renderRecentPage } = await import('./src/recent.js');
+const { renderChangePage } = await import('./src/recent.js');
+const { detailCache, listCache } = await import('./src/cache.js');
 
 const deployedWatchList = config.watchList;
 /** 완주를 추가하고 전주를 sborg로 바꾸기 전의 배포 설정 (전주는 조례명 검색). */
@@ -214,7 +215,7 @@ const messageKeys = () => world.sent.map((m) => `${m.chat_id}|${/<b>조례명<\/
 test('사고 재현: 수신자 2명에게 변경 103건이 몰리면 두 번째 실행이 운영 기록과 같고, 같은 채팅에는 다시 가지 않는다', async () => {
   await useBurst();
   await agent.monitor();
-  const detected = agent.getRecentChanges(deployedWatchList.map((w) => w.name)).filter((c) => c.detectedAt);
+  const detected = (await api('/api/recent')).items.filter((c) => c.detectedAt);
   assert.equal(detected.length, 100, '/api/recent는 최대 100건만 보여준다');
   assert.equal(new Set(detected.map((c) => c.detectedAt)).size, 1);
   const { requests, changes, alertsSent, alertsDeferred, pendingChanges } = await agent.monitor();
@@ -426,7 +427,12 @@ test('수집 도중의 로컬 state.json을 이관하면 진행 위치부터 이
 });
 
 // --- 최근 변경 페이지 (/recent, /api/recent) ---
-const get = (path) => worker.fetch(new Request(`https://worker.test${path}`), env);
+/** 캐시를 비우고 조회한다. 캐시 동작은 test_recent.js에서 본다. */
+const get = (path) => {
+  listCache.clear();
+  detailCache.clear();
+  return worker.fetch(new Request(`https://worker.test${path}`), env);
+};
 const page = async (path) => (await get(path)).text();
 const api = async (path) => (await get(path)).json();
 const at = (region) => `?region=${encodeURIComponent(region)}`;
@@ -588,32 +594,26 @@ test('/recent: 감지부터 페이지까지 이어지고, 페이지 조회는 �
   assert.equal(world.requests(), before);
 });
 
-test('/recent: 신규, 개정, 최근 공포를 구분하고 감지 시각은 감지한 변경에만 한국 시간으로 보여준다', async () => {
+test('/api/recent: 신규, 개정, 최근 공포를 kind로 구분하고 감지 시각은 감지한 변경에만 준다', async () => {
   seedChanges({ [JJ]: [
     { title: 'A', promDate: '20260103' }, { title: 'B', promDate: '20260102', kind: 'amended', revision: '일부개정' },
     { title: 'C', promDate: '20260101', kind: 'recent' },
   ] });
-  const cards = (await page('/recent')).split('<li class="change">').slice(1);
-  assert.match(cards[0], /🆕 신규 제정/);
-  assert.match(cards[0], /2026-02-01 01:30 감지/);
-  assert.match(cards[0], /2026-01-03/);
-  assert.match(cards[1], /✏️ 개정[^]*일부개정/);
-  assert.match(cards[2], /📌 최근 공포/);
-  assert.doesNotMatch(cards[2], /2026-02-01/);
   const { items } = await api('/api/recent');
+  assert.deepEqual(items.map((i) => i.kind), ['new', 'amended', 'recent']);
   assert.deepEqual(items.map((i) => i.detectedAt), ['2026-01-31T16:30:00.000Z', '2026-01-31T16:30:00.000Z', null]);
 });
 
 test('/recent: 지역 필터는 해당 지역만 보여주고 고른 지역을 표시한다', async () => {
   seedChanges({
-    [JB]: [{ title: '전북 것', promDate: '20260101' }], [JJ]: [{ title: '전주 것', promDate: '20260102' }],
-    [GN]: [{ title: '경남 것', promDate: '20260103' }], [CW]: [{ title: '창원 것', promDate: '20260104' }],
-    [WJ]: [{ title: '완주 것', promDate: '20260105' }],
+    [JB]: [{ title: '전북 것', promDate: '20260101', orgName: '전북특별자치도' }], [JJ]: [{ title: '전주 것', promDate: '20260102' }],
+    [GN]: [{ title: '경남 것', promDate: '20260103', orgName: '경상남도' }], [CW]: [{ title: '창원 것', promDate: '20260104', orgName: '경상남도 창원시' }],
+    [WJ]: [{ title: '완주 것', promDate: '20260105', orgName: '전북특별자치도 완주군' }],
   });
-  for (const region of ['전북', '전주', '경남', '창원', '완주']) {
+  for (const [region, label] of [['전북', '전북도청'], ['전주', '전주'], ['경남', '경남도청'], ['창원', '창원'], ['완주', '완주']]) {
     assert.deepEqual(titles(await api(`/api/recent${at(region)}`)), [`${region} 것`]);
     const html = await page(`/recent${at(region)}`);
-    assert.match(html, new RegExp(`aria-current="page">${region}</a>`));
+    assert.match(html, new RegExp(`aria-current="page">${label}</a>`));
     assert.equal(html.split('<li class="change">').length - 1, 1);
   }
   assert.deepEqual(titles(await api('/api/recent')), ['완주 것', '창원 것', '경남 것', '전주 것', '전북 것']);
@@ -631,25 +631,28 @@ test('/recent: 모르는 지역은 페이지에서는 전체를 보여주고 API
   assert.deepEqual((await res.json()).regions, ['전북', '전주', '경남', '창원', '완주']);
 });
 
-test('/recent: 두 지역에 걸린 조례는 한 번만 보여주고, 어느 지역에서 보든 감지된 구분을 따른다', async () => {
+test('/recent: 두 항목에 걸린 조례는 기관명의 지역으로 한 번만 보여주고, 한 항목에서라도 감지한 구분을 따른다', async () => {
   const same = { title: '같은 조례', promDate: '20260101' };
   seedChanges({ [JB]: [{ ...same, kind: 'amended' }], [JJ]: [{ ...same, kind: 'recent' }] });
   for (const path of ['/api/recent', `/api/recent${at('전주')}`]) {
     const { items } = await api(path);
     assert.equal(items.length, 1);
-    assert.deepEqual(items[0].regions, ['전북', '전주']);
+    assert.deepEqual(items[0].regions, ['전주']);
     assert.equal(items[0].kind, 'amended');
   }
 });
 
-test('/recent: 조례명, 기관명, 링크를 이스케이프하고 http(s)가 아닌 링크는 걸지 않는다', async () => {
+test('/recent: 조례명, 구분, 공포번호를 이스케이프하고 http(s)가 아닌 링크는 걸지 않는다', async () => {
   seedChanges({ [JJ]: [
-    { title: '<img src=x onerror=alert(1)> & "조례"', orgName: "<b>'기관'</b>", revision: '<i>', promNo: '<u>', promDate: '20260102', url: 'https://www.law.go.kr/?a="><script>' },
+    { title: '<img src=x onerror=alert(1)> & "조례"', revision: '<i>', promNo: '<u>', promDate: '20260102', url: 'https://www.law.go.kr/?a="><script>' },
     { title: '나쁜 링크', promDate: '20260101', url: 'javascript:alert(1)' },
   ] });
-  const html = await page('/recent');
-  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt; &amp; &quot;조례&quot;/);
-  assert.doesNotMatch(html, /<img|<script|<b>'|<i>|<u>|javascript:/);
+  const { items } = await api('/api/recent');
+  for (const path of ['/recent', ...items.map((i) => `/recent/${i.id}`)]) {
+    const html = await page(path);
+    if (!path.endsWith(items[1].id)) assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt; &amp; &quot;조례&quot;/);
+    assert.doesNotMatch(html, /<img|<script|<i>|<u>|javascript:/);
+  }
 });
 
 test('/recent: 최신 100건까지만 보여준다', async () => {
@@ -678,12 +681,10 @@ test('/recent: 전주 조례에 관련 회의를 보여주고 외부 요청은 �
     ['제435회 전주시의회 본회의 제2차', '2026-10-26', '신유정 의원 대표발의', '가결'],
   ]);
   assert.deepEqual((await api(`/api/recent/${item.id}`)).meetings, item.meetings);
-  for (const path of ['/recent', `/recent/${item.id}`]) {
-    const html = await page(path);
-    assert.match(html, /<div class="meetings">관련 회의/);
-    assert.match(html, /href="https:\/\/council\.jeonju\.go\.kr\/CLRecords\/Retrieval2\/index\.php\?hfile=13A0110435002\.html&amp;daesu=13"/);
-    assert.match(html, /제435회 전주시의회 본회의 제2차<\/a>[^<]*2026-10-26[^<]*신유정 의원 대표발의/);
-  }
+  const html = await page(`/recent/${item.id}`);
+  assert.match(html, /<h2>관련 회의<\/h2>/);
+  assert.match(html, /href="https:\/\/council\.jeonju\.go\.kr\/CLRecords\/Retrieval2\/index\.php\?hfile=13A0110435002\.html&amp;daesu=13"/);
+  assert.match(html, /제435회 전주시의회 본회의 제2차<\/a>[^<]*2026-10-26[^<]*신유정 의원 대표발의/);
   assert.equal(world.requests(), 0);
 });
 
@@ -692,20 +693,25 @@ test('/recent: 다른 지역 조례와 연결할 회의가 없는 전주 조례�
     [CW]: [{ ...passedBill, orgName: '경상남도 창원시' }],
     [JJ]: [{ ...passedBill, title: '전주시 다른 조례' }],
   });
-  for (const item of (await api('/api/recent')).items) assert.deepEqual(item.meetings, []);
-  assert.doesNotMatch(await page('/recent'), /<div class="meetings">/);
+  const { items } = await api('/api/recent');
+  assert.equal(items.length, 2);
+  for (const item of items) {
+    assert.deepEqual(item.meetings, []);
+    assert.doesNotMatch(await page(`/recent/${item.id}`), /id="meetings"/);
+  }
+  assert.doesNotMatch(await page('/recent'), /#meetings/);
 });
 
 test('/recent: 관련 회의 값을 이스케이프하고 http(s)가 아닌 링크는 걸지 않는다', () => {
   const bad = '<img src=x onerror=alert(1)>"';
   const item = {
-    id: 'x', title: 'A', orgName: '전주시', regions: ['전주'], kind: 'new', revision: '', promDate: '20260101', promNo: '1', url: '', detectedAt: null, comparison: null,
+    id: 'x', title: 'A', orgName: '전주시', regions: ['전주'], regionLabel: '전주', kind: 'new', revision: '', promDate: '20260101', promNo: '1', url: '', detectedAt: null, comparison: null,
     meetings: [
       { meeting: bad, date: bad, billTitle: bad, proposer: bad, result: bad, url: 'https://council.jeonju.go.kr/"><script>' },
       { meeting: '나쁜 링크', date: '2026-01-01', billTitle: '', proposer: '', result: '가결', url: 'javascript:alert(1)' },
     ],
   };
-  const html = renderRecentPage({ region: '전체', regions: ['전주'], items: [item] });
+  const html = renderChangePage(item);
   assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;&quot;/);
   assert.match(html, /나쁜 링크/);
   assert.doesNotMatch(html, /<img|<script|javascript:/);
@@ -724,31 +730,27 @@ test('/recent: 연결된 전주 조례에 제안 이유와 심사 과정을 출�
   assert.match(item.why.review.at(-1).text, /원안가결/);
   assert.deepEqual((await api(`/api/recent/${item.id}`)).why, item.why);
   assert.doesNotMatch(JSON.stringify(item), /"quote"|reviewNote/);
-  const card = await page('/recent');
-  const detail = await page(`/recent/${item.id}`);
-  assert.match(card, /<details class="why"><summary>왜 바뀌었나/);
-  assert.match(detail, /<details class="why" open>/);
-  for (const html of [card, detail]) {
-    assert.match(html, /제안 이유 \(제안자 설명\)<\/h3><ul><li>신유정 의원은/);
-    assert.match(html, /<h3>심사 과정<\/h3>/);
-    assert.match(html, /신유정 의원, <a href="https:\/\/council[^"]*hfile=13C1500435001\.html&amp;daesu=13"[^>]*>제435회 전주시의회 도시건설위원회 제1차<\/a>, 2026-10-22/);
-  }
+  const html = await page(`/recent/${item.id}`);
+  assert.match(html, /<h2>왜 바뀌었나<\/h2>/);
+  assert.match(html, /제안 이유 \(제안자 설명\)<\/h3><ul><li>신유정 의원은/);
+  assert.match(html, /<h3>심사 과정<\/h3>/);
+  assert.match(html, /신유정 의원, <a href="https:\/\/council[^"]*hfile=13C1500435001\.html&amp;daesu=13"[^>]*>제435회 전주시의회 도시건설위원회 제1차<\/a>, 2026-10-22/);
   assert.equal(world.requests(), 0);
 });
 
 test('/recent: 연결할 회의가 없는 조례에는 요약도 없다', async () => {
   seedChanges({ [CW]: [{ ...passedBill, orgName: '경상남도 창원시' }], [JJ]: [{ ...passedBill, promDate: '20271110' }] });
   for (const item of (await api('/api/recent')).items) assert.equal(item.why, null);
-  assert.doesNotMatch(await page('/recent'), /<details class="why"/);
+  assert.doesNotMatch(await page('/recent'), /#why/);
 });
 
 test('/recent: 요약 값을 이스케이프하고, 이유를 못 찾았으면 그렇게 표시한다', () => {
   const bad = '<img src=x onerror=alert(1)>"';
   const line = { text: bad, sources: [{ speaker: bad, meeting: bad, date: bad, url: 'javascript:alert(1)' }, { speaker: 'A', meeting: 'B', date: 'C', url: 'https://council.jeonju.go.kr/"><script>' }] };
   const item = (why) => ({
-    id: 'x', title: 'A', orgName: '전주시', regions: ['전주'], kind: 'new', revision: '', promDate: '20260101', promNo: '1', url: '', detectedAt: null, comparison: null, meetings: [], why,
+    id: 'x', title: 'A', orgName: '전주시', regions: ['전주'], regionLabel: '전주', kind: 'new', revision: '', promDate: '20260101', promNo: '1', url: '', detectedAt: null, comparison: null, meetings: [], why,
   });
-  const render = (why) => renderRecentPage({ region: '전체', regions: ['전주'], items: [item(why)] });
+  const render = (why) => renderChangePage(item(why));
   const html = render({ reasonFound: true, proposal: [line], review: [line] });
   assert.equal(html.split('&lt;img src=x onerror=alert(1)&gt;&quot;').length - 1, 8);
   assert.doesNotMatch(html, /<img|<script|javascript:/);
@@ -821,11 +823,11 @@ test('/api/recent/:id와 /recent/:id: 없거나 잘못된 id는 404를 준다', 
   assert.equal((await post(`/api/recent/${id(['id:A', '20260101-1'])}`)).status, 404);
 });
 
-test('/recent: 비교가 있는 개정에만 비교 페이지를 링크하고, 비교 페이지는 본문을 이스케이프한다', async () => {
+test('/recent: 비교가 있는 개정에만 바뀐 조문 링크를 두고, 상세는 본문을 이스케이프한다', async () => {
   const [amended, recent] = await detectAmendment('<img src=x> 옛 "내용"', '<script>alert(1)</script> 새 내용');
   const list = await page('/recent');
-  assert.match(list, new RegExp(`href="/recent/${amended.id}"`));
-  assert.doesNotMatch(list, new RegExp(`/recent/${recent.id}`));
+  assert.match(list, new RegExp(`href="/recent/${amended.id}">바뀐 조문 1건`));
+  assert.doesNotMatch(list, new RegExp(`href="/recent/${recent.id}">바뀐 조문`));
   const html = await page(`/recent/${amended.id}`);
   assert.match(html, /바뀐 조례/);
   assert.match(html, /&lt;img src=x&gt; 옛 &quot;내용&quot;/);

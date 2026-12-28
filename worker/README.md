@@ -12,7 +12,9 @@ SQLite에 모든 상태를 저장하고, 크론 트리거가 매시 모니터링
   상태 이관), `getStatus()`.
 - `src/monitorCore.js`, `src/articleDiff.js`, `src/format.js`, `src/subscriptions.js` — 로컬판과 내용이 같은 공용 모듈(함께 수정할 것).
 - `src/sqlStore.js` — `monitorCore.js`용 SQLite 저장소.
-- `src/recent.js` — 최근 변경된 조례 페이지(`/recent`)와 조문 비교 상세(`/recent/:id`)의 지역 필터, 항목별 기록 병합, HTML. 색·글꼴은 `src/guide.js`와 공유.
+- `src/recent.js` — 최근 변경된 조례 페이지(`/recent`)와 상세(`/recent/:id`)의 항목별 기록 병합, HTML. 색·글꼴은 `src/guide.js`와 공유.
+- `src/regions.js` — `/recent`에 보여줄 지역과 기관명 매핑(화면 전용, 알림 설정과 별개).
+- `src/cache.js` — `/recent` 계열의 5분 메모리 캐시.
 - `src/bills.json` / `src/bills.js` — 전주시의회 회의록의 조례 안건 정보와, 공포된 조례에 관련 회의를 잇는 규칙
   (`ARCHITECTURE.md` 2.6). JSON은 저장소 루트에서 `node scripts/extractBills.mjs`로 만든다.
 - `src/why.json` / `src/why.js` — 회의록을 근거로 미리 써 둔 "왜 바뀌었나" 요약과 표시 규칙 (`ARCHITECTURE.md` 2.7).
@@ -111,9 +113,10 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 1. `GET /status`의 `scan["전주시 전체 조례"].totalPages`와 `scan["완주군 전체 조례"].totalPages`(100건 단위).
    0이면 없는 코드다. 전북 항목의 `totalPages`와 같으면 `sborg`가 무시돼 도 전체가 온 것이다. 둘 다 아니면 다음을 본다.
    `lastRun.failedItems`에 그 항목이 있으면 조회 실패이므로 판단하지 말고 다시 실행한다.
-2. `GET /api/recent?region=완주`의 모든 `orgName`이 완주군인지 본다. 최근 90일 공포분이 없으면 비어 있을 수 있다.
-3. `GET /api/recent?region=전주`의 모든 `orgName`이 전주시인지 본다. 전환 전 기록이 남아 있으므로 전주시 조례가 보인다는 것만으로는
-   코드가 맞다는 증거가 안 된다. 다른 기관이 섞였는지와, 조례명에 "전주시"가 없는 조례가 새로 보이는지를 확인한다.
+2. `GET /api/recent?region=완주`에 완주군 조례가 보이는지 본다. 최근 90일 공포분이 없으면 비어 있을 수 있다. 실행 직후에는 최대 5분
+   이전 결과(캐시)가 나올 수 있다.
+3. `GET /api/recent?region=전주`에 조례명에 "전주시"가 없는 조례가 새로 보이는지 확인한다. 이 목록은 기관명으로 거르고 전환 전
+   기록도 나오므로, `orgName`이 모두 전주시라거나 전주시 조례가 보인다는 것은 코드가 맞다는 증거가 안 된다.
 
 코드가 틀렸으면 `src/config.js`의 그 항목을 `query`로 되돌려 다시 배포한다. 이때도 기준선은 무음으로 다시 잡힌다.
 
@@ -133,6 +136,13 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 2. 저장소 루트에서 `node scripts/extractBills.mjs --verify <파일>`을 실행한다. 연결된 조례, 연결되지 않은 가결 안건과 이유, 연결률이 나온다.
    기록을 시작하기 90일보다 전에 공포된 조례는 목록에 없어 미연결로 나온다.
 3. `연결` 줄마다 조례 원문의 공포일·개정 내용과 회의록 안건이 맞는지 사람이 확인한다.
+
+`/recent` 지역 표시와 캐시는 배포 후 이렇게 확인한다:
+
+1. `GET /api/recent?region=전북`의 `orgName`이 모두 `전북특별자치도`이고, `region=전주`는 모두 전주시인지 본다.
+2. `GET /api/recent`에 다른 시군(군산시 등)이 없고, `items`가 100건 또는 저장된 만큼인지 본다. 있어야 할 기관이 빠졌으면 법제처의
+   기관명 표기가 `src/regions.js`와 다른 것이므로 `orgNames`에 추가한다.
+3. `curl -sD - -o /dev/null <worker-url>/recent`에 `cache-control: public, max-age=…`(300 이하)가, `/status`에는 `no-store`가 있는지 본다.
 
 배포 후 1회 설정:
 
@@ -198,10 +208,10 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 |---|---|---|
 | `GET /` | 없음 | 알림 동작 원리 설명 페이지 (HTML) |
 | `GET /how`, `GET /how/` | 없음 | `/`로 리다이렉트 (301, 예전 주소 호환) |
-| `GET /recent` | 없음 | 최근 변경된 조례 목록 (HTML, 공포일자 최신순 최대 100건). `?region=전북\|전주\|경남\|창원\|완주`, 없으면 전체 |
-| `GET /api/recent` | 없음 | 위 목록의 JSON. `region` 동일, 모르는 지역은 400. `kind`: `new`(신규 감지) / `amended`(개정 감지) / `recent`(최근 공포, `detectedAt`은 `null`). 항목마다 상세 조회용 `id`와 `comparison: { status, articleCount }`가 있고 조문 전문은 없다. `meetings`는 관련 회의 배열(`meeting`·`date`·`billTitle`·`proposer`·`result`·`url`)로, 전주 외 지역이나 확실하지 않은 경우 빈 배열. `why`는 회의록 요약 `{ reasonFound, proposal, review }`로 문장마다 `text`와 `sources`(`speaker`·`meeting`·`date`·`url`)가 있고, 요약이 없으면 `null` |
+| `GET /recent` | 없음 | 최근 변경된 조례 목록 (HTML, 공포일자 최신순 최대 100건, 5분 캐시). `?region=전북\|전주\|경남\|창원\|완주`, 없으면 전체. 전북·경남은 도 자체 조례만 |
+| `GET /api/recent` | 없음 | 위 목록의 JSON. `region` 동일, 모르는 지역은 400. `kind`: `new`(신규 감지) / `amended`(개정 감지) / `recent`(최근 공포, `detectedAt`은 `null`). 지역은 `orgName`으로 정하며 `regions`(원소 하나)와 화면 문구 `regionLabel`로 준다. 항목마다 상세 조회용 `id`와 `comparison: { status, articleCount }`가 있고 조문 전문은 없다. `meetings`는 관련 회의 배열(`meeting`·`date`·`billTitle`·`proposer`·`result`·`url`)로, 전주 외 지역이나 확실하지 않은 경우 빈 배열. `why`는 회의록 요약 `{ reasonFound, proposal, review }`로 문장마다 `text`와 `sources`(`speaker`·`meeting`·`date`·`url`)가 있고, 요약이 없으면 `null` |
 | `GET /api/recent/:id` | 없음 | 변경 한 건의 상세 JSON. `comparison.articles`에 조문별 `type`·`preview`·`before`·`after`. `status` 값은 `ARCHITECTURE.md` 2.5 참고. 없는 `id`는 404 |
-| `GET /recent/:id` | 없음 | 위 상세의 HTML (조문 비교 페이지) |
+| `GET /recent/:id` | 없음 | 위 상세의 HTML (바뀐 조문, 원문 링크, 요약, 관련 회의) |
 | `GET /status` | 없음 | 상태 요약 (베이스라인 여부, 마지막 실행, 카운트) |
 | `POST /telegram` | 텔레그램 `secret_token` 헤더 | 웹훅 수신 |
 | `POST /admin/run-monitor` | `x-admin-key` | 모니터링 1회 수동 실행 (`npm run once` 대응) |

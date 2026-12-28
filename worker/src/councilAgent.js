@@ -347,18 +347,17 @@ export class CouncilAgent extends Agent {
     return counts;
   }
 
-  /** 감시 항목들의 최근 변경 목록 (recent.js 참고). */
-  getRecentChanges(itemKeys) {
+  /** 기관들의 최근 변경 목록 (recent.js, regions.js 참고). */
+  getRecentChanges(orgNames) {
     this.#ensureSchema();
-    return toItems(createSqlStore(this.#sql).listChanges(itemKeys, RECENT_LIMIT), config.watchList);
+    return toItems(createSqlStore(this.#sql).listChanges(orgNames, RECENT_LIMIT));
   }
 
-  /** 변경 한 건의 상세와 조문 비교. 기록이 없거나 지금 감시하는 항목의 것이 아니면 null. */
+  /** 변경 한 건의 상세와 조문 비교. 기록이 없거나 /recent에 보여줄 지역이 아니면 null. */
   getRecentChange({ ordinanceKey, promKey }) {
     this.#ensureSchema();
     const store = createSqlStore(this.#sql);
-    const keys = new Set(config.watchList.map(itemKeyOf));
-    const [item] = toItems(store.getChange(ordinanceKey, promKey).filter((row) => keys.has(row.itemKey)), config.watchList);
+    const [item] = toItems(store.getChange(ordinanceKey, promKey));
     return item ? toDetail(item, store.getComparison(ordinanceKey, promKey)) : null;
   }
 

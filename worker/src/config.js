@@ -40,7 +40,7 @@ export default {
       display: 50,
       optIn: true,
     },
-    // 새 지역은 맨 뒤에 넣는다. `/subscribe 번호`의 번호가 이 순서다.
+    // 새 지역은 맨 뒤에 넣는다. `/subscribe 번호`의 번호가 이 순서다. /recent에 보이려면 regions.js에도 추가한다.
     {
       name: '완주군 전체 조례',
       region: '완주',

@@ -1,0 +1,272 @@
+// /recent 페이지 테스트: 기관명 기준 지역 판정, 카드와 상세의 구성, 5분 캐시.
+import { test, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+
+registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier === 'agents') return { url: new URL('../test_support/fakeAgents.js', import.meta.url).href, shortCircuit: true };
+    if (specifier.endsWith('.json')) return { ...next(specifier, { ...context, importAttributes: { type: 'json' } }), importAttributes: { type: 'json' } };
+    return next(specifier, context);
+  },
+});
+
+const { default: worker, CouncilAgent } = await import('./src/index.js');
+const { default: config } = await import('./src/config.js');
+const { createSqlStore } = await import('./src/sqlStore.js');
+const { REGIONS, regionOf } = await import('./src/regions.js');
+const { changeIdOf } = await import('./src/recent.js');
+const { createCache, detailCache, listCache } = await import('./src/cache.js');
+
+globalThis.fetch = async (input) => { throw new Error(`예상하지 못한 외부 호출: ${input}`); };
+
+const JB = '전북특별자치도 전체 조례';
+const JJ = '전주시 전체 조례';
+const JEONBUK = '전북특별자치도';
+const JEONJU = '전북특별자치도 전주시';
+const GUNSAN = '전북특별자치도 군산시';
+
+let env;
+let agent;
+let store;
+beforeEach(() => {
+  listCache.clear();
+  detailCache.clear();
+  agent = new CouncilAgent({}, {});
+  env = { COUNCIL_AGENT: { agent } };
+  agent.getStatus(); // 테이블 생성
+  store = createSqlStore((...args) => agent.sql(...args));
+});
+
+const change = (fields) => ({
+  ordinanceKey: `id:${fields.title}`, promKey: `${fields.promDate}-1`, orgName: JEONJU, kind: 'new', revision: '제정',
+  promNo: '1234', url: 'https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=1', detectedAt: '2026-01-31T16:30:00.000Z', ...fields,
+});
+const seed = (itemKey, ...changes) => store.addChanges(itemKey, changes.map(change));
+const compare = (fields, status, articles = []) => store.putComparison({
+  ordinanceKey: `id:${fields.title}`, promKey: `${fields.promDate}-1`, serial: '1', status, previousPromKey: '',
+  comparedAt: '2026-01-31T16:30:00.000Z', articles,
+});
+const get = (path) => worker.fetch(new Request(`https://worker.test${path}`), env);
+const page = async (path) => (await get(path)).text();
+const api = async (path) => (await get(path)).json();
+const at = (region) => `?region=${encodeURIComponent(region)}`;
+const titles = (body) => body.items.map((i) => i.title);
+const cardsOf = (html) => html.split('<li class="change">').slice(1).map((card) => card.split('</li>')[0]);
+const detailPath = (fields) => `/recent/${changeIdOf({ ordinanceKey: `id:${fields.title}`, promKey: `${fields.promDate}-1` })}`;
+
+// --- 지역 판정 ---
+test('전북 항목으로만 기록된 전주 조례는 전주로 보이고 전북에는 나오지 않는다', async () => {
+  seed(JB, { title: '전주 것', promDate: '20260102' }, { title: '도청 것', promDate: '20260101', orgName: JEONBUK });
+  assert.deepEqual(titles(await api(`/api/recent${at('전주')}`)), ['전주 것']);
+  assert.deepEqual(titles(await api(`/api/recent${at('전북')}`)), ['도청 것']);
+  const { items } = await api('/api/recent');
+  assert.deepEqual(items.map((i) => [i.title, i.regions, i.regionLabel]), [['전주 것', ['전주'], '전주'], ['도청 것', ['전북'], '전북도청']]);
+});
+
+test('감시하지 않는 시군 조례는 목록과 상세에서 빠지고, 저장된 기록은 그대로다', async () => {
+  const gunsan = { title: '군산 것', promDate: '20260102', orgName: GUNSAN };
+  seed(JB, gunsan, { title: '전주 것', promDate: '20260101' });
+  assert.deepEqual(titles(await api('/api/recent')), ['전주 것']);
+  assert.doesNotMatch(await page('/recent'), /군산/);
+  for (const base of ['', '/api']) assert.equal((await get(base + detailPath(gunsan))).status, 404);
+  assert.equal(agent.sql`SELECT COUNT(*) AS n FROM ordinance_changes`[0].n, 2);
+});
+
+test('제외할 조례가 더 최신이어도 100건을 채운다', async () => {
+  const many = (n, prefix, orgName, from) => Array.from({ length: n }, (_, i) => ({ title: `${prefix}${i}`, promDate: String(from + i), orgName }));
+  seed(JB, ...many(130, '군산', GUNSAN, 20260500), ...many(120, '전주', JEONJU, 20260100));
+  for (const path of ['/api/recent', `/api/recent${at('전주')}`]) {
+    const { items } = await api(path);
+    assert.equal(items.length, 100);
+    assert.equal(items[0].title, '전주119');
+    assert.ok(items.every((i) => i.orgName === JEONJU));
+  }
+});
+
+test('기관명의 공백 차이는 무시하고, 이름이 일부만 같은 기관은 섞지 않는다', async () => {
+  seed(JB, { title: 'A', promDate: '20260102', orgName: '전북특별자치도  전주시 ' }, { title: 'B', promDate: '20260101', orgName: '전주시설공단' });
+  assert.deepEqual(titles(await api(`/api/recent${at('전주')}`)), ['A']);
+  assert.equal(regionOf('경상남도 창원시').name, '창원');
+  assert.equal(regionOf(GUNSAN), null);
+});
+
+test('표시용 지역은 알림 설정의 지역과 순서가 같고, 알림용 orgName이 바뀌어도 영향받지 않는다', async (t) => {
+  assert.deepEqual(REGIONS.map((r) => r.name), config.watchList.map((w) => w.region));
+  for (const { region, orgName } of config.watchList) if (orgName) assert.equal(regionOf(orgName).name, region);
+  const original = config.watchList;
+  t.after(() => { config.watchList = original; });
+  config.watchList = original.map((item) => ({ ...item, orgName: '없는 기관' }));
+  seed(JJ, { title: 'A', promDate: '20260101' });
+  assert.deepEqual(titles(await api(`/api/recent${at('전주')}`)), ['A']);
+});
+
+// --- 태그와 필터 ---
+test('필터는 도청을 드러내고 주소의 region 값은 그대로다', async () => {
+  const html = await page(`/recent${at('전북')}`);
+  assert.match(html, /<a href="\/recent\?region=%EC%A0%84%EB%B6%81" aria-current="page">전북도청<\/a>/);
+  assert.match(html, /<a href="\/recent\?region=%EA%B2%BD%EB%82%A8">경남도청<\/a>/);
+  assert.match(html, />전주<\/a>/);
+  assert.deepEqual((await api('/api/recent')).regions, ['전북', '전주', '경남', '창원', '완주']);
+});
+
+test('유형 태그는 하나만 붙는다: 제개정구분, 없으면 감지한 구분, 둘 다 없으면 생략', async () => {
+  seed(JJ,
+    { title: 'A', promDate: '20260106', kind: 'amended', revision: '폐지' }, { title: 'B', promDate: '20260105', kind: 'new', revision: '일부개정' },
+    { title: 'C', promDate: '20260104', kind: 'recent', revision: '제정' }, { title: 'D', promDate: '20260103', kind: 'new', revision: '' },
+    { title: 'E', promDate: '20260102', kind: 'amended', revision: '' }, { title: 'F', promDate: '20260101', kind: 'recent', revision: '' });
+  const html = await page('/recent');
+  assert.deepEqual(cardsOf(html).map((card) => [...card.matchAll(/<span class="tag[^>]*>([^<]*)</g)].map((m) => m[1])),
+    [['폐지'], ['일부개정'], ['제정'], ['제정'], ['개정'], []]);
+  assert.doesNotMatch(html, /최근 공포|감지/);
+  assert.equal((await api('/api/recent')).items[0].detectedAt, '2026-01-31T16:30:00.000Z', 'API 필드는 유지한다');
+});
+
+// --- 카드 ---
+const linked = { title: '전주시 주차장 조례', kind: 'amended', revision: '일부개정', promDate: '20261110' }; // bills.json, why.json에 있는 안건
+const article = { no: '3', title: '(대상)', type: '개정', preview: '[-옛-]{+새+} 내용', before: '옛 내용 전문', after: '새 내용 전문' };
+
+test('카드는 지역·유형·날짜, 조례명, 행동 링크 순서이고 조례명은 상세로 간다', async () => {
+  seed(JJ, linked);
+  compare(linked, 'compared', [article]);
+  const [card] = cardsOf(await page('/recent'));
+  const order = ['>전주<', '일부개정', '2026-11-10', '전주시 주차장 조례', '바뀐 조문 1건', '제1234호'].map((text) => card.indexOf(text));
+  assert.ok(order.every((n) => n >= 0), String(order));
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  assert.ok(card.includes(`<h2><a href="${detailPath(linked)}">전주시 주차장 조례</a></h2>`));
+  assert.doesNotMatch(card, /law\.go\.kr/);
+});
+
+test('카드에는 요약과 관련 회의가 있다는 표시만 있고 내용은 상세에 있다', async () => {
+  seed(JJ, linked, { title: '전주시 다른 조례', promDate: '20260101' });
+  const html = await page('/recent');
+  const [withWhy, without] = cardsOf(html);
+  assert.ok(withWhy.includes(`href="${detailPath(linked)}#why">왜 바뀌었나</a>`));
+  assert.ok(withWhy.includes(`href="${detailPath(linked)}#meetings">관련 회의 2건</a>`));
+  assert.doesNotMatch(without, /왜 바뀌었나|관련 회의|badge/);
+  assert.doesNotMatch(html, /제안 이유|council\.jeonju/);
+  assert.match(await page(detailPath(linked)), /id="why"[^]*제안 이유[^]*id="meetings"[^]*council\.jeonju/);
+});
+
+test('목록 위에 요약과 관련 회의의 제공 범위를 알린다', async () => {
+  const html = await page('/recent');
+  assert.match(html.slice(0, html.indexOf('<nav')), /관련 회의[^<]*전주시 조례 일부/);
+});
+
+// --- 상세 ---
+test('상세는 바뀐 부분을 먼저 보여주고 전후 전문은 접는다', async () => {
+  seed(JJ, linked);
+  compare(linked, 'compared', [article, { ...article, no: '4', type: '신설', preview: '', before: null, after: '신설 전문' }]);
+  const html = await page(detailPath(linked));
+  assert.ok(html.indexOf('<s>옛</s><b>새</b> 내용') < html.indexOf('id="why"'), '바뀐 조문이 요약보다 먼저다');
+  assert.match(html, /<details><summary>전후 전문 보기<\/summary>[^]*옛 내용 전문[^]*새 내용 전문[^]*?<\/details>/);
+  assert.match(html, /<details><summary>신설된 전문 보기<\/summary>[^]*신설 전문[^]*?<\/details>/);
+  assert.doesNotMatch(html, /<details open/);
+});
+
+test('본문을 저장하지 않은 비교에는 빈 접기를 넣지 않는다', async () => {
+  seed(JJ, linked);
+  store.putComparison({
+    ordinanceKey: `id:${linked.title}`, promKey: `${linked.promDate}-1`, serial: '1', status: 'compared', previousPromKey: '',
+    comparedAt: '2026-01-31T16:30:00.000Z', textOmitted: true, articles: [{ ...article, before: null, after: null }],
+  });
+  const html = await page(detailPath(linked));
+  assert.match(html, /전문은 저장하지 않았습니다/);
+  assert.doesNotMatch(html, /<details/);
+});
+
+test('비교가 없는 조례의 상세에도 기본 정보, 원문 버튼, 요약, 관련 회의가 있다', async () => {
+  const recent = { ...linked, kind: 'recent' };
+  seed(JJ, recent);
+  const html = await page(detailPath(recent));
+  assert.match(html, /<h1>전주시 주차장 조례<\/h1>/);
+  for (const text of [JEONJU, '일부개정', '2026-11-10', '제1234호', '비교 자료가 없습니다']) assert.ok(html.includes(text), text);
+  assert.match(html, /<a class="button" href="https:\/\/www\.law\.go\.kr\/LSW\/ordinInfoP\.do\?ordinSeq=1"[^>]*>[^<]*원문/);
+  assert.match(html, /id="why"/);
+  assert.match(html, /id="meetings"/);
+});
+
+test('요약과 관련 회의가 없는 상세에는 빈 구역을 넣지 않고, 폐지 조례를 신규 제정이라고 설명하지 않는다', async () => {
+  const repealed = { title: '없어진 조례', promDate: '20260101', revision: '폐지', url: 'javascript:alert(1)' };
+  seed(JJ, repealed);
+  compare(repealed, 'new');
+  const html = await page(detailPath(repealed));
+  assert.doesNotMatch(html, /id="why"|id="meetings"|javascript:|class="button"/);
+  assert.doesNotMatch(html, /신규 제정/);
+  assert.match(html, /폐지된 조례/);
+});
+
+// --- 캐시 ---
+/** Durable Object 호출 횟수를 센다. */
+const countCalls = (...names) => {
+  const calls = Object.fromEntries(names.map((name) => [name, 0]));
+  env.COUNCIL_AGENT.agent = new Proxy(agent, {
+    get: (target, name) => (typeof target[name] === 'function'
+      ? (...args) => { if (name in calls) calls[name]++; return target[name](...args); } : target[name]),
+  });
+  return calls;
+};
+
+test('목록은 5분 동안 페이지와 API가 한 번의 조회를 함께 쓰고, 지나면 다시 읽는다', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const calls = countCalls('getRecentChanges');
+  seed(JJ, { title: 'A', promDate: '20260101' });
+  assert.equal((await get('/recent')).headers.get('cache-control'), 'public, max-age=300');
+  seed(JJ, { title: 'B', promDate: '20260102' });
+  t.mock.timers.tick(100_000);
+  const res = await get('/api/recent');
+  assert.equal(res.headers.get('cache-control'), 'public, max-age=200', '합쳐서 5분을 넘기지 않는다');
+  assert.deepEqual(titles(await res.json()), ['A']);
+  assert.equal(calls.getRecentChanges, 1);
+  t.mock.timers.tick(200_000);
+  assert.deepEqual(titles(await api('/api/recent')), ['B', 'A']);
+  assert.equal(calls.getRecentChanges, 2);
+});
+
+test('지역마다 따로 캐시하고, 무관한 쿼리와 모르는 지역으로는 Durable Object를 더 부르지 않는다', async () => {
+  const calls = countCalls('getRecentChanges');
+  seed(JJ, { title: '전주 것', promDate: '20260101' });
+  seed(JB, { title: '도청 것', promDate: '20260102', orgName: JEONBUK });
+  assert.deepEqual(titles(await api(`/api/recent${at('전주')}`)), ['전주 것']);
+  assert.deepEqual(titles(await api(`/api/recent${at('전북')}`)), ['도청 것']);
+  for (const path of ['/recent', '/recent/?x=1', `/recent${at('부산')}`, `/recent${at('전체')}&y=2`, `/api/recent${at('부산')}`]) await get(path);
+  assert.equal(calls.getRecentChanges, 3);
+});
+
+test('상세도 캐시하지만 없는 조례는 캐시하지 않는다', async () => {
+  const calls = countCalls('getRecentChange');
+  const later = { title: '나중에 기록', promDate: '20260101' };
+  const missing = await get(detailPath(later));
+  assert.equal(missing.status, 404);
+  assert.equal(missing.headers.get('cache-control'), null);
+  seed(JJ, later);
+  for (const base of ['', '/api', '']) {
+    const res = await get(base + detailPath(later));
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('cache-control'), /^public, max-age=\d+$/);
+  }
+  assert.equal(calls.getRecentChange, 2);
+});
+
+test('운영 경로는 캐시하지 않고 매번 새로 읽는다', async () => {
+  const calls = countCalls('getStatus', 'monitor');
+  await get('/recent');
+  for (let i = 0; i < 2; i++) assert.equal((await get('/status')).headers.get('cache-control'), 'no-store');
+  assert.equal(calls.getStatus, 2);
+  env.ADMIN_API_KEY = 'admin-value';
+  agent.monitor = async () => ({ ok: true });
+  for (let i = 0; i < 2; i++) {
+    const res = await worker.fetch(new Request('https://worker.test/admin/run-monitor', { method: 'POST', headers: { 'x-admin-key': 'admin-value' } }), env);
+    assert.equal(res.headers.get('cache-control'), null);
+  }
+  assert.equal(calls.monitor, 2);
+});
+
+test('캐시는 실패를 저장하지 않고, 상한을 넘으면 오래된 것부터 버린다', async () => {
+  const cache = createCache({ ttlMs: 1000, max: 2 });
+  await assert.rejects(cache.get('a', async () => { throw new Error('조회 실패'); }));
+  const loads = [];
+  const load = (key) => cache.get(key, async () => { loads.push(key); return key; });
+  for (const key of ['a', 'b', 'c', 'c', 'b', 'a']) assert.equal((await load(key)).value, key);
+  assert.deepEqual(loads, ['a', 'b', 'c', 'a']);
+});

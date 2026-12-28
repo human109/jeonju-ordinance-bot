@@ -186,13 +186,14 @@ export function createSqlStore(sql) {
       return sql`SELECT * FROM change_comparisons WHERE status = 'pending' AND serial = ${serial}`.map(toComparison);
     },
     /**
-     * itemKeys에 걸린 조례를 공포일자 최신순으로 limit건 고르고, 그 조례의 기록을 모든 항목에서 가져온다.
+     * 기관명이 orgNames 중 하나인 조례를 공포일자 최신순으로 limit건 고르고, 그 조례의 기록을 모든 항목에서 가져온다.
+     * 공백은 무시한다 (regions.js orgKey()와 같은 규칙).
      * runMonitor()는 쓰지 않는다 (/recent 전용).
      */
-    listChanges(itemKeys, limit) {
+    listChanges(orgNames, limit) {
       return sql`WITH picked AS (
                    SELECT DISTINCT prom_date, ordinance_key, prom_key FROM ordinance_changes
-                   WHERE item_key IN (SELECT value FROM json_each(${JSON.stringify(itemKeys)}))
+                   WHERE REPLACE(org_name, ' ', '') IN (SELECT REPLACE(value, ' ', '') FROM json_each(${JSON.stringify(orgNames)}))
                    ORDER BY prom_date DESC, ordinance_key DESC, prom_key DESC LIMIT ${limit})
                  SELECT c.*, d.status AS comparison_status, d.article_count
                  FROM picked CROSS JOIN ordinance_changes c

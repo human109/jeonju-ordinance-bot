@@ -1,8 +1,9 @@
 import { getAgentByName } from 'agents';
 import { CouncilAgent } from './councilAgent.js';
-import config from './config.js';
+import { detailCache, listCache } from './cache.js';
 import { GUIDE_HTML } from './guide.js';
-import { parseChangeId, regionNames, renderChangePage, renderRecentPage, resolveRegion } from './recent.js';
+import { parseChangeId, renderChangePage, renderRecentPage } from './recent.js';
+import { REGIONS, resolveRegion } from './regions.js';
 
 export { CouncilAgent };
 
@@ -21,6 +22,10 @@ function isAdmin(request, env) {
   return request.headers.get('x-admin-key') === adminKey;
 }
 
+/** /recent 계열의 성공 응답에만 붙인다. maxAge는 메모리 캐시의 남은 시간이라 둘을 합쳐도 5분을 넘지 않는다. */
+const cacheControl = (maxAge) => ({ 'cache-control': `public, max-age=${maxAge}` });
+const htmlType = { 'content-type': 'text/html; charset=utf-8' };
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -38,31 +43,33 @@ export default {
     // 최근 변경된 조례 (?region=전북|전주|경남|창원|완주, 없으면 전체)
     if (/^\/(api\/)?recent\/?$/.test(url.pathname) && request.method === 'GET') {
       const isApi = url.pathname.startsWith('/api/');
-      const regions = regionNames(config.watchList);
-      let target = resolveRegion(url.searchParams.get('region'), config.watchList);
+      const regions = REGIONS.map(({ name }) => name);
+      let target = resolveRegion(url.searchParams.get('region'));
       if (!target && isApi) return Response.json({ error: 'unknown region', regions }, { status: 400 });
-      target ??= resolveRegion('', config.watchList);
-      const agent = await getAgent(env);
-      const items = await agent.getRecentChanges(target.itemKeys);
-      if (isApi) return Response.json({ region: target.region, regions, items });
-      return new Response(renderRecentPage({ region: target.region, regions, items }), {
-        headers: { 'content-type': 'text/html; charset=utf-8' },
-      });
+      target ??= resolveRegion('');
+      const { value: items, maxAge } = await listCache.get(target.region,
+        async () => (await getAgent(env)).getRecentChanges(target.orgNames));
+      const headers = cacheControl(maxAge);
+      if (isApi) return Response.json({ region: target.region, regions, items }, { headers });
+      return new Response(renderRecentPage({ region: target.region, items }), { headers: { ...htmlType, ...headers } });
     }
 
-    // 변경 한 건의 조문 비교. id는 /api/recent 목록의 id
+    // 변경 한 건의 상세. id는 /api/recent 목록의 id
     const detailMatch = /^\/(api\/)?recent\/([\w-]+)$/.exec(url.pathname);
     if (detailMatch && request.method === 'GET') {
       const key = parseChangeId(detailMatch[2]);
-      const item = key && await (await getAgent(env)).getRecentChange(key);
-      if (detailMatch[1]) return item ? Response.json(item) : Response.json({ error: 'not found' }, { status: 404 });
-      if (item) return new Response(renderChangePage(item), { headers: { 'content-type': 'text/html; charset=utf-8' } });
+      const { value: item, maxAge } = key
+        ? await detailCache.get(JSON.stringify([key.ordinanceKey, key.promKey]), async () => (await getAgent(env)).getRecentChange(key))
+        : { value: null };
+      const headers = cacheControl(maxAge);
+      if (detailMatch[1]) return item ? Response.json(item, { headers }) : Response.json({ error: 'not found' }, { status: 404 });
+      if (item) return new Response(renderChangePage(item), { headers: { ...htmlType, ...headers } });
     }
 
     // Status (no secrets exposed)
     if (url.pathname === '/status' && request.method === 'GET') {
       const agent = await getAgent(env);
-      return Response.json(await agent.getStatus());
+      return Response.json(await agent.getStatus(), { headers: { 'cache-control': 'no-store' } });
     }
 
     // Telegram webhook (replaces the legacy getUpdates long-polling listener).
