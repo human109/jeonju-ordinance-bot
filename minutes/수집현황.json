@@ -1,0 +1,486 @@
+{
+  "전주시": {
+    "command": "node scripts/scrapeMinutes.mjs 393-436",
+    "sessions": {
+      "393": {
+        "daesu": 12,
+        "found": 8,
+        "saved": 8,
+        "failures": []
+      },
+      "394": {
+        "daesu": 12,
+        "found": 14,
+        "saved": 14,
+        "failures": []
+      },
+      "395": {
+        "daesu": 12,
+        "found": 21,
+        "saved": 21,
+        "failures": []
+      },
+      "396": {
+        "daesu": 12,
+        "found": 10,
+        "saved": 10,
+        "failures": []
+      },
+      "397": {
+        "daesu": 12,
+        "found": 49,
+        "saved": 49,
+        "failures": []
+      },
+      "398": {
+        "daesu": 12,
+        "found": 15,
+        "saved": 15,
+        "failures": []
+      },
+      "399": {
+        "daesu": 12,
+        "found": 8,
+        "saved": 8,
+        "failures": []
+      },
+      "400": {
+        "daesu": 12,
+        "found": 7,
+        "saved": 7,
+        "failures": []
+      },
+      "401": {
+        "daesu": 12,
+        "found": 6,
+        "saved": 6,
+        "failures": []
+      },
+      "402": {
+        "daesu": 12,
+        "found": 18,
+        "saved": 18,
+        "failures": []
+      },
+      "403": {
+        "daesu": 12,
+        "found": 13,
+        "saved": 13,
+        "failures": []
+      },
+      "404": {
+        "daesu": 12,
+        "found": 10,
+        "saved": 10,
+        "failures": []
+      },
+      "405": {
+        "daesu": 12,
+        "found": 10,
+        "saved": 10,
+        "failures": []
+      },
+      "406": {
+        "daesu": 12,
+        "found": 37,
+        "saved": 37,
+        "failures": []
+      },
+      "407": {
+        "daesu": 12,
+        "found": 15,
+        "saved": 15,
+        "failures": []
+      },
+      "408": {
+        "daesu": 12,
+        "found": 9,
+        "saved": 9,
+        "failures": []
+      },
+      "409": {
+        "daesu": 12,
+        "found": 10,
+        "saved": 10,
+        "failures": []
+      },
+      "410": {
+        "daesu": 12,
+        "found": 8,
+        "saved": 8,
+        "failures": []
+      },
+      "411": {
+        "daesu": 12,
+        "found": 16,
+        "saved": 16,
+        "failures": []
+      },
+      "412": {
+        "daesu": 12,
+        "found": 11,
+        "saved": 11,
+        "failures": []
+      },
+      "413": {
+        "daesu": 12,
+        "found": 21,
+        "saved": 21,
+        "failures": []
+      },
+      "414": {
+        "daesu": 12,
+        "found": 11,
+        "saved": 11,
+        "failures": []
+      },
+      "415": {
+        "daesu": 12,
+        "found": 10,
+        "saved": 10,
+        "failures": []
+      },
+      "416": {
+        "daesu": 12,
+        "found": 48,
+        "saved": 48,
+        "failures": []
+      },
+      "417": {
+        "daesu": 12,
+        "found": 14,
+        "saved": 14,
+        "failures": []
+      },
+      "418": {
+        "daesu": 12,
+        "found": 10,
+        "saved": 10,
+        "failures": []
+      },
+      "419": {
+        "daesu": 12,
+        "found": 9,
+        "saved": 9,
+        "failures": []
+      },
+      "420": {
+        "daesu": 12,
+        "found": 24,
+        "saved": 24,
+        "failures": []
+      },
+      "421": {
+        "daesu": 12,
+        "found": 22,
+        "saved": 22,
+        "failures": []
+      },
+      "422": {
+        "daesu": 12,
+        "found": 1,
+        "saved": 1,
+        "failures": []
+      },
+      "423": {
+        "daesu": 12,
+        "found": 12,
+        "saved": 12,
+        "failures": []
+      },
+      "424": {
+        "daesu": 12,
+        "found": 9,
+        "saved": 9,
+        "failures": []
+      },
+      "425": {
+        "daesu": 12,
+        "found": 39,
+        "saved": 39,
+        "failures": []
+      },
+      "426": {
+        "daesu": 12,
+        "found": 3,
+        "saved": 3,
+        "failures": []
+      },
+      "427": {
+        "daesu": 12,
+        "found": 15,
+        "saved": 15,
+        "failures": []
+      },
+      "428": {
+        "daesu": 12,
+        "found": 9,
+        "saved": 9,
+        "failures": []
+      },
+      "429": {
+        "daesu": 12,
+        "found": 7,
+        "saved": 7,
+        "failures": []
+      },
+      "430": {
+        "daesu": 12,
+        "found": 7,
+        "saved": 7,
+        "failures": []
+      },
+      "431": {
+        "daesu": 12,
+        "found": 6,
+        "saved": 6,
+        "failures": []
+      },
+      "432": {
+        "daesu": 13,
+        "found": 8,
+        "saved": 8,
+        "failures": []
+      },
+      "433": {
+        "daesu": 13,
+        "found": 16,
+        "saved": 16,
+        "failures": []
+      },
+      "434": {
+        "daesu": 13,
+        "found": 21,
+        "saved": 21,
+        "failures": []
+      },
+      "435": {
+        "daesu": 13,
+        "found": 15,
+        "saved": 15,
+        "failures": []
+      },
+      "436": {
+        "daesu": 13,
+        "found": 0,
+        "saved": 0,
+        "failures": []
+      }
+    }
+  },
+  "완주군": {
+    "command": "node scripts/scrapeWanjuMinutes.mjs",
+    "sessions": {
+      "268": {
+        "daesu": 9,
+        "found": 1,
+        "saved": 1,
+        "failures": []
+      },
+      "269": {
+        "daesu": 9,
+        "found": 10,
+        "saved": 10,
+        "failures": []
+      },
+      "270": {
+        "daesu": 9,
+        "found": 20,
+        "saved": 20,
+        "failures": []
+      },
+      "271": {
+        "daesu": 9,
+        "found": 14,
+        "saved": 14,
+        "failures": []
+      },
+      "272": {
+        "daesu": 9,
+        "found": 28,
+        "saved": 28,
+        "failures": []
+      },
+      "273": {
+        "daesu": 9,
+        "found": 5,
+        "saved": 5,
+        "failures": []
+      },
+      "274": {
+        "daesu": 9,
+        "found": 16,
+        "saved": 16,
+        "failures": []
+      },
+      "275": {
+        "daesu": 9,
+        "found": 9,
+        "saved": 9,
+        "failures": []
+      },
+      "276": {
+        "daesu": 9,
+        "found": 17,
+        "saved": 17,
+        "failures": []
+      },
+      "277": {
+        "daesu": 9,
+        "found": 23,
+        "saved": 23,
+        "failures": []
+      },
+      "278": {
+        "daesu": 9,
+        "found": 15,
+        "saved": 15,
+        "failures": []
+      },
+      "279": {
+        "daesu": 9,
+        "found": 15,
+        "saved": 15,
+        "failures": []
+      },
+      "280": {
+        "daesu": 9,
+        "found": 20,
+        "saved": 20,
+        "failures": []
+      },
+      "281": {
+        "daesu": 9,
+        "found": 11,
+        "saved": 11,
+        "failures": []
+      },
+      "282": {
+        "daesu": 9,
+        "found": 8,
+        "saved": 8,
+        "failures": []
+      },
+      "283": {
+        "daesu": 9,
+        "found": 8,
+        "saved": 8,
+        "failures": []
+      },
+      "284": {
+        "daesu": 9,
+        "found": 24,
+        "saved": 24,
+        "failures": []
+      },
+      "285": {
+        "daesu": 9,
+        "found": 5,
+        "saved": 5,
+        "failures": []
+      },
+      "286": {
+        "daesu": 9,
+        "found": 9,
+        "saved": 9,
+        "failures": []
+      },
+      "287": {
+        "daesu": 9,
+        "found": 12,
+        "saved": 12,
+        "failures": []
+      },
+      "288": {
+        "daesu": 9,
+        "found": 15,
+        "saved": 15,
+        "failures": []
+      },
+      "289": {
+        "daesu": 9,
+        "found": 25,
+        "saved": 25,
+        "failures": []
+      },
+      "290": {
+        "daesu": 9,
+        "found": 6,
+        "saved": 6,
+        "failures": []
+      },
+      "291": {
+        "daesu": 9,
+        "found": 12,
+        "saved": 12,
+        "failures": []
+      },
+      "292": {
+        "daesu": 9,
+        "found": 11,
+        "saved": 11,
+        "failures": []
+      },
+      "293": {
+        "daesu": 9,
+        "found": 22,
+        "saved": 22,
+        "failures": []
+      },
+      "294": {
+        "daesu": 9,
+        "found": 11,
+        "saved": 11,
+        "failures": []
+      },
+      "295": {
+        "daesu": 9,
+        "found": 11,
+        "saved": 11,
+        "failures": []
+      },
+      "296": {
+        "daesu": 9,
+        "found": 11,
+        "saved": 11,
+        "failures": []
+      },
+      "297": {
+        "daesu": 9,
+        "found": 29,
+        "saved": 29,
+        "failures": []
+      },
+      "298": {
+        "daesu": 9,
+        "found": 11,
+        "saved": 11,
+        "failures": []
+      },
+      "299": {
+        "daesu": 9,
+        "found": 4,
+        "saved": 4,
+        "failures": []
+      },
+      "302": {
+        "daesu": 10,
+        "found": 17,
+        "saved": 17,
+        "failures": []
+      },
+      "303": {
+        "daesu": 10,
+        "found": 19,
+        "saved": 19,
+        "failures": []
+      },
+      "304": {
+        "daesu": 10,
+        "found": 14,
+        "saved": 14,
+        "failures": []
+      }
+    }
+  }
+}
