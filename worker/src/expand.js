@@ -1,5 +1,5 @@
 // /recent, /search 카드를 페이지 이동 없이 펼치고 🔗로 상세 페이지 주소를 복사하는 브라우저 스크립트. 내용은 펼칠 때 /recent/:id?panel=1에서 받는다 (ARCHITECTURE.md 2.10).
-// 스크립트가 꺼져 있으면 아래 링크들은 그대로 상세 페이지(/recent/:id)로 간다.
+// 스크립트가 꺼져 있으면 아래 링크들은 그대로 상세 페이지(/recent/:id)로 간다. 변경 이력이 없는 검색 결과의 조례명만 카드 안의 기본 정보(#basic-n)를 연다.
 // 함수를 toString()으로 넣으면 번들러가 끼워 넣는 코드 때문에 깨질 수 있어 문자열로 둔다. 백틱과 역슬래시는 쓰지 말 것.
 export const EXPAND_SCRIPT = `<script>
 (() => {
@@ -86,11 +86,16 @@ export const EXPAND_SCRIPT = `<script>
   }
 
   document.querySelectorAll('.change h2 a').forEach((title, i) => {
-    const panel = document.createElement('div');
+    const card = title.closest('.change');
+    let panel = card.querySelector('.panel');
+    if (panel) states.set(card, { path: title.pathname }); // 내용이 이미 들어 있는 카드(변경 이력 없음)는 받지 않는다
+    else {
+      panel = document.createElement('div');
+      panel.id = 'panel-' + i;
+      card.appendChild(panel);
+    }
     panel.className = 'panel';
-    panel.id = 'panel-' + i;
     panel.hidden = true;
-    title.closest('.change').appendChild(panel);
     title.setAttribute('aria-expanded', 'false');
     title.setAttribute('aria-controls', panel.id);
   });

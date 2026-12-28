@@ -2,7 +2,7 @@
 import { EXPAND_SCRIPT } from './expand.js';
 import { escapeHtml } from './format.js';
 import { BASE_CSS, renderSearchForm } from './guide.js';
-import { LIST_CSS, dateOf, renderBadges, renderFacts, renderRegionNav, renderShareLink } from './recent.js';
+import { LIST_CSS, dateOf, renderBadges, renderBasicPanel, renderCard, renderRegionNav } from './recent.js';
 import { ALL, REGIONS } from './regions.js';
 import { MAX_QUERY_LENGTH, MIN_QUERY_LENGTH, RESULT_LIMIT } from './search.js';
 
@@ -20,23 +20,23 @@ export const searchHref = (q, region = ALL) => {
 
 const linkTo = (href, text) => `<a href="${escapeHtml(href)}">${escapeHtml(text)}</a>`;
 
-/** 변경 이력이 있으면 최신 변경을 펼치고(expand.js), 없으면 상세 페이지도 없으므로 기본 정보만 카드에 접어 둔다. */
-function renderResult({ title, region, regionLabel, promDate, url, history }) {
+/** 조례명은 최신 변경을 펼치고, 그 앞의 변경은 있을 때만 날짜로 따로 건다. 이력이 없으면 상세 페이지도 없으므로 기본 정보를 펼친다. */
+function renderResult(item, index) {
+  const { region, history, promDate } = item;
+  const [latest, ...older] = history;
+  if (!latest) {
+    const id = `basic-${index}`;
+    const orgName = REGIONS.find(({ name }) => name === region).orgNames[0];
+    return renderCard(item, { href: `#${id}`, after: renderBasicPanel(id, [['지자체', escapeHtml(orgName)], ['최근 변경일', dateOf({ promDate })]]) });
+  }
   const withWhy = history.find(({ why }) => why);
   const withMeetings = history.find(({ meetings }) => meetings > 0);
   const badges = (withWhy ? renderBadges({ id: withWhy.id, why: withWhy.why, meetingCount: 0 }) : '')
     + (withMeetings ? renderBadges({ id: withMeetings.id, why: null, meetingCount: withMeetings.meetings }) : '');
-  const links = history.map(({ id, promDate: date }) => `<a href="/recent/${id}">${dateOf({ promDate: date })}</a>`).join('');
-  const orgName = REGIONS.find(({ name }) => name === region).orgNames[0];
-  const heading = history.length > 0 ? `<h2><a href="/recent/${history[0].id}">${escapeHtml(title)}</a></h2>`
-    : `<details class="basic"><summary><h2>${escapeHtml(title)}</h2></summary>
-      ${renderFacts([['지자체', escapeHtml(orgName)], ['최근 변경일', dateOf({ promDate })]], url)}</details>`;
-  return `<li class="change">
-      <p class="meta"><b>${escapeHtml(regionLabel)}</b><span>최근 변경일 ${dateOf({ promDate })}</span></p>
-      ${heading}
-      <p class="actions">${links ? `<span class="history">변경 이력 ${links}</span>` : ''}${badges}${
-  history.length > 0 ? renderShareLink(history[0].id) : ''}<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">원문 보기</a></p>
-    </li>`;
+  const links = older.map((change) => `<a href="/recent/${change.id}">${dateOf(change)}</a>`).join('');
+  return renderCard(item, {
+    href: `/recent/${latest.id}`, shareId: latest.id, badges, after: links && `\n      <p class="history">이전 변경 ${links}</p>`,
+  });
 }
 
 function renderEmpty({ q, region, regionLabel, result }) {

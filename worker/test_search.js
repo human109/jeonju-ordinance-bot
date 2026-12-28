@@ -214,6 +214,7 @@ test('결과 카드에 조례명, 지역, 최근 변경일, 변경 이력, 원�
   const href = (promDate) => `/recent/${changeIdOf({ ordinanceKey: `id:L${PARKING.title}`, promKey: `${promDate}-1` })}`;
   for (const text of ['>전주<', '전주시 주차장 조례', '2026-11-10', `href="${href('20261110')}"`, `href="${href('20260201')}"`,
     `${href('20261110')}#why"`, `${href('20261110')}#meetings"`, 'law.go.kr']) assert.ok(linked.includes(text), text);
+  assert.ok(!linked.includes(`${href('20261110')}">2026`), '최신 변경은 조례명으로만 연다');
   assert.match(plain, /2023-01-02/);
   assert.match(plain, /law\.go\.kr/);
   assert.doesNotMatch(plain, /\/recent\/|badge|관련 회의|왜 바뀌었나/);
@@ -222,7 +223,52 @@ test('결과 카드에 조례명, 지역, 최근 변경일, 변경 이력, 원�
   assert.deepEqual([item.history[0].why, item.history[0].meetings], [{ reasonFound: true }, 2]);
 });
 
-test('변경 이력이 있는 결과는 카드 안에서 최신 변경을 펼치고, 이력의 날짜를 누르면 그 변경으로 바꾼다', async () => {
+/** 카드의 겉모습: 지역·날짜, 조례명, 행동 링크 순서의 태그와 class */
+const shapeOf = (card) => card.children.filter((el) => el.tag && !el.className.includes('panel'))
+  .map((el) => [el.tag, el.className, el.children.filter((child) => child.tag).map((child) => child.tag).slice(0, 1).join()]);
+const sourceLinks = (card) => card.querySelectorAll('a').filter((a) => a.href.includes('law.go.kr'));
+
+test('검색 카드는 이력이 있든 없든 /recent 카드와 겉모습이 같다', async () => {
+  seed(JJ, PARKING, { title: '전주시 주차 요금 조례', promDate: '20230102' });
+  seedChange(PARKING);
+  const [recent] = openPage(await page('/recent'), get).document.querySelectorAll('.change');
+  const [linked, plain] = openPage(await page(path('주차')), get).document.querySelectorAll('.change');
+  assert.deepEqual(shapeOf(recent), [['p', 'meta', 'b'], ['h2', '', 'a'], ['p', 'actions', 'a']]);
+  assert.deepEqual(shapeOf(linked), shapeOf(recent));
+  assert.deepEqual(shapeOf(plain), shapeOf(recent));
+  assert.equal(linked.querySelector('.meta').textContent, '전주2026-11-10');
+  assert.equal(plain.querySelector('.meta').textContent, '전주2023-01-02');
+});
+
+test('원문 보기는 펼치기 전이나 후나 카드마다 하나다', async () => {
+  seed(JJ, PARKING, { title: '전주시 주차 요금 조례', promDate: '20230102' });
+  seedChange(PARKING);
+  for (const p of [path('주차'), '/recent']) {
+    const { document, click } = openPage(await page(p), get);
+    for (const card of document.querySelectorAll('.change')) {
+      assert.deepEqual(sourceLinks(card).map((a) => a.textContent), ['원문 보기'], p);
+      await click(card.querySelector('h2 a'));
+      assert.equal(card.querySelector('.panel').hidden, false);
+      assert.deepEqual(sourceLinks(card).map((a) => a.textContent), ['원문 보기'], p);
+      assert.equal(sourceLinks(card)[0].closest('.actions') !== null, true);
+    }
+  }
+});
+
+test('이력 목록은 이전 변경이 있을 때만 나오고, 조례명이 여는 최신 변경은 다시 넣지 않는다', async () => {
+  seed(JJ, PARKING);
+  seedChange(PARKING);
+  const dates = async () => {
+    searchCache.clear();
+    const { document } = openPage(await page(path('주차장')), get);
+    return document.querySelector('.history')?.querySelectorAll('a').map((a) => a.textContent) ?? null;
+  };
+  assert.equal(await dates(), null);
+  seedChange({ ...PARKING, promDate: '20260201' });
+  assert.deepEqual(await dates(), ['2026-02-01']);
+});
+
+test('변경 이력이 있는 결과는 카드 안에서 최신 변경을 펼치고, 이전 변경의 날짜를 누르면 그 변경으로 바꾼다', async () => {
   seed(JJ, PARKING);
   seedChange(PARKING);
   seedChange({ ...PARKING, promDate: '20260201' });
@@ -231,20 +277,19 @@ test('변경 이력이 있는 결과는 카드 안에서 최신 변경을 펼치
   const { document, click } = openPage(await page(path('주차장')), get, { navigator });
   const card = document.querySelector('.change');
   const title = card.querySelector('h2 a');
-  const [latest, older] = card.querySelectorAll('.history a');
-  const current = () => [latest, older].map((a) => a.getAttribute('aria-current'));
+  const [older] = card.querySelectorAll('.history a');
   assert.equal(await click(title), true);
   const panel = card.querySelector('.panel');
-  for (const text of ['2026-11-10', '원문 보기', '제안 이유', '관련 회의']) assert.ok(panel.textContent.includes(text), text);
-  assert.deepEqual(current(), ['true', null]);
+  for (const text of ['2026-11-10', '제안 이유', '관련 회의']) assert.ok(panel.textContent.includes(text), text);
+  assert.equal(older.getAttribute('aria-current'), null);
   await click(older);
   assert.equal(panel.hidden, false);
   assert.match(panel.textContent, /2026-02-01/);
   assert.doesNotMatch(panel.textContent, /2026-11-10/);
-  assert.deepEqual(current(), [null, 'true']);
+  assert.equal(older.getAttribute('aria-current'), 'true');
   await click(title);
   assert.equal(panel.hidden, true);
-  assert.deepEqual(current(), [null, null]);
+  assert.equal(older.getAttribute('aria-current'), null);
   await click(card.querySelector('.share'));
   assert.deepEqual(copied, [title.href], '🔗는 최신 변경의 주소를 복사한다');
   assert.equal(panel.hidden, true);
@@ -258,7 +303,7 @@ test('먼저 누른 변경이 늦게 도착해도 나중에 누른 변경을 덮
   const { document, click } = openPage(await page(path('주차장')), (url) => new Promise((resolve) => { waiting.push(() => resolve(get(url))); }));
   const card = document.querySelector('.change');
   await click(card.querySelector('h2 a'));
-  await click(card.querySelectorAll('.history a')[1]);
+  await click(card.querySelector('.history a'));
   waiting[1]();
   await click(card); // 도착할 시간을 준다
   waiting[0]();
@@ -266,15 +311,35 @@ test('먼저 누른 변경이 늦게 도착해도 나중에 누른 변경을 덮
   assert.match(card.querySelector('.panel').textContent, /2026-02-01/);
 });
 
-test('변경 이력이 없는 결과는 요청 없이 기본 정보와 원문 버튼만 펼친다', async () => {
+test('변경 이력이 없는 결과도 조례명을 눌러 펼치고 접으며, 요청 없이 기본 정보만 보여준다', async () => {
   seed(JJ, { title: '전주시 주차 요금 조례', promDate: '20230102' });
-  const { document } = openPage(await page(path('주차')), () => assert.fail('요청하면 안 된다'));
+  const { document, click } = openPage(await page(path('주차')), () => assert.fail('요청하면 안 된다'));
   const card = document.querySelector('.change');
-  const details = card.querySelector('details');
-  assert.equal(details.querySelector('summary').textContent.trim(), '전주시 주차 요금 조례');
-  for (const text of [JEONJU, '2023-01-02']) assert.ok(details.textContent.includes(text), text);
-  assert.match(details.querySelector('a.button').href, /law\.go\.kr/);
+  const title = card.querySelector('h2 a');
+  const panel = card.querySelector('.panel');
+  assert.equal(title.textContent, '전주시 주차 요금 조례');
+  assert.equal(card.querySelectorAll('.panel').length, 1);
+  assert.equal(panel.hidden, true);
+  assert.equal(title.getAttribute('aria-controls'), panel.id);
+  assert.equal(await click(title), true);
+  assert.deepEqual([panel.hidden, title.getAttribute('aria-expanded')], [false, 'true']);
+  for (const text of [JEONJU, '2023-01-02']) assert.ok(panel.textContent.includes(text), text);
   assert.doesNotMatch(card.textContent, /바뀐 조문|왜 바뀌었나|관련 회의|비교/);
+  await click(title);
+  assert.deepEqual([panel.hidden, title.getAttribute('aria-expanded')], [true, 'false']);
+  await click(title);
+  await click(panel.querySelector('.fold'));
+  assert.equal(panel.hidden, true);
+});
+
+test('변경 이력이 없는 결과는 스크립트가 없으면 조례명이 같은 카드의 기본 정보를 가리킨다', async () => {
+  seed(JJ, { title: '전주시 주차 요금 조례' }, { title: '전주시 주차장 조례' });
+  const html = await page(path('주차'));
+  const { document } = openPage(html.replace(EXPAND_SCRIPT, ''), get);
+  const cards = document.querySelectorAll('.change');
+  assert.equal(new Set(cards.map((card) => card.querySelector('.basic').id)).size, 2);
+  for (const card of cards) assert.equal(card.querySelector('h2 a').getAttribute('href'), `#${card.querySelector('.basic').id}`);
+  assert.match(html, /\.basic:target \{ display: block; \}/);
 });
 
 test('같은 변경이 두 조례 키로 기록됐어도 이력에는 한 번만 나온다', async () => {

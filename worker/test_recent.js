@@ -203,7 +203,7 @@ test('카드는 지역·유형·날짜, 조례명, 행동 링크 순서이고 �
   assert.ok(order.every((n) => n >= 0), String(order));
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
   assert.ok(card.includes(`<h2><a href="${detailPath(linked)}">전주시 주차장 조례</a></h2>`));
-  assert.doesNotMatch(card, /law\.go\.kr/);
+  assert.equal(card.match(/law\.go\.kr/g).length, 1, '원문 링크는 카드에 하나다');
 });
 
 test('카드에는 요약과 관련 회의가 있다는 표시만 있고 내용은 상세에 있다', async () => {
@@ -240,7 +240,7 @@ test('조례명을 누르면 이동하지 않고 카드 안에 상세가 펼쳐�
   assert.equal(await click(title), true);
   assert.equal(title.getAttribute('aria-expanded'), 'true');
   assert.equal(title.getAttribute('aria-controls'), panel().id);
-  for (const text of [JEONJU, '제1234호', '원문 보기', '바뀐 조문 1건', '새 내용 전문', '제안 이유', '관련 회의']) assert.ok(panel().textContent.includes(text), text);
+  for (const text of [JEONJU, '제1234호', '바뀐 조문 1건', '새 내용 전문', '제안 이유', '관련 회의']) assert.ok(panel().textContent.includes(text), text);
   assert.equal(await click(title), true);
   assert.equal(panel().hidden, true);
   assert.equal(title.getAttribute('aria-expanded'), 'false');
@@ -444,6 +444,7 @@ test('요약과 관련 회의가 없는 상세에는 빈 구역을 넣지 않고
   compare(repealed, 'new');
   const html = await page(detailPath(repealed));
   assert.doesNotMatch(html, /id="why"|id="meetings"|javascript:|class="button"/);
+  assert.doesNotMatch(await page('/recent'), /javascript:|원문 보기/);
   assert.doesNotMatch(html, /신규 제정/);
   assert.match(html, /폐지된 조례/);
 });

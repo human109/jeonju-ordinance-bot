@@ -160,15 +160,13 @@ ${BODY_CSS}
   .changes { list-style: none; margin: 0; padding: 0; }
   .change { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 10px 0; }
   .change h2 { font-size: 1.1rem; line-height: 1.5; margin: 0; overflow-wrap: anywhere; }
-  .change h2 a, .basic summary { display: block; padding: 9px 28px 9px 0; position: relative; color: var(--text); text-decoration: none; cursor: pointer; touch-action: manipulation; }
-  .change h2 a:hover, .basic summary:hover { text-decoration: underline; }
-  .basic summary { list-style: none; }
-  .basic summary::-webkit-details-marker { display: none; }
-  h2 a[aria-expanded]::after, .basic summary::after {
+  .change h2 a { display: block; padding: 9px 28px 9px 0; position: relative; color: var(--text); text-decoration: none; cursor: pointer; touch-action: manipulation; }
+  .change h2 a:hover { text-decoration: underline; }
+  h2 a[aria-expanded]::after {
     content: ""; position: absolute; right: 6px; top: 17px; width: 8px; height: 8px;
     border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg);
   }
-  h2 a[aria-expanded="true"]::after, .basic[open] summary::after { top: 21px; transform: rotate(225deg); }
+  h2 a[aria-expanded="true"]::after { top: 21px; transform: rotate(225deg); }
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0; font-size: .9rem; }
   .actions a { display: inline-block; padding: 8px 0; touch-action: manipulation; }
   .actions small { margin-left: auto; color: var(--muted); }
@@ -184,9 +182,13 @@ ${BODY_CSS}
   }
   .toast:empty { opacity: 0; }
   .actions .badge { padding: 8px 14px; border-radius: 99px; background: var(--accent-bg); text-decoration: none; }
-  .history { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
+  .history { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; margin: 0; color: var(--muted); font-size: .9rem; }
+  .history a { display: inline-block; padding: 10px 0; touch-action: manipulation; }
   .history a[aria-current] { font-weight: 700; }
   .panel { margin-top: 10px; border-top: 1px solid var(--line); }
+  .basic { display: none; }
+  .basic:target { display: block; }
+  .basic .fold { display: none; }
   .panel h2 { margin: 20px 0 8px; }
   .panel section { scroll-margin-top: 12px; }
   .fold { width: 100%; padding: 11px; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--accent); font: inherit; cursor: pointer; }
@@ -209,18 +211,39 @@ export const renderBadges = ({ id, articleCount = 0, why, meetingCount }) => [
 ].filter(Boolean).map(([anchor, label]) => `<a class="badge" href="/recent/${id}#${anchor}">${label}</a>`).join('');
 
 /** 누르면 상세 페이지 주소를 복사하는 🔗. 스크립트가 없으면 상세 페이지로 가는 링크라서, 버튼 역할과 이름은 expand.js가 붙인다. */
-export const renderShareLink = (id) => `<a class="share" href="/recent/${id}" aria-label="상세 페이지">🔗</a>`;
+const renderShareLink = (id) => `<a class="share" href="/recent/${id}" aria-label="상세 페이지">🔗</a>`;
 
-/** 목록의 카드: 지역·유형·날짜 / 조례명 / 표시와 링크. 내용은 펼칠 때 받고 여기서는 있다는 것만 알린다. */
-function renderItem(item) {
-  const { id, why, meetings, comparison } = item;
-  const badges = renderBadges({ id, why, meetingCount: meetings.length, articleCount: comparison?.status === 'compared' ? comparison.articleCount : 0 });
+const FOLD_BUTTON = '<button class="fold" type="button">접기</button>';
+
+/**
+ * /recent와 /search가 함께 쓰는 카드: 지역·유형·날짜 / 조례명 / 행동 링크 한 줄. 원문 링크는 여기 하나만 두고 펼친 내용에는 넣지 않는다.
+ * @param {Object} item regionLabel, promDate, title, url (있으면 revision, kind, promNo)
+ * @param {Object} options
+ * @param {string} options.href 조례명을 누르면 펼칠 내용의 주소
+ * @param {string} [options.shareId] 🔗로 복사할 상세 페이지의 변경 id. 상세 페이지가 없으면 뺀다
+ * @param {string} [options.badges] renderBadges() 결과
+ * @param {string} [options.after] 행동 링크 아래에 둘 HTML
+ */
+export function renderCard(item, { href, shareId, badges = '', after = '' }) {
   const promNo = promNoOf(item);
   return `<li class="change">
       ${renderMeta(item)}
-      <h2><a href="/recent/${id}">${titleOf(item)}</a></h2>
-      <p class="actions">${badges}${renderShareLink(id)}${promNo ? `<small>${promNo}</small>` : ''}</p>
+      <h2><a href="${href}">${titleOf(item)}</a></h2>
+      <p class="actions">${badges}${shareId ? renderShareLink(shareId) : ''}${isWebUrl(item.url) ? linkTo(item.url, '원문 보기') : ''}${
+  promNo ? `<small>${promNo}</small>` : ''}</p>${after}
     </li>`;
+}
+
+/** 상세 페이지가 없는 조례의 펼칠 내용. 카드에 미리 넣어 둔다. 스크립트가 없으면 href="#id"인 조례명을 눌러 연다(.basic:target). */
+export const renderBasicPanel = (id, facts) => `
+      <div class="panel basic" id="${id}">${renderFacts(facts)}
+        ${FOLD_BUTTON}</div>`;
+
+/** 내용은 펼칠 때 받고 카드에는 있다는 것만 알린다. */
+function renderItem(item) {
+  const { id, why, meetings, comparison } = item;
+  const badges = renderBadges({ id, why, meetingCount: meetings.length, articleCount: comparison?.status === 'compared' ? comparison.articleCount : 0 });
+  return renderCard(item, { href: `/recent/${id}`, shareId: id, badges });
 }
 
 function renderMeetings(meetings, idPrefix) {
@@ -278,22 +301,27 @@ function renderComparison({ comparison, revision }, idPrefix) {
   return `<p class="card">${note}</p>`;
 }
 
-/** 기본 정보와 원문 버튼. @param {string[][]} facts [이름, 이스케이프한 값]. 값이 비면 뺀다. */
-export const renderFacts = (facts, url) => `<div class="card">
+/** 기본 정보와, url을 주면 원문 버튼. @param {string[][]} facts [이름, 이스케이프한 값]. 값이 비면 뺀다. */
+const renderFacts = (facts, url = '') => `<div class="card">
     <dl class="facts">${facts.filter(([, value]) => value).map(([name, value]) => `<dt>${name}</dt><dd>${value}</dd>`).join('')}</dl>
     ${isWebUrl(url) ? `<a class="button" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">국가법령정보센터 원문 보기</a>` : ''}
   </div>`;
 
-/** @param {string} idPrefix 한 페이지에 여러 건을 펼쳐도 구역 id가 겹치지 않게 앞에 붙인다. */
-function renderBody(item, idPrefix = '') {
+/**
+ * @param {Object} item toDetail() 결과
+ * @param {Object} options
+ * @param {string} [options.idPrefix] 한 페이지에 여러 건을 펼쳐도 구역 id가 겹치지 않게 앞에 붙인다
+ * @param {string} [options.sourceUrl] 원문 버튼의 주소. 카드 안에서는 카드에 원문 링크가 있으므로 주지 않는다
+ */
+function renderBody(item, { idPrefix = '', sourceUrl } = {}) {
   const facts = [['지자체', escapeHtml(item.orgName)], ['유형', escapeHtml(revisionOf(item))], ['공포일', dateOf(item)], ['공포번호', promNoOf(item)]];
-  return `${renderFacts(facts, item.url)}
+  return `${renderFacts(facts, sourceUrl)}
   ${renderComparison(item, idPrefix)}${renderWhy(item.why, idPrefix)}${renderMeetings(item.meetings, idPrefix)}`;
 }
 
-/** 목록의 카드 안에 펼칠 내용 (GET /recent/:id?panel=1). 조례명은 카드에 있어 넣지 않는다. 구역 id 규칙은 expand.js와 같아야 한다. */
-export const renderChangePanel = (item) => `${renderBody(item, `${item.id}-`)}
-  <button class="fold" type="button">접기</button>`;
+/** 목록의 카드 안에 펼칠 내용 (GET /recent/:id?panel=1). 조례명과 원문 링크는 카드에 있어 넣지 않는다. 구역 id 규칙은 expand.js와 같아야 한다. */
+export const renderChangePanel = (item) => `${renderBody(item, { idPrefix: `${item.id}-` })}
+  ${FOLD_BUTTON}`;
 
 /** 조례 한 건의 상세 페이지 (GET /recent/:id) */
 export function renderChangePage(item) {
@@ -313,7 +341,7 @@ ${DETAIL_CSS}
   <p><a href="/recent">← 최근 변경된 조례</a></p>
   ${renderMeta(item)}
   <h1>${titleOf(item)}</h1>
-  ${renderBody(item)}
+  ${renderBody(item, { sourceUrl: item.url })}
   <footer><p>데이터 출처: 법제처 국가법령정보 Open API</p></footer>
 </main>
 </body>
