@@ -89,7 +89,7 @@ export function renderAboutPage({ botName } = {}) {
     script: GLOW_SCRIPT,
     body: `  <section class="hero">
   <h1>${SITE_NAME} 소개</h1>
-  <p class="lead">${REGION_NAMES} 5개 지역의 조례를 매시간 확인해, 새로 생기거나 고쳐진 조례와 바뀐 조문을 보여줍니다.</p>
+  <p class="lead">${REGION_NAMES} ${REGIONS.length}개 지역의 조례를 매시간 확인해, 새로 생기거나 고쳐진 조례와 바뀐 조문을 보여줍니다.</p>
   <p class="cta"><a class="button primary" href="/recent">최근 변경 보기</a><a class="button" href="/search">통합 검색</a>${botButton}</p>
   <dl class="stats">${STATS.map(([name, value, unit]) => `<div><dt>${name}</dt><dd><b>${value}</b>${unit}</dd></div>`).join('')}</dl>
   </section>
@@ -122,8 +122,8 @@ export function renderAboutPage({ botName } = {}) {
     <summary>텔레그램 알림 사용법과 메시지 예시</summary>
     ${botButton ? '' : '<p>봇 주소는 아직 이 페이지에 공개하지 않았습니다. 아래는 봇을 이미 쓰는 분을 위한 안내입니다.</p>'}
     <ul>
-      <li><code>/subscribe</code> 지역 목록 보기, <code>/subscribe 창원</code> 지역 구독, <code>/unsubscribe 창원</code> 구독 취소</li>
-      <li><code>/search 유기견</code> 5개 지역의 조례명과 전주·완주 회의록 검색</li>
+      <li><code>/subscribe</code> 지역 목록 보기, <code>/subscribe 완주</code> 지역 구독, <code>/unsubscribe 완주</code> 구독 취소</li>
+      <li><code>/search 유기견</code> ${REGIONS.length}개 지역의 조례명과 전주·완주 회의록 검색</li>
       <li><code>/의원</code> 전주시의회 의원 정보</li>
     </ul>
     <div class="msg">🔔 <b>[✏️ 개정] 전주시 전체 조례</b>
@@ -193,7 +193,7 @@ export function renderAboutPage({ botName } = {}) {
       <span>변경된 조례만 본문을 다시 받아 지난번에 저장해 둔 조문 스냅샷과 단어 단위로 비교합니다.
         조문별로 신설·개정·삭제를 구분하고, 개정은 추가/삭제된 단어를 표시합니다.</span></li>
     <li><b>받을 사람을 정합니다</b>
-      <span>조례가 속한 지역을 <code>/subscribe</code>로 구독한 사람에게 보냅니다. 전북·전주는 기본 수신자에게도 보내고, 경남·창원·완주는 직접 구독한 사람에게만 보냅니다. 여러 지역에 걸려도 한 번만 보냅니다.</span></li>
+      <span>조례가 속한 지역을 <code>/subscribe</code>로 구독한 사람에게 보냅니다. 전북·전주는 기본 수신자에게도 보내고, 완주는 직접 구독한 사람에게만 보냅니다. 여러 지역에 걸려도 한 번만 보냅니다.</span></li>
     <li><b>텔레그램으로 보냅니다</b>
       <span>수신자별로 메시지를 모아 200ms 간격으로 차례로 보내 텔레그램 전송 제한을 피합니다.</span></li>
     <li><b>상태를 저장합니다</b>

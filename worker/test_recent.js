@@ -153,11 +153,22 @@ test('전체 건수는 모니터링이 기록을 정리하면 다시 센다', as
   assert.equal((await api('/api/recent')).total, 2);
 });
 
+test('지역을 빼고 배포하면 새 기록이 없어도 전체 건수를 다시 세고, 빠진 지역의 상세는 404다', async () => {
+  const changwon = { title: '창원 것', promDate: '20260103', orgName: '경상남도 창원시' };
+  seed(JJ, changwon, { title: '전주 것', promDate: '20260101' });
+  const lastRow = agent.sql`SELECT MAX(rowid) AS id FROM ordinance_changes`[0].id;
+  agent.sql`INSERT OR REPLACE INTO meta (key, value) VALUES ('change_totals', ${JSON.stringify({ lastRow, totals: { 전체: 2, 전주: 1, 창원: 1 } })})`;
+  const body = await api('/api/recent');
+  assert.deepEqual([titles(body), body.total], [['전주 것'], 1]);
+  for (const base of ['', '/api']) assert.equal((await get(base + detailPath(changwon))).status, 404);
+  assert.equal(agent.sql`SELECT COUNT(*) AS n FROM ordinance_changes`[0].n, 2, '기록은 지우지 않는다');
+});
+
 test('기관명의 공백 차이는 무시하고, 이름이 일부만 같은 기관은 섞지 않는다', async () => {
   seed(JB, { title: 'A', promDate: '20260102', orgName: '전북특별자치도  전주시 ' }, { title: 'B', promDate: '20260101', orgName: '전주시설공단' });
   assert.deepEqual(titles(await api(`/api/recent${at('전주')}`)), ['A']);
-  assert.equal(regionOf('경상남도 창원시').name, '창원');
-  assert.equal(regionOf(GUNSAN), null);
+  assert.equal(regionOf('전북특별자치도 완주군').name, '완주');
+  for (const orgName of [GUNSAN, '경상남도', '경상남도 창원시']) assert.equal(regionOf(orgName), null, orgName);
 });
 
 test('표시용 지역은 알림 설정의 지역과 순서가 같고, 알림용 orgName이 바뀌어도 영향받지 않는다', async (t) => {
@@ -174,9 +185,9 @@ test('표시용 지역은 알림 설정의 지역과 순서가 같고, 알림용
 test('필터의 지역 이름은 주소의 region 값과 같다', async () => {
   const html = await page(`/recent${at('전북')}`);
   assert.match(html, /<a href="\/recent\?region=%EC%A0%84%EB%B6%81" aria-current="page">전북<\/a>/);
-  assert.match(html, /<a href="\/recent\?region=%EA%B2%BD%EB%82%A8">경남<\/a>/);
+  assert.match(html, /<a href="\/recent\?region=%EC%99%84%EC%A3%BC">완주<\/a>/);
   assert.match(html, />전주<\/a>/);
-  assert.deepEqual((await api('/api/recent')).regions, ['전북', '전주', '경남', '창원', '완주']);
+  assert.deepEqual((await api('/api/recent')).regions, ['전북', '전주', '완주']);
 });
 
 test('유형 태그는 하나만 붙는다: 제개정구분, 없으면 감지한 구분, 둘 다 없으면 생략', async () => {

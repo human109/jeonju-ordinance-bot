@@ -25,7 +25,7 @@ export function expandLegacyAll(subscribers, watchList) {
 }
 
 /**
- * /subscribe, /unsubscribe 인자를 감시 항목으로 바꾼다: 번호("2"), 지역 이름("창원", "창원시"), "all"/"전체".
+ * /subscribe, /unsubscribe 인자를 감시 항목으로 바꾼다: 번호("2"), 지역 이름("완주", "완주군"), "all"/"전체".
  * @returns {{ keys: string[], label: string }|null} 없거나 둘 이상에 걸리면 null
  */
 export function resolveSubscriptionTarget(arg, watchList) {

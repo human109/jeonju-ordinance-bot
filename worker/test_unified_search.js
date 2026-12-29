@@ -39,7 +39,7 @@ const assets = { fetch: async (url) => (files.has(url.pathname) ? new Response(f
 
 const JEONJU = '전북특별자치도 전주시';
 const WANJU = '전북특별자치도 완주군';
-const CHANGWON = '경상남도 창원시';
+const JEONBUK = '전북특별자치도';
 let env;
 let store;
 let searched; // 회의록 전용 인스턴스가 받은 검색
@@ -128,17 +128,17 @@ test('조례 탭은 회의록을 찾지 않고, 검색창과 지역 필터가 �
 });
 
 test('지역을 고르면 조례와 회의록에 함께 적용하고, 회의록이 없는 지역은 그렇다고 알린다', async () => {
-  seed(...ANIMALS, ['완주군 동물보호 조례', WANJU], ['창원시 동물보호 조례', CHANGWON]);
+  seed(...ANIMALS, ['완주군 동물보호 조례', WANJU], ['전북특별자치도 동물보호 조례', JEONBUK]);
   const wanju = await open(pathOf({ q: '유기견', region: '완주' }));
   assert.deepEqual(textsOf(wanju, '#ordinances h2 a'), ['완주군 동물보호 조례']);
   assert.ok(textsOf(wanju, '#minutes .meta b').length > 0);
   assert.ok(textsOf(wanju, '#minutes .meta b').every((name) => name === '완주'));
   searched = [];
-  const changwon = await open(pathOf({ q: '유기견', region: '창원' }));
+  const jeonbuk = await open(pathOf({ q: '유기견', region: '전북' }));
   assert.equal(searched.length, 0);
-  assert.deepEqual(textsOf(changwon, '#ordinances h2 a'), ['창원시 동물보호 조례']);
-  assert.match(changwon.querySelector('#minutes').textContent, /창원 회의록은 없습니다/);
-  assert.deepEqual((await api({ q: '유기견', region: '창원' })).minutes, { unavailable: 'region' });
+  assert.deepEqual(textsOf(jeonbuk, '#ordinances h2 a'), ['전북특별자치도 동물보호 조례']);
+  assert.match(jeonbuk.querySelector('#minutes').textContent, /전북 회의록은 없습니다/);
+  assert.deepEqual((await api({ q: '유기견', region: '전북' })).minutes, { unavailable: 'region' });
 });
 
 test('조례가 많으면 전체 탭에서는 10건만 보이고 나머지는 조례 탭에서 모두 본다', async () => {
@@ -198,8 +198,8 @@ test('조례가 없어도 회의록 결과를 보여주고, 봇도 그렇게 답
 
 // --- 검색 품질 ---
 test('이름이 검색어와 똑같은 조례, 이름에 검색어가 있는 조례, 관련 용어로 맞은 조례 순서다', async () => {
-  seed(['전주시 도로점용 및 주정차 조례', JEONJU, '20260901'], ['전주시 불법주차 신고 포상 조례', JEONJU, '20260801'], ['전주시 불법주차 조례', JEONJU, '20100101'], ['창원시 불법주차 조례', CHANGWON, '20090101']);
-  const expected = ['전주시 불법주차 조례', '창원시 불법주차 조례', '전주시 불법주차 신고 포상 조례', '전주시 도로점용 및 주정차 조례'];
+  seed(['전주시 도로점용 및 주정차 조례', JEONJU, '20260901'], ['전주시 불법주차 신고 포상 조례', JEONJU, '20260801'], ['전주시 불법주차 조례', JEONJU, '20100101'], ['완주군 불법주차 조례', WANJU, '20090101']);
+  const expected = ['전주시 불법주차 조례', '완주군 불법주차 조례','전주시 불법주차 신고 포상 조례', '전주시 도로점용 및 주정차 조례'];
   for (const q of ['불법주차', '불법주차 조례']) assert.deepEqual((await api({ q, type: 'ordinance' })).items.map(({ title }) => title), expected, q);
 });
 
@@ -209,7 +209,7 @@ const foundBy = async (q) => (await api({ q, type: 'ordinance' })).items.map(({ 
 test('새로 넣은 생활어로 실제 조례를 찾는다', async () => {
   const cases = {
     전기차: '전주시 환경친화적 자동차의 보급 촉진 및 이용 활성화에 관한 조례', 휠체어: '전주시 교통약자의 이동편의 증진을 위한 조례', 물난리: '완주군 침수방지시설 설치 지원 조례',
-    공영주차장: '전주시 주차장 조례', 무더위: '완주군 폭염 피해 예방 조례', CCTV: '완주군 영상정보처리기기 설치 및 통합관제센터 운영 조례', 싱글맘: '창원시 한부모가족 지원 조례',
+    공영주차장: '전주시 주차장 조례', 무더위: '완주군 폭염 피해 예방 조례', CCTV: '완주군 영상정보처리기기 설치 및 통합관제센터 운영 조례', 싱글맘: '완주군 한부모가족 지원 조례',
     헬스장: '전주시 체육시설 관리운영 조례', 독감주사: '전주시 선택예방접종 지원 조례', 재래시장: '전주시 전통시장 및 상점가 육성을 위한 조례', 트랙터: '완주군 농기계임대사업소 설치 및 운영 조례',
     우울증: '전주시 자살예방 및 생명존중문화 조성을 위한 조례', 불꽃놀이: '완주군 축제 육성 및 운영에 관한 조례', 자취생: '전주시 1인가구 사회적 고립 및 고독사 예방 조례', 택시비: '전주시 택시산업 발전 지원 조례',
   };

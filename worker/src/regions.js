@@ -4,8 +4,6 @@
 export const REGIONS = [
   { name: '전북', label: '전북', orgNames: ['전북특별자치도'] },
   { name: '전주', label: '전주', orgNames: ['전북특별자치도 전주시', '전주시'] },
-  { name: '경남', label: '경남', orgNames: ['경상남도'] },
-  { name: '창원', label: '창원', orgNames: ['경상남도 창원시', '창원시'] },
   { name: '완주', label: '완주', orgNames: ['전북특별자치도 완주군', '완주군'] },
 ];
 

@@ -167,11 +167,11 @@ test('모든 페이지의 상단에 메인, 최근 변경, 통합 검색, 회의
   }
 });
 
-test('소개는 5개 지역을 밝힌 한 줄 소개와 핵심 버튼으로 시작하고, 기술 설명은 접기 안에만 둔다', async () => {
+test('소개는 3개 지역을 밝힌 한 줄 소개와 핵심 버튼으로 시작하고, 기술 설명은 접기 안에만 둔다', async () => {
   const { document } = openPage(await page('/about'), get);
   const main = document.querySelector('main');
   assert.equal(main.querySelector('h1').textContent, '조례 알림 소개');
-  for (const region of ['전북', '전주', '경남', '창원', '완주']) assert.ok(main.querySelector('.lead').textContent.includes(region), region);
+  assert.match(main.querySelector('.lead').textContent, /^전북·전주·완주 3개 지역의 /);
   assert.deepEqual(main.querySelectorAll('.cta a').map((a) => [a.textContent, a.pathname]), [['최근 변경 보기', '/recent'], ['통합 검색', '/search'], ['텔레그램으로 알림 받기', '/jjOrdiance_bot']]);
   const folded = main.querySelectorAll('details').map((el) => el.textContent).join('');
   const technical = /크론|Worker|SQLite|sendMessage|monitor\(\)|200ms|Durable/;
@@ -212,7 +212,8 @@ test('지연 시간 안내와 지역 이름, 날짜 형식이 모든 페이지�
     const html = await page(path);
     assert.equal(html.split(DELAY_NOTE).length - 1, 1, path);
     assert.doesNotMatch(html, /도청|한 시간쯤|20260701/, path);
-    assert.ok(html.includes('전북·전주·경남·창원·완주'), path);
+    assert.ok(html.includes('전북·전주·완주'), path);
+    assert.doesNotMatch(html, /경남|경상남도|창원/, path);
   }
   assert.match(await page('/about'), /2026-07-01/);
 });
@@ -370,7 +371,7 @@ test('이유 이름은 제정이면 "왜 만들어졌나", 폐지면 "왜 폐지
 
 test('필터와 안내 문구는 만들어진 이유와 바뀐 이유를 함께 말한다', async () => {
   seed(PARKING);
-  for (const path of ['/recent', '/recent?why=1', `/recent?region=${encodeURIComponent('창원')}&why=1`]) {
+  for (const path of ['/recent', '/recent?why=1', `/recent?region=${encodeURIComponent('완주')}&why=1`]) {
     const { document } = openPage(await page(path), get);
     assert.match(document.querySelector('.why-filter').textContent, /“왜 만들어졌나·바뀌었나” 있는 조례만/, path);
     document.querySelectorAll('.changes').forEach((el) => { el.children = []; });
@@ -385,9 +386,9 @@ test('왜 바뀌었나 필터는 요약이 있을 수 있는 전체와 전주에
   const toggleOf = async (path) => openPage(await page(path), get).document.querySelector('.why-filter a');
   assert.equal(new URL((await toggleOf('/recent')).href).search, '?why=1');
   assert.equal(new URL((await toggleOf(at('전주'))).href).searchParams.get('region'), '전주');
-  assert.equal(await toggleOf(at('창원')), null);
+  assert.equal(await toggleOf(at('완주')), null);
   assert.equal(cardsOf(await page(at('전주', '&why=1'))).length, 1);
-  const empty = await page(at('창원', '&why=1'));
+  const empty = await page(at('완주', '&why=1'));
   assert.equal(cardsOf(empty).length, 0);
   assert.match(empty, /전주시 조례에만/);
 });
@@ -405,7 +406,7 @@ test('목록 아래에 지금 구간과 전체 건수를 적고, 보는 도중 �
   seed({ title: '방금 올라온 조례', promDate: '20270101' });
   listCache.clear();
   assert.equal(rangeOf(await page(nextOf(second))), '62–66 / 전체 66건');
-  assert.equal(rangeOf(await page('/recent?region=%EC%B0%BD%EC%9B%90')), undefined, '빈 목록에는 없다');
+  assert.equal(rangeOf(await page('/recent?region=%EC%99%84%EC%A3%BC')), undefined, '빈 목록에는 없다');
 });
 
 // --- 검색 결과 ---
@@ -428,7 +429,7 @@ test('검색 전과 결과가 없을 때 예시 검색어를 주고, 고른 지�
     assert.ok(chips.length >= 4, path);
     assert.ok(chips.some(([text, href]) => text === '유기견' && href === `https://worker.test${search('유기견')}`), path);
   }
-  const region = `region=${encodeURIComponent('창원')}`;
+  const region = `region=${encodeURIComponent('완주')}`;
   assert.ok((await chipsOf(`/search?${region}`)).every(([, href]) => href.endsWith(`&${region}`)));
   assert.deepEqual(await chipsOf(search('주차')), []);
 });
@@ -438,7 +439,7 @@ test('검색 범위는 한 줄만 보이고 나머지 제약은 접혀 있다', 
     const { document } = openPage(await page(path), get);
     const details = document.querySelector('details');
     assert.equal(details.querySelector('summary').textContent, '검색 범위와 유의사항');
-    for (const text of ['최대 50건', DELAY_NOTE, '폐지된 조례', '전북과 경남은']) assert.ok(details.textContent.includes(text), text);
+    for (const text of ['최대 50건', DELAY_NOTE, '폐지된 조례', '전북은 도에서']) assert.ok(details.textContent.includes(text), text);
     details.children = [];
     const visible = document.querySelector('main').textContent;
     assert.match(visible, /조례명에서 찾습니다/);

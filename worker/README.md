@@ -29,8 +29,8 @@ SQLite에 모든 상태를 저장하고, 크론 트리거가 매시 모니터링
 - `src/why.json` / `src/why.js` — 회의록을 근거로 미리 써 둔 "왜 만들어졌나·바뀌었나" 요약과 표시 규칙 (`ARCHITECTURE.md` 2.7).
   Worker는 LLM을 부르지 않는다. 고친 뒤에는 저장소 루트에서 `node scripts/reviewWhy.mjs`를 실행한다.
 - `src/lawApi.js`, `src/telegram.js` — 레거시 소스의 이식 (axios → fetch 외 로직 동일. 실시간 검색 함수는 없다).
-- `src/config.js` — watchList (레거시 `config.json`과 동일 필드). 전북·전주·경남·창원·완주. 경남·창원·완주는 `optIn`이라
-  기본 수신자에게 가지 않고 `/subscribe 창원`처럼 직접 구독한 사람에게만 간다. 전북·경남은 `orgName`으로 도 자체 조례만 다룬다.
+- `src/config.js` — watchList (레거시 `config.json`과 동일 필드). 전북·전주·완주. 완주는 `optIn`이라
+  기본 수신자에게 가지 않고 `/subscribe 완주`처럼 직접 구독한 사람에게만 간다. 전북은 `orgName`으로 도 자체 조례만 다룬다.
 - `src/members.json` / `src/members.js` — 전주시의회 의원 36명 프로필(정당·선거구·소속위원회 등) +
   이름/지역구 검색 헬퍼. `scripts/scrapeMembers.mjs`로 로컬 생성(아래 참고).
 - `src/speeches.json` / `src/speeches.js` — 의원별 최근 5분자유발언 목록(최대 5건, 최신순) + 조회
@@ -102,10 +102,9 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 
 자동 테스트는 모두 가짜 API로 돌았다. 아래는 실제 환경에서 확인해야 한다.
 
-1. **지역 코드**: 법제처 API에서 `org=6480000`과 `org=6480000&sborg=5670000`이 각각 경상남도·창원시 조례를
-   반환하는지, `totalCnt`가 상식적인 수인지 확인한다. 코드가 틀려 0건이 와도 오류 없이 기준선이 완료된다.
-   전주(`sborg=4641000`)와 완주(`sborg=4721000`)는 아래 "시군 코드 확인"을 따른다. 결과가 이상한 시군은 조례명 검색
-   (`sborg` 대신 `query: '창원시'`)으로 바꾼다. 이름에 시군 이름이 없는 조례는 놓치지만 알림이 끊기지는 않는다.
+1. **지역 코드**: 법제처 API에서 `org=6540000`이 전북 조례를 반환하는지, `totalCnt`가 상식적인 수인지 확인한다.
+   코드가 틀려 0건이 와도 오류 없이 기준선이 완료된다. 전주(`sborg=4641000`)와 완주(`sborg=4721000`)는 아래 "시군 코드 확인"을 따른다. 결과가 이상한 시군은 조례명 검색
+   (`sborg` 대신 `query: '완주군'`)으로 바꾼다. 이름에 시군 이름이 없는 조례는 놓치지만 알림이 끊기지는 않는다.
 2. **리다이렉트**: `https://www.law.go.kr/DRF/...`가 다른 주소로 리다이렉트되는지 확인한다. Cloudflare는
    리다이렉트도 외부 요청으로 세지만 예산 집계에는 잡히지 않는다. 리다이렉트된다면 최종 주소를 직접 호출하도록
    고치거나 `MAX_EXTERNAL_REQUESTS`를 20 정도로 낮춘다.
@@ -114,7 +113,8 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
    `LIST_MAX_PAGES`를 3 정도로 낮춘다.
 
 배포 후에는 `GET /status`에서 `scan`(항목별 진행 페이지), `baselines`(완료 시각), `lastRun.requests`(사용한 요청 수)를
-보고, 기준선이 끝나면 `trackedOrdinances`가 다섯 항목의 `totalCnt` 합과 비슷한지 확인한다.
+보고, 기준선이 끝나면 `trackedOrdinances`가 세 항목의 `totalCnt` 합과 비슷한지 확인한다.
+이 값과 `subscriptions`는 저장된 행을 모두 세므로, 감시 목록에서 뺀 항목(`ARCHITECTURE.md` 2.16)의 기록이 남아 있으면 그만큼 크다.
 
 **시군 코드 확인** (전주 `4641000`, 완주 `4721000`은 법제처 API로 확인하지 않은 값이다). 코드가 틀리면 전주 알림이 오류 없이 끊기므로
 배포 직후 `POST /admin/run-monitor`를 한 번 실행하고 본다:
@@ -174,7 +174,7 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 3. 봇에서 `/search 유기견`을 보내 구독 지역 조례가 먼저 나오고, 회의록 발언과 "웹에서 조례와 회의록 모두 보기" 링크가 열리는지 본다.
 4. `npx wrangler tail`의 `[Search]` 줄에 건수만 있는지 본다.
 5. 배포 직후 하루는 대시보드에서 Durable Objects 행 쓰기가 Free 한도 안인지 본다. 인덱스를 만들 때 `trackedOrdinances`만큼, 제목을
-   채울 때 다섯 지역 조례 1건당 5행 안팎(추정)을 한 번 쓴다.
+   채울 때 세 지역 조례 1건당 5행 안팎(추정)을 한 번 쓴다.
 
 회의록 탭은 배포 후 이렇게 확인한다:
 
@@ -219,7 +219,7 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 같은 알림이 두 통씩 오면 `lastRun`의 `alertsSent` ÷ (`changes` − `pendingChanges`)를 본다. 2 안팎이면 수신 대상이 두 곳이다.
 `TELEGRAM_CHAT_ID`의 목록과, 각 대화방에서 `/subscribe`를 보내면 나오는 ✅ 표시(구독)를 비교해 한쪽을 뺀다.
 
-**기관명 필터(`orgName`) 배포 후 확인**: 전북·경남 대기열의 시군 조례는 그 항목의 첫 페이지 조회가 성공한 첫 실행에서 보내지 않고
+**기관명 필터(`orgName`) 배포 후 확인**: 전북 대기열의 시군 조례는 그 항목의 첫 페이지 조회가 성공한 첫 실행에서 보내지 않고
 정리되므로 `/admin/skip-pending`이 필요 없다. `lastRun.outOfScopeCleared`가 정리한 건수다. `lastRun.orgNameUnmatched`에 항목이 있으면
 최신 100건에 그 기관의 조례가 하나도 없다는 뜻이다. 계속되면 `/api/recent`의 `orgName`과 비교해 설정한 이름이 맞는지 확인한다.
 
@@ -247,7 +247,7 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 | `GET /` | 없음 | 메인 (HTML, 5분 캐시). 검색창, 최근 변경 10건, 지역별 `/recent` 링크 |
 | `GET /about` | 없음 | 소개 페이지 (HTML). 동작 원리와 기술 설명은 접혀 있다 |
 | `GET /how`, `GET /how/` | 없음 | `/about`으로 리다이렉트 (301, 예전 주소 호환) |
-| `GET /recent` | 없음 | 최근 변경된 조례 목록 (HTML, 공포일자 최신순 30건씩, 5분 캐시). `?region=전북\|전주\|경남\|창원\|완주`, 없으면 전체. `?why=1`이면 이유 요약이 있는 조례만. `?cursor=`는 다음 페이지 위치(잘못된 값이면 첫 페이지). 전북·경남은 도 자체 조례만 |
+| `GET /recent` | 없음 | 최근 변경된 조례 목록 (HTML, 공포일자 최신순 30건씩, 5분 캐시). `?region=전북\|전주\|완주`, 없으면 전체. `?why=1`이면 이유 요약이 있는 조례만. `?cursor=`는 다음 페이지 위치(잘못된 값이면 첫 페이지). 전북은 도 자체 조례만 |
 | `GET /api/recent` | 없음 | 위 목록의 JSON. `region`·`cursor` 동일, 모르는 지역이나 잘못된 `cursor`는 400. `total`은 그 지역의 전체 건수, `nextCursor`는 다음 페이지용이며 마지막이면 `null`. `kind`: `new`(신규 감지) / `amended`(개정 감지) / `recent`(최근 공포, `detectedAt`은 `null`). 지역은 `orgName`으로 정하며 `regions`(원소 하나)와 화면 문구 `regionLabel`로 준다. 항목마다 상세 조회용 `id`와 `comparison: { status, articleCount }`가 있고 조문 전문은 없다. `meetings`는 관련 회의 배열(`meeting`·`date`·`billTitle`·`proposer`·`result`·`url`)로, 전주 외 지역이나 확실하지 않은 경우 빈 배열. `why`는 회의록 요약 `{ reasonFound, proposal, review }`로 문장마다 `text`와 `sources`(`speaker`·`meeting`·`date`·`url`)가 있고, 요약이 없으면 `null` |
 | `GET /api/recent/:id` | 없음 | 변경 한 건의 상세 JSON. `comparison.articles`에 조문별 `type`·`preview`·`before`·`after`. `status` 값은 `ARCHITECTURE.md` 2.5 참고. 없는 `id`는 404 |
 | `GET /recent/:id` | 없음 | 위 상세의 HTML (바뀐 조문, 원문 링크, 요약, 관련 회의). 공유용 주소. `?panel=1`이면 목록 카드 안에 펼칠 HTML 조각만 준다 |

@@ -1,7 +1,7 @@
 // Watch list, ported from the legacy bot's config.json.
 // Same field meanings: { name, region?, org, orgName?, sborg?, query?, knd?, display?, chatIds?, optIn? }
 // `name`은 저장된 상태와 구독의 키이므로 바꾸지 말 것 (바꾸면 새 항목으로 취급된다).
-// `region`은 `/subscribe 창원`처럼 지역 이름으로 구독할 때 쓴다.
+// `region`은 `/subscribe 완주`처럼 지역 이름으로 구독할 때 쓴다.
 // `optIn: true`인 항목은 기본 수신자(TELEGRAM_CHAT_ID)에게 보내지 않고, 직접 구독한 사람에게만 보낸다.
 // `orgName`: 지자체기관명이 이 값과 같은 조례만 다룬다. `org`(도 코드)만으로는 관할 시군 조례까지 오므로 도 항목에 꼭 둔다.
 
@@ -30,25 +30,8 @@ export default {
       knd: '30001',
       display: 50,
     },
-    {
-      name: '경상남도 전체 조례',
-      region: '경남',
-      org: '6480000',
-      orgName: '경상남도',
-      knd: '30001',
-      display: 50,
-      optIn: true,
-    },
-    {
-      name: '창원시 전체 조례',
-      region: '창원',
-      org: '6480000',
-      sborg: '5670000',
-      knd: '30001',
-      display: 50,
-      optIn: true,
-    },
     // 새 지역은 맨 뒤에 넣는다. `/subscribe 번호`의 번호가 이 순서다. /recent에 보이려면 regions.js에도 추가한다.
+    // 항목을 빼도 저장된 상태와 구독은 남지만, 여기에 없는 항목의 기록은 읽지 않는다 (ARCHITECTURE.md 2.16).
     {
       name: '완주군 전체 조례',
       region: '완주',

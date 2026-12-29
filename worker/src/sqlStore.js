@@ -1,4 +1,4 @@
-import { orgKey } from './regions.js';
+import { REGIONS, orgKey } from './regions.js';
 
 /**
  * runMonitor()용 Durable Object SQLite 저장소.
@@ -235,16 +235,17 @@ export function createSqlStore(sql) {
                      AND (prom_date, ordinance_key, prom_key) >= (${promDate}, ${ordinanceKey}, ${promKey}))`[0].n;
     },
     /**
-     * /recent 전체 건수. 테이블 전체를 읽으므로 count()의 결과를 저장해 두고, 새 기록이 생겼거나 clearChangeTotals() 뒤에만 다시 센다.
+     * /recent 전체 건수. 테이블 전체를 읽으므로 count()의 결과를 저장해 두고, 새 기록이 생겼거나 보여줄 지역이 바뀌었거나 clearChangeTotals() 뒤에만 다시 센다.
      * @param {(rows: { ordinanceKey: string, promKey: string, orgName: string }[]) => Object} count
      */
     getChangeTotals(count) {
       const lastRow = sql`SELECT MAX(rowid) AS id FROM ordinance_changes`[0]?.id ?? 0;
+      const regions = REGIONS.map(({ name }) => name).join();
       const saved = JSON.parse(sql`SELECT value FROM meta WHERE key = 'change_totals'`[0]?.value ?? 'null');
-      if (saved?.lastRow === lastRow) return saved.totals;
+      if (saved?.lastRow === lastRow && saved.regions === regions) return saved.totals;
       const totals = count(sql`SELECT DISTINCT ordinance_key, prom_key, org_name FROM ordinance_changes`
         .map((r) => ({ ordinanceKey: r.ordinance_key, promKey: r.prom_key, orgName: r.org_name })));
-      sql`INSERT OR REPLACE INTO meta (key, value) VALUES ('change_totals', ${JSON.stringify({ lastRow, totals })})`;
+      sql`INSERT OR REPLACE INTO meta (key, value) VALUES ('change_totals', ${JSON.stringify({ lastRow, regions, totals })})`;
       return totals;
     },
     clearChangeTotals() {

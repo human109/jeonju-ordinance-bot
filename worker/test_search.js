@@ -29,7 +29,7 @@ globalThis.fetch = async (input, init) => {
   return Response.json({ ok: true });
 };
 
-const [JB, JJ, GN, CW] = ['전북특별자치도 전체 조례', '전주시 전체 조례', '경상남도 전체 조례', '창원시 전체 조례'];
+const [JB, JJ, WJ, GN, CW] = ['전북특별자치도 전체 조례', '전주시 전체 조례', '완주군 전체 조례', '경상남도 전체 조례', '창원시 전체 조례']; // GN, CW는 서비스에서 뺀 항목의 옛 기록
 const [JEONBUK, JEONJU, WANJU, GYEONGNAM, CHANGWON] = ['전북특별자치도', '전북특별자치도 전주시', '전북특별자치도 완주군', '경상남도', '경상남도 창원시'];
 
 let env;
@@ -117,21 +117,23 @@ test('제목이 아직 비어 있으면 변경 기록의 제목을 쓰고, 붙�
 });
 
 // --- 범위와 필터 ---
-test('감시 5개 지역만 찾고 지역 필터를 지킨다', async () => {
+test('감시 3개 지역만 찾고 지역 필터를 지키며, 삭제한 지역의 옛 기록은 나오지 않는다', async () => {
   seed(JB, { title: '청년 지원 조례', orgName: JEONBUK }, { title: '군산시 청년 조례', orgName: '전북특별자치도 군산시' }, { title: '완주군 청년 조례', orgName: WANJU });
   seed(GN, { title: '경상남도 청년 조례', orgName: GYEONGNAM });
   seed(CW, { title: '창원시 청년 조례', orgName: CHANGWON });
   const all = await api('청년');
-  assert.deepEqual(all.items.map((i) => i.region).sort(), ['경남', '완주', '전북', '창원']);
+  assert.deepEqual(all.items.map((i) => i.region).sort(), ['완주', '전북']);
   assert.deepEqual(titles(await api('청년', '완주')), ['완주군 청년 조례']);
   assert.match(await page(path('청년', '완주')), /aria-current="page">완주</);
-  assert.equal((await get(`/api${path('청년', '부산')}`)).status, 400);
-  assert.match(await page(path('청년', '부산')), /aria-current="page">전체</);
+  for (const region of ['부산', '창원', '경남']) {
+    assert.equal((await get(`/api${path('청년', region)}`)).status, 400, region);
+    assert.match(await page(path('청년', region)), /aria-current="page">전체</, region);
+  }
 });
 
 test('낱말을 모두 만족해야 하고, 띄어쓰기와 가운뎃점은 가리지 않으며, 지역 이름을 섞어 쓸 수 있다', async () => {
   seed(JJ, { title: '전주시 재난관리기금 운용·관리 조례' }, { title: '한옥마을 주차장 조례' });
-  seed(CW, { title: '창원시 주차장 조례', orgName: CHANGWON });
+  seed(WJ, { title: '완주군 주차장 조례', orgName: WANJU });
   assert.deepEqual(titles(await api('재난관리 기금')), ['전주시 재난관리기금 운용·관리 조례']);
   assert.deepEqual(titles(await api('운용ㆍ관리')), ['전주시 재난관리기금 운용·관리 조례']);
   assert.deepEqual(titles(await api('전주 주차장')), ['한옥마을 주차장 조례']);
@@ -338,12 +340,13 @@ test('같은 변경이 두 조례 키로 기록됐어도 이력에는 한 번만
 test('검색 범위와 한계를 알린다', async () => {
   for (const p of ['/search', path('주차장')]) {
     const html = await page(p);
-    for (const text of ['전북', '전주', '완주', '경남', '창원', '조례명', '본문']) assert.ok(html.includes(text), text);
+    for (const text of ['전북', '전주', '완주', '조례명', '본문']) assert.ok(html.includes(text), text);
+    assert.doesNotMatch(html, /경남|창원/);
   }
 });
 
 test('0건이면 전체 지역 재검색, 결과가 있는 상위어, 필터 초기화, 법제처 안내를 준다', async () => {
-  seed(CW, { title: '창원시 유기동물 보호 조례', orgName: CHANGWON });
+  seed(WJ, { title: '완주군 유기동물 보호 조례', orgName: WANJU });
   seed(JJ, { title: '전주시 동물원 조례' });
   const body = await api('유기견', '전주');
   assert.deepEqual([body.total, body.totalAllRegions, body.hints], [0, 1, [{ term: '동물', total: 1 }]]);
@@ -371,15 +374,15 @@ test('검색어와 조례명을 이스케이프한다', async () => {
 });
 
 test('/recent 위의 검색창은 고른 지역을 유지해 /search로 보내고, 메인에서도 검색으로 간다', async () => {
-  const html = await page(`/recent?region=${encodeURIComponent('창원')}`);
+  const html = await page(`/recent?region=${encodeURIComponent('완주')}`);
   const form = /<form[^>]*action="\/search"[^>]*>[^]*?<\/form>/.exec(html)[0];
   assert.match(form, /method="get"/);
   assert.match(form, /name="q"[^>]*minlength="2"/);
-  assert.match(form, /name="region" value="창원"/);
+  assert.match(form, /name="region" value="완주"/);
   assert.ok(html.indexOf('<form') < html.indexOf('aria-label="지역 선택"'));
   assert.doesNotMatch(await page('/recent'), /name="region"/);
   assert.match(await page('/'), /href="\/search"/);
-  const search = await page(path('주차장', '창원'));
+  const search = await page(path('주차장', '완주'));
   assert.match(search, /name="q"[^>]*value="주차장"/);
   assert.ok(search.includes(`href="${path('주차장', '전주').replace('&', '&amp;')}"`), '지역을 바꿔도 검색어를 유지한다');
 });
@@ -387,16 +390,16 @@ test('/recent 위의 검색창은 고른 지역을 유지해 /search로 보내�
 // --- 봇 ---
 test('봇: 구독 지역을 먼저, 5건까지, 웹 전체 보기 링크와 함께 보낸다', async () => {
   seed(JJ, ...Array.from({ length: 6 }, (_, i) => ({ title: `전주시 청년 조례 ${i}`, promDate: '20260601' })));
-  seed(CW, { title: '창원시 청년 지원 조례', orgName: CHANGWON, promDate: '20200101' });
-  await bot(7, '/subscribe 창원');
+  seed(WJ, { title: '완주군 청년 지원 조례', orgName: WANJU, promDate: '20200101' });
+  await bot(7, '/subscribe 완주');
   await bot(7, '/search 청년');
   const { text } = sent.at(-1);
-  assert.ok(text.indexOf('창원시 청년 지원 조례') < text.indexOf('전주시 청년 조례'));
+  assert.ok(text.indexOf('완주군 청년 지원 조례') < text.indexOf('전주시 청년 조례'));
   assert.equal(text.match(/^\d+\. /gm).length, 5);
   assert.match(text, /전체 7건/);
   assert.ok(text.includes(`href="https://worker.test${path('청년')}"`));
   await bot(8, '/검색 청년');
-  assert.doesNotMatch(sent.at(-1).text, /창원시 청년/, '구독이 없으면 최신순');
+  assert.doesNotMatch(sent.at(-1).text, /완주군 청년/, '구독이 없으면 최신순');
 });
 
 test('봇: 짧은 검색어와 0건은 안내하고, 0건이면 웹 링크도 준다', async () => {

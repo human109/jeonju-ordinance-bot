@@ -7,7 +7,7 @@ import { renderHead } from './seo.js';
 
 /** 지역 이름을 나열할 때는 어디서나 이 표기를 쓴다. */
 export const REGION_NAMES = REGIONS.map(({ label }) => label).join('·');
-export const REGION_NOTE = '전북과 경남은 도에서 만든 조례이고, 시군 조례는 전주·창원·완주만 있습니다.';
+export const REGION_NOTE = '전북은 도에서 만든 조례이고, 시군 조례는 전주·완주만 있습니다.';
 /** 지연 시간 안내. 수집(크론 주기)과 웹 반영(cache.js)은 기준이 다르므로 나눠 적는다. */
 export const DELAY_NOTE = '법제처에 올라온 조례를 수집하는 데 최대 약 1시간, 수집한 내용이 웹에 보이는 데 최대 5분 걸립니다.';
 

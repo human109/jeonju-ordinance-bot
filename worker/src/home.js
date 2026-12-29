@@ -111,7 +111,7 @@ export function renderHomePage({ recent = null, botName } = {}) {
   const botButton = renderBotButton(botName);
   return renderPage({
     title: '조례 알림 - 우리 지역 조례가 바뀌면 알려드립니다',
-    description: '전북·전주·완주·경남·창원 조례 변경을 매시간 확인해 바뀐 조문과 이유를 보여줍니다.',
+    description: '전북·전주·완주 조례 변경을 매시간 확인해 바뀐 조문과 이유를 보여줍니다.',
     path: '/',
     jsonLd: [siteLd(SITE_DESCRIPTION)],
     section: '/',

@@ -73,7 +73,7 @@ const region = (name) => encodeURIComponent(name);
 // --- 제목, 설명, canonical, 공유 카드 ---
 test('색인할 페이지는 저마다 다른 제목과 설명, 정식 주소, 공유 카드를 갖는다', async () => {
   seed(PARKING);
-  const paths = ['/', '/about', '/recent', `/recent?region=${region('전주')}`, `/recent?region=${region('창원')}`, detailPath(PARKING), '/search', '/minutes',
+  const paths = ['/', '/about', '/recent', `/recent?region=${region('전주')}`, `/recent?region=${region('완주')}`, detailPath(PARKING), '/search', '/minutes',
     `/minutes?region=${region('완주')}`, `/minutes/${committee.id}`, `/minutes/${plenary.id}`];
   const seen = { title: new Set(), description: new Set() };
   for (const path of paths) {
@@ -239,6 +239,14 @@ test('회의 페이지는 언제 열렸고 안건이 무엇인지 문장으로 �
 });
 
 // --- robots.txt, sitemap.xml, llms.txt ---
+test('서비스에서 뺀 지역은 sitemap.xml과 llms.txt에 나오지 않는다', async () => {
+  seed({ title: '창원시 조례', promDate: '20260101', orgName: '경상남도 창원시' });
+  const [sitemap, llms] = [await page('/sitemap.xml'), await page('/llms.txt')];
+  assert.doesNotMatch(decodeURIComponent(sitemap), /경남|창원/);
+  assert.ok(!sitemap.includes('/recent/'), '옛 기록의 상세도 넣지 않는다');
+  assert.doesNotMatch(decodeURIComponent(llms), /경남|경상남도|창원/);
+});
+
 test('robots.txt는 페이지를 열어 두고 API, 관리자, 검색 자료는 막으며 sitemap을 알린다', async () => {
   const res = await get('/robots.txt');
   assert.match(res.headers.get('content-type'), /^text\/plain/);
