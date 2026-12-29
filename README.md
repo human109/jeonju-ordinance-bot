@@ -13,7 +13,7 @@
   - `/subscribe`(`/구독`) [번호|지역|all]: 지역별 알림 구독 (예: `/subscribe 창원`)
   - `/unsubscribe`(`/구독취소`) [번호|지역|all]: 구독 취소
 - **첫 실행 보호**: 감시 항목마다 처음에는 현재 조례를 기준선으로만 저장하고 알림은 보내지 않습니다. 나중에 추가한 항목도 같습니다.
-- **회의록 아카이브**: 전주시의회 회의록을 `minutes/`에 마크다운으로 저장합니다.
+- **회의록 아카이브**: 전주시의회와 완주군의회 회의록을 `minutes/`에 마크다운으로 저장합니다. 웹의 회의록 탭(`/minutes`)에서 안건과 발언을 검색할 수 있습니다.
 - **Cloudflare Workers 버전**(`worker/`): 같은 봇을 서버리스로 운영하는 버전입니다. 의원 프로필 조회(`/의원`)도 지원합니다.
 
 ## 구성
@@ -137,6 +137,8 @@ node scripts/scrapeWanjuMinutes.mjs                   # 완주군: 제9대부터
 node scripts/extractBills.mjs   # worker/src/bills.json 갱신 (잊으면 npm test가 실패합니다)
 node scripts/reviewWhy.mjs      # "왜 바뀌었나" 요약의 근거를 대조하고 WHY_REVIEW.md 갱신, 요약이 없는 안건 표시
 ```
+
+웹의 회의록 탭 자료까지 함께 다시 만들려면 `npm run minutes:build`를 씁니다. 매주 새 회의록을 반영하는 순서는 [ARCHITECTURE.md 2.12](ARCHITECTURE.md)에 있습니다.
 
 `/recent`에 보이는 "왜 바뀌었나" 요약은 회의록을 읽고 미리 써 둔 `worker/src/why.json`입니다. 새 요약을 추가하고 검수하는 절차는 [ARCHITECTURE.md 2.7](ARCHITECTURE.md)에 있습니다.
 

@@ -6,7 +6,7 @@ SQLite에 모든 상태를 저장하고, 크론 트리거가 매시 모니터링
 
 ## 구조
 
-- `src/index.js` — Worker 진입점. HTTP 라우팅(`/`, `/recent`, `/search`, `/api/*`, `/status`, `/telegram`, `/admin/*`) + 크론 `scheduled` 핸들러.
+- `src/index.js` — Worker 진입점. HTTP 라우팅(`/`, `/recent`, `/search`, `/minutes`, `/api/*`, `/status`, `/telegram`, `/admin/*`) + 크론 `scheduled` 핸들러.
 - `src/councilAgent.js` — 에이전트 본체. `monitor()`(조례 변경 감지·알림), `handleTelegramUpdate()`
   (`/search`·`/subscribe`·`/unsubscribe`·`/member`(`/의원`) 명령), `importLegacyState()`(기존 JSON
   상태 이관), `getStatus()`.
@@ -16,10 +16,12 @@ SQLite에 모든 상태를 저장하고, 크론 트리거가 매시 모니터링
 - `src/layout.js` — 모든 페이지의 공통 틀: 색·글꼴, 상단 메뉴, 검색창, 지연 안내 문구, 404 페이지. `src/guide.js`는 소개 페이지(`/`).
 - `src/articleText.js` — 조문 전문의 항·호·목 줄바꿈과 바뀐 말 강조(보여줄 때만 적용, 저장된 본문은 그대로).
 - `src/config.js` — 감시 목록과 `TELEGRAM_BOT_NAME`. 봇 이름(@ 없이)을 넣으면 소개와 최근 변경에 "텔레그램으로 알림 받기" 버튼이 나오고, 비어 있으면 숨긴다.
-- `src/expand.js` — `/recent`, `/search` 카드를 페이지 이동 없이 펼치고 🔗로 상세 주소를 복사하는 브라우저 스크립트 (`ARCHITECTURE.md` 2.10).
+- `src/expand.js` — `/recent`, `/search`, `/minutes` 카드를 페이지 이동 없이 펼치고 🔗로 상세 주소를 복사하는 브라우저 스크립트 (`ARCHITECTURE.md` 2.10).
 - `src/regions.js` — `/recent`에 보여줄 지역과 기관명 매핑(화면 전용, 알림 설정과 별개).
-- `src/cache.js` — `/recent`, `/search` 계열의 5분 메모리 캐시.
+- `src/cache.js` — `/recent`, `/search`, `/minutes` 계열의 5분 메모리 캐시.
 - `src/search.js` / `src/searchPage.js` — 저장된 조례명 검색(웹·API·봇 공용)과 `/search` 페이지 (`ARCHITECTURE.md` 2.9).
+- `src/minutesSearch.js` / `src/minutesPage.js` / `src/minutesLinks.js` / `src/minutesText.js` — 회의록 탭(`/minutes`)의 목록·검색, 화면, 조례 연결, 색인 글자 규칙
+  (`ARCHITECTURE.md` 2.12). 자료(`assets/minutes-data/`, 약 180MB)는 커밋하지 않고 `wrangler deploy`와 `wrangler dev`가 직전에 `../minutes/`에서 만든다(약 30초).
 - `src/searchTerms.json` — 생활어 사전(예: 유기견 → 동물보호·유기동물). 낱말을 더하면 `test_search.js`가 형식을 검사한다.
 - `src/bills.json` / `src/bills.js` — 전주시의회 회의록의 조례 안건 정보와, 공포된 조례에 관련 회의를 잇는 규칙
   (`ARCHITECTURE.md` 2.6). JSON은 저장소 루트에서 `node scripts/extractBills.mjs`로 만든다.
@@ -172,6 +174,12 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 5. 배포 직후 하루는 대시보드에서 Durable Objects 행 쓰기가 Free 한도 안인지 본다. 인덱스를 만들 때 `trackedOrdinances`만큼, 제목을
    채울 때 다섯 지역 조례 1건당 5행 안팎(추정)을 한 번 쓴다.
 
+회의록 탭은 배포 후 이렇게 확인한다:
+
+1. 첫 배포는 정적 자산 약 7,300개를 올리므로 평소보다 오래 걸린다. 출력에 자산 업로드 오류가 없는지 본다.
+2. `/minutes?q=유기견`에 발언이 나오고 카드를 펼치면 발언 전체가 보이는지 본다. "회의록을 불러오지 못했습니다"가 나오면 `npx wrangler tail`의 `[Minutes]` 줄을 본다.
+3. 대시보드에서 CPU 시간 초과(1102)가 없는지, Durable Objects 사용량(요청, GB-초)이 Free 한도 안인지 본다.
+
 배포 후 1회 설정:
 
 1. **기존 상태 이관** (재베이스라인 없이 이어받기, 구독자 유지):
@@ -241,6 +249,8 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 | `GET /api/recent/:id` | 없음 | 변경 한 건의 상세 JSON. `comparison.articles`에 조문별 `type`·`preview`·`before`·`after`. `status` 값은 `ARCHITECTURE.md` 2.5 참고. 없는 `id`는 404 |
 | `GET /recent/:id` | 없음 | 위 상세의 HTML (바뀐 조문, 원문 링크, 요약, 관련 회의). 공유용 주소. `?panel=1`이면 목록 카드 안에 펼칠 HTML 조각만 준다 |
 | `GET /search` | 없음 | 조례명 검색 페이지 (HTML, 5분 캐시). `?q=`는 2~50자, `?region=`은 `/recent`와 동일 |
+| `GET /minutes` | 없음 | 회의록 목록과 검색 (HTML). `?q=` 2~50자, `?region=전주\|완주`, `?kind=agenda\|speaker\|speech`, `?page=` |
+| `GET /minutes/:id` | 없음 | 회의의 안건 목록(`<회의 id>`), 안건이나 발언 하나(`<회의 id>-<번호>`). `?panel=1`이면 카드 안에 펼칠 조각 |
 | `GET /api/search` | 없음 | 위 검색의 JSON. 검색어가 짧거나 길거나 모르는 지역이면 400. `total`(전체 건수), `limit`(50), `items`(`title`·`titlePending`·`region`·`regionLabel`·`promDate`·`url`·`match`: `title`/`related`·`history`), `relatedTerms`(함께 찾은 용어), 0건일 때 `totalAllRegions`와 `hints`. `history`는 `/recent/:id`로 이어지는 변경 최대 5건이며 `why`와 `meetings`(건수)는 있을 때만 값이 있다 |
 | `GET /status` | 없음 | 상태 요약 (베이스라인 여부, 마지막 실행, 카운트) |
 | `POST /telegram` | 텔레그램 `secret_token` 헤더 | 웹훅 수신 |
