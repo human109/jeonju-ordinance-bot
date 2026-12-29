@@ -180,7 +180,7 @@ test('소개는 5개 지역을 밝힌 한 줄 소개와 핵심 버튼으로 시�
 });
 
 test('봇 이름이 비어 있거나 잘못되면 텔레그램 버튼을 숨기고, 넣으면 소개와 최근 변경에 보인다', () => {
-  assert.equal(TELEGRAM_BOT_NAME, '', '운영자가 알려 주기 전에는 비워 둔다');
+  assert.equal(TELEGRAM_BOT_NAME, 'jjOrdiance_bot', '운영자가 알려 준 봇 이름');
   assert.deepEqual(['', undefined, 'a b', '"><script>', 'https://t.me/x'].map(telegramBotUrl), ['', '', '', '', '']);
   assert.equal(telegramBotUrl('@Example_bot'), 'https://t.me/Example_bot');
   for (const render of [renderHomePage, recentPageWith]) {
