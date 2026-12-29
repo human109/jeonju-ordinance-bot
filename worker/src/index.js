@@ -93,7 +93,7 @@ export default {
       return Response.redirect(`${url.origin}/`, 301);
     }
 
-    // 최근 변경된 조례 (?region=전북|전주|경남|창원|완주, 없으면 전체. ?why=1이면 "왜 바뀌었나"가 있는 것만. ?cursor=는 앞 페이지의 nextCursor)
+    // 최근 변경된 조례 (?region=전북|전주|경남|창원|완주, 없으면 전체. ?why=1이면 이유 요약이 있는 것만. ?cursor=는 앞 페이지의 nextCursor)
     if (/^\/(api\/)?recent\/?$/.test(url.pathname) && request.method === 'GET') {
       const isApi = url.pathname.startsWith('/api/');
       const regions = REGIONS.map(({ name }) => name);

@@ -61,6 +61,19 @@ export function defineReliabilityTests(h) {
     assert.match(world.sent[0].text, /신규 제정/);
   });
 
+  test('알림 제목은 법제처 구분에 맞춰 전부개정과 폐지를 구별하고, 폐지를 신규나 개정이라고 하지 않는다', async () => {
+    h.setWatchList([ITEM]);
+    world.list['1'] = [ord({ serial: '1' }), ord({ serial: '2' })];
+    await h.run();
+    world.list['1'] = [
+      ord({ serial: '1', no: '9', revision: '전부개정' }), ord({ serial: '2', no: '9', revision: '폐지' }), ord({ serial: '3', revision: '폐지' }),
+      ord({ serial: '4', revision: '제정' }), ord({ serial: '5', revision: '일부개정' }),
+    ];
+    await h.run();
+    const labels = Object.fromEntries(world.sent.map(({ text }) => [/조례명<\/b>: (.*)/.exec(text)[1], /<b>\[(.*?)\]/.exec(text)[1]]));
+    assert.deepEqual(labels, { '조례 1': '✏️ 전부개정', '조례 2': '🗑️ 폐지', '조례 3': '🗑️ 폐지', '조례 4': '🆕 신규 제정', '조례 5': '✏️ 개정' });
+  });
+
   test('운영 중 추가한 감시 항목의 기존 조례는 알리지 않는다', async () => {
     h.setWatchList([ITEM]);
     world.list['1'] = [ord({ serial: '1' })];

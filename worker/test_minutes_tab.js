@@ -302,6 +302,21 @@ test('가결된 전주시 조례 안건은 "왜 바뀌었나"와 그 변경, 조
   assert.ok(search.querySelectorAll('.badge.why').length > 0);
 });
 
+test('제정 안건은 회의록 탭의 검색, 회의, 안건 화면에서 모두 "왜 만들어졌나"로 보여준다', async () => {
+  const { billMeetingsFor } = await import('./src/minutesLinks.js');
+  const [meeting, n, title] = parsed.flatMap((m) => m.agenda.map((a, i) => [m, i, a.title]))
+    .find(([m, , name]) => { const found = billMeetingsFor({ meeting: m, isAgenda: true, title: name }); return found?.why?.reasonFound && found.plenary.action === '제정'; });
+  const path = `/minutes/${meeting.id}-${n}`;
+  assert.equal((await open(path)).querySelector('#why h2').textContent, '왜 만들어졌나');
+  assert.ok((await open(`/minutes/${meeting.id}`)).querySelectorAll('.agenda a').find((a) => a.pathname === path).textContent.endsWith('✦ 왜 만들어졌나'));
+  const { items } = await searchAll(title.slice(0, 50), { kind: 'agenda' });
+  const { renderMinutesSearchPage } = await import('./src/minutesPage.js');
+  const result = { total: items.length, counts: { 전체: { agenda: 1, speaker: 0, speech: 0 } }, offset: 0, items: items.filter(({ id }) => id === `${meeting.id}-${n}`), hasMore: false, relatedTerms: [] };
+  const html = renderMinutesSearchPage({ q: title.slice(0, 50), region: '전체', result });
+  assert.match(html, /#why">왜 만들어졌나<\/a>/);
+  assert.match(html, /“왜 만들어졌나·바뀌었나” 요약/);
+});
+
 test('조례 기록이 없거나 읽지 못해도 요약과 회의록은 보여준다', async () => {
   const empty = await open(parkingPath());
   assert.ok(empty.querySelector('#why'));

@@ -9,6 +9,7 @@ import { termPattern } from './minutesText.js';
 import { DETAIL_CSS, FOLD_BUTTON, LIST_CSS, renderMeetings, renderRegionNav, renderShareLink, renderSourceLink, renderWhy } from './recent.js';
 import { ALL } from './regions.js';
 import { QUERY_ERRORS } from './searchPage.js';
+import { WHY_NAME, whyLabel } from './why.js';
 
 const MINUTES_CSS = `  mark { background: var(--amend-bg2); color: var(--text); font-weight: 700; border-radius: 3px; padding: 0 2px; }
   .snippet { margin: 0 0 8px; overflow-wrap: anywhere; }
@@ -73,7 +74,7 @@ const FOOTER = `<footer>
         <li>수집해 둔 전주시의회와 완주군의회 회의록에서 안건 제목, 발언자, 발언 내용을 찾습니다. 첨부 문서와 별도 보고 자료는 찾지 않습니다.</li>
         <li>회의록은 의회가 공개한 뒤 모아서 올리므로 최근 회의는 아직 없을 수 있습니다.</li>
         <li>검색 건수는 어림값이라 실제보다 조금 많을 수 있습니다. 화면에 나온 결과는 원문에서 한 번 더 확인한 것입니다.</li>
-        <li>“왜 바뀌었나” 요약과 조례 링크는 본회의에서 가결된 전주시 조례 안건 일부에만 있습니다.</li>
+        <li>${WHY_NAME} 요약과 조례 링크는 본회의에서 가결된 전주시 조례 안건 일부에만 있습니다.</li>
         <li>글자는 원문에서 자동으로 옮겼습니다. 인용할 때는 원문 회의록을 확인하세요.</li>
       </ul>
     </details>
@@ -109,7 +110,7 @@ function renderResult(doc, query) {
   const links = billMeetingsFor(doc);
   const badges = [
     matchedTerms.length > 0 && `<span class="note matched">관련 용어: ${matchedTerms.map(escapeHtml).join(', ')}</span>`,
-    links?.why && `<a class="badge why" href="${href}#why">${links.why.reasonFound ? '왜 바뀌었나' : '심사 과정'}</a>`,
+    links?.why && `<a class="badge why" href="${href}#why">${links.why.reasonFound ? whyLabel(links.plenary.action) : '심사 과정'}</a>`,
     links && `<a class="badge" href="${href}#ordinance">관련 조례</a>`,
   ].filter(Boolean).join('');
   return `<li class="change">
@@ -168,7 +169,8 @@ export function renderMinutesSearchPage({ q, region, kind = null, page = 1, erro
 // --- 회의 하나 ---
 function renderMeetingBody({ agenda, speechCount }) {
   const items = agenda.map((doc) => {
-    const label = [agendaLabel(doc), doc.result && `(${doc.result})`, billMeetingsFor(doc)?.why?.reasonFound && '✦ 왜 바뀌었나'].filter(Boolean).join(' ');
+    const links = billMeetingsFor(doc);
+    const label = [agendaLabel(doc), doc.result && `(${doc.result})`, links?.why?.reasonFound && `✦ ${whyLabel(links.plenary.action)}`].filter(Boolean).join(' ');
     return `<li>${linkTo(`/minutes/${doc.id}`, label)}</li>`;
   });
   return `<div class="card">
@@ -215,7 +217,7 @@ function renderDocBody(doc, { terms, links, ordinance }, idPrefix = '') {
     agenda.map(({ n, title }) => `<li>${linkTo(`/minutes/${meeting.id}-${n}`, title)}</li>`).join('')}</ul></div>`;
   const main = isAgenda ? (facts ? `<div class="card"><dl class="facts">${facts}</dl></div>` : (links ? '' : '<p class="card">이 안건은 제목만 있습니다. 논의 내용은 원문 회의록에서 확인하세요.</p>'))
     : `<div class="card"><p class="speech">${highlight(text, terms)}</p></div>`;
-  return `${main}${about}${links ? `${renderWhy(links.why, idPrefix)}${renderOrdinance(ordinance, links, idPrefix)}${renderMeetings(links.meetings, idPrefix)}` : ''}`;
+  return `${main}${about}${links ? `${renderWhy(links.why, links.plenary.action, idPrefix)}${renderOrdinance(ordinance, links, idPrefix)}${renderMeetings(links.meetings, idPrefix)}` : ''}`;
 }
 
 /** 카드 안에 펼칠 내용 (?panel=1) */

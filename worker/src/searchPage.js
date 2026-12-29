@@ -33,7 +33,7 @@ function renderResult(item) {
   if (!latest) return renderCard(item, { badges: `${matched}<span class="note">기록된 변경 이력 없음</span>`, dateLabel });
   const withWhy = history.find(({ why }) => why);
   const withMeetings = history.find(({ meetings }) => meetings > 0);
-  const badges = matched + (withWhy ? renderBadges({ id: withWhy.id, why: withWhy.why, meetingCount: 0 }) : '')
+  const badges = matched + (withWhy ? renderBadges({ id: withWhy.id, why: withWhy.why, revision: withWhy.revision, meetingCount: 0 }) : '')
     + (withMeetings ? renderBadges({ id: withMeetings.id, why: null, meetingCount: withMeetings.meetings }) : '');
   const links = older.map((change) => `<a href="/recent/${change.id}">${dateOf(change)}</a>`).join('');
   return renderCard(item, {

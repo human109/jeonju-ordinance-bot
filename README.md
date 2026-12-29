@@ -135,12 +135,12 @@ node scripts/scrapeWanjuMinutes.mjs                   # 완주군: 제9대부터
 
 ```bash
 node scripts/extractBills.mjs   # worker/src/bills.json 갱신 (잊으면 npm test가 실패합니다)
-node scripts/reviewWhy.mjs      # "왜 바뀌었나" 요약의 근거를 대조하고 WHY_REVIEW.md 갱신, 요약이 없는 안건 표시
+node scripts/reviewWhy.mjs      # "왜 만들어졌나·바뀌었나" 요약의 근거를 대조하고 WHY_REVIEW.md 갱신, 요약이 없는 안건 표시
 ```
 
 웹의 회의록 탭 자료까지 함께 다시 만들려면 `npm run minutes:build`를 씁니다. 매주 새 회의록을 반영하는 순서는 [ARCHITECTURE.md 2.12](ARCHITECTURE.md)에 있습니다.
 
-`/recent`에 보이는 "왜 바뀌었나" 요약은 회의록을 읽고 미리 써 둔 `worker/src/why.json`입니다. 새 요약을 추가하고 검수하는 절차는 [ARCHITECTURE.md 2.7](ARCHITECTURE.md)에 있습니다.
+`/recent`에 보이는 "왜 만들어졌나·바뀌었나" 요약은 회의록을 읽고 미리 써 둔 `worker/src/why.json`입니다. 새 요약을 추가하고 검수하는 절차는 [ARCHITECTURE.md 2.7](ARCHITECTURE.md)에 있습니다.
 
 ## Cloudflare Workers 버전
 

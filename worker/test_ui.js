@@ -304,7 +304,7 @@ test('조문 비교가 없는 카드는 그 사실과 까닭을 적고, 비교�
   assert.deepEqual(document.querySelectorAll('.change').map((card) => card.querySelector('.note')?.textContent ?? null), cases.map(({ note }) => note));
 });
 
-test('"왜 바뀌었나 있는 조례만 보기"는 이유가 있는 조례만 최신순으로 이어 보여준다', async () => {
+test('"왜 만들어졌나·바뀌었나 있는 조례만 보기"는 이유가 있는 조례만 최신순으로 이어 보여준다', async () => {
   const summaries = (await import('./src/why.json')).default;
   const bills = (await import('./src/bills.json')).default;
   const { parseBillTitle } = await import('./src/bills.js');
@@ -332,12 +332,50 @@ test('"왜 바뀌었나 있는 조례만 보기"는 이유가 있는 조례만 �
   assert.deepEqual(seen, expected);
 
   const html = await page('/recent?why=1');
-  assert.ok(cardsOf(html).every((card) => card.includes('#why">왜 바뀌었나</a>')));
+  assert.ok(cardsOf(html).every((card) => /#why">왜 (만들어졌나|바뀌었나|폐지됐나)<\/a>/.test(card)));
   const { document } = openPage(html, get);
   const more = document.querySelector('.more');
   assert.equal(new URL(more.href).searchParams.get('why'), '1', '더 보기도 필터를 유지한다');
   const toggle = document.querySelector('.why-filter a');
   assert.deepEqual([toggle.getAttribute('aria-current'), toggle.pathname, new URL(toggle.href).search], ['true', '/recent', ''], '켜져 있으면 누를 때 끈다');
+});
+
+test('이유 이름은 제정이면 "왜 만들어졌나", 폐지면 "왜 폐지됐나", 개정이면 "왜 바뀌었나"다: 표시, 상세, 카드 안, 검색', async () => {
+  const LABELS = { 제정: '왜 만들어졌나', 일부개정: '왜 바뀌었나', 전부개정: '왜 바뀌었나', 폐지: '왜 폐지됐나' };
+  const summaries = (await import('./src/why.json')).default;
+  const bills = (await import('./src/bills.json')).default;
+  const cases = Object.entries(LABELS).map(([action, label]) => {
+    const bill = bills.find((b) => b.committee === '본회의' && b.action === action && !b.newName
+      && summaries.some((s) => s.date === b.date && s.title === b.title && s.proposal.length > 0));
+    const promDate = new Date(Date.parse(bill.date) + 14 * 86400000).toISOString().slice(0, 10).replaceAll('-', '');
+    return { label, change: { title: bill.name, revision: action, kind: 'amended', promDate } };
+  });
+  for (const { change } of cases) { seed(change); seedOrdinance(change.title, change.promDate); }
+  const list = cardsOf(await page('/recent'));
+  for (const { label, change } of cases) {
+    const others = new RegExp(Object.values(LABELS).filter((l) => l !== label).join('|'));
+    const card = list.find((c) => c.includes(`href="${detailPath(change)}"`));
+    assert.ok(card.includes(`#why">${label}</a>`), change.title);
+    assert.doesNotMatch(card, others, change.title);
+    for (const query of ['', '?panel=1']) {
+      const html = await page(detailPath(change) + query);
+      assert.ok(html.includes(`<h2>${label}</h2>`), change.title + query);
+      assert.doesNotMatch(html, others, change.title + query);
+    }
+    const found = cardsOf(await page(search(change.title.slice(0, 50)))).find((c) => c.includes(detailPath(change)));
+    assert.ok(found?.includes(`#why">${label}</a>`), `검색 ${change.title}`);
+  }
+});
+
+test('필터와 안내 문구는 만들어진 이유와 바뀐 이유를 함께 말한다', async () => {
+  seed(PARKING);
+  for (const path of ['/recent', '/recent?why=1', `/recent?region=${encodeURIComponent('창원')}&why=1`]) {
+    const { document } = openPage(await page(path), get);
+    assert.match(document.querySelector('.why-filter').textContent, /“왜 만들어졌나·바뀌었나” 있는 조례만/, path);
+    document.querySelectorAll('.changes').forEach((el) => { el.children = []; });
+    assert.doesNotMatch(document.querySelector('main').textContent, /“왜 바뀌었나”/, path);
+  }
+  assert.match(await page('/'), /<b>왜 만들어졌나, 왜 바뀌었나<\/b>/);
 });
 
 test('왜 바뀌었나 필터는 요약이 있을 수 있는 전체와 전주에서만 권하고, 다른 지역에서는 까닭을 알린다', async () => {

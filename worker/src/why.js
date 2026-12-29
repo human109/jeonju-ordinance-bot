@@ -1,4 +1,14 @@
-// "왜 바뀌었나" 요약(why.json, 회의록을 읽고 미리 써서 커밋한다)을 관련 회의에 잇는다. LLM이나 외부 요청은 쓰지 않는다 (ARCHITECTURE.md 2.7).
+// "왜 만들어졌나·바뀌었나" 요약(why.json, 회의록을 읽고 미리 써서 커밋한다)을 관련 회의에 잇는다. LLM이나 외부 요청은 쓰지 않는다 (ARCHITECTURE.md 2.7).
+
+/** 여러 구분을 함께 가리킬 때(필터, 안내)의 이름 */
+export const WHY_NAME = '“왜 만들어졌나·바뀌었나”';
+
+/**
+ * 이유 요약의 이름. 제정은 새로 만든 것이고 폐지는 없앤 것이라 "바뀌었나"가 맞지 않는다.
+ * 전부개정은 있던 조례를 통째로 고친 것이라 일부개정과 같이 부른다.
+ * @param {string} revision 법제처의 제개정구분 또는 bills.json의 action
+ */
+export const whyLabel = (revision) => (/제정$/.test(revision) ? '왜 만들어졌나' : /폐지$/.test(revision) ? '왜 폐지됐나' : '왜 바뀌었나');
 
 export const REASON_NOT_FOUND = '회의록에서 이유를 확인하지 못함';
 

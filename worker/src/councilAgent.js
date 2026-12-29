@@ -34,7 +34,7 @@ export class CouncilAgent extends Agent {
   #schemaReady = false;
   #monitoring = false;
   #searchEntries = null; // 검색용 조례 목록. 기록을 바꾸는 monitor()와 이관 뒤에 비운다.
-  #whyItems = null; // "왜 바뀌었나"가 있는 변경 목록. #searchEntries와 같은 때에 비운다.
+  #whyItems = null; // 이유 요약이 있는 변경 목록. #searchEntries와 같은 때에 비운다.
   #sql = (strings, ...values) => this.sql(strings, ...values);
 
   #ensureSchema() {
@@ -369,7 +369,7 @@ export class CouncilAgent extends Agent {
     return counts;
   }
 
-  /** 한 지역의 최근 변경 목록 한 페이지 (recent.js listPage() 참고). whyOnly면 "왜 바뀌었나"가 있는 것만. */
+  /** 한 지역의 최근 변경 목록 한 페이지 (recent.js listPage() 참고). whyOnly면 이유 요약이 있는 것만. */
   getRecentChanges({ whyOnly = false, ...options }) {
     this.#ensureSchema();
     const store = createSqlStore(this.#sql);

@@ -218,9 +218,16 @@ function classify(ordinance, { item, mode, boundary, records, page, rank, confir
   return { type: 'change', previous };
 }
 
+/** 알림 제목의 구분. 감지는 신규와 개정만 나누므로 폐지와 전부개정은 법제처의 제개정구분으로 가린다. */
+function alertLabel(revision, isAmendment) {
+  if (/폐지$/.test(revision)) return '🗑️ 폐지';
+  if (revision === '전부개정') return '✏️ 전부개정';
+  return isAmendment ? '✏️ 개정' : '🆕 신규 제정';
+}
+
 // 이전 버전이 저장한 재시도 항목의 url에는 API 키가 있을 수 있으므로, 링크는 ordinance.url이 아니라 일련번호로 만든다.
 function buildMessage(item, itemKey, ordinance, isAmendment, changesSummary) {
-  const label = isAmendment ? '✏️ 개정' : '🆕 신규 제정';
+  const label = alertLabel(ordinance.revisionType || '', isAmendment);
   const itemName = item.name || itemKey;
   const message = `🔔 <b>[${label}] ${escapeHtml(itemName)}</b>\n\n` +
     `• <b>조례명</b>: ${escapeHtml(ordinance.title)}\n` +

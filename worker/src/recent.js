@@ -7,7 +7,7 @@ import { articleLabel, escapeHtml, formatArticlePreviewHtml, formatDate } from '
 import { GLOW_SCRIPT } from './glow.js';
 import { DELAY_NOTE, REGION_NAMES, REGION_NOTE, renderBotButton, renderPage, renderSearchForm } from './layout.js';
 import { ALL, REGIONS, regionOf } from './regions.js';
-import { REASON_NOT_FOUND, whyFor } from './why.js';
+import { REASON_NOT_FOUND, WHY_NAME, whyFor, whyLabel } from './why.js';
 import whySummaries from './why.json';
 
 export const PAGE_SIZE = 30;
@@ -79,7 +79,7 @@ export function listPage(store, { region, orgNames, after }) {
   });
 }
 
-/** "왜 바뀌었나"(이유를 찾은 요약)가 있는 변경 전부, 최신순. 요약이 있는지는 SQL로 알 수 없어 그 지역 기록을 모두 읽는다. */
+/** 이유 요약(이유를 찾은 것)이 있는 변경 전부, 최신순. 요약이 있는지는 SQL로 알 수 없어 그 지역 기록을 모두 읽는다. */
 export function listWhyItems(store) {
   return toItems(store.listChanges(REGIONS.find(({ name }) => name === WHY_REGION).orgNames, { limit: -1 })).filter(({ why }) => why?.reasonFound);
 }
@@ -222,9 +222,9 @@ const linkTo = (url, html) => (isWebUrl(url)
   ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${html}</a>` : html);
 
 /** 바뀐 조문, 요약, 관련 회의가 있다는 표시. 누르면 카드를 펼쳐(스크립트가 없으면 상세 페이지로 가서) 해당 구역을 보여준다. */
-export const renderBadges = ({ id, articleCount = 0, why, meetingCount }) => [
+export const renderBadges = ({ id, articleCount = 0, why, revision = '', meetingCount }) => [
   articleCount > 0 && ['changes', `바뀐 조문 ${articleCount}건`],
-  why && ['why', why.reasonFound ? '왜 바뀌었나' : '심사 과정'],
+  why && ['why', why.reasonFound ? whyLabel(revision) : '심사 과정'],
   meetingCount > 0 && ['meetings', `관련 회의 ${meetingCount}건`],
 ].filter(Boolean).map(([anchor, label]) => `<a class="badge ${anchor}" href="/recent/${id}#${anchor}">${label}</a>`).join('');
 
@@ -271,7 +271,7 @@ function comparisonNoteOf(item) {
 function renderItem(item) {
   const { id, why, meetings, comparison } = item;
   const note = comparisonNoteOf(item);
-  const badges = renderBadges({ id, why, meetingCount: meetings.length, articleCount: note ? 0 : comparison.articleCount })
+  const badges = renderBadges({ id, why, revision: revisionOf(item), meetingCount: meetings.length, articleCount: note ? 0 : comparison.articleCount })
     + (note && `<span class="note">${note}</span>`);
   return renderCard(item, { href: `/recent/${id}`, shareId: id, badges });
 }
@@ -289,13 +289,13 @@ export function renderMeetings(meetings, idPrefix) {
 
 const renderSource = ({ speaker, meeting, date, url }) => `${escapeHtml(speaker)}, ${linkTo(url, escapeHtml(meeting))}, ${escapeHtml(date)}`;
 
-/** "왜 바뀌었나" 요약. 제안자의 주장과 심사 과정을 나누고 문장마다 발언자와 회의를 밝힌다. */
-export function renderWhy(why, idPrefix) {
+/** 이유 요약("왜 만들어졌나", "왜 바뀌었나"). 제안자의 주장과 심사 과정을 나누고 문장마다 발언자와 회의를 밝힌다. */
+export function renderWhy(why, revision, idPrefix) {
   if (!why) return '';
   const list = (lines) => `<ul>${lines.map(({ text, sources }) => `<li>${escapeHtml(text)} <small>(${sources.map(renderSource).join(' / ')})</small></li>`).join('')}</ul>`;
   return `
   <section id="${idPrefix}why">
-    <h2>왜 바뀌었나</h2>
+    <h2>${whyLabel(revision)}</h2>
     <div class="card">
       <h3>제안 이유 (제안자 설명)</h3>${why.reasonFound ? list(why.proposal) : `<p>${REASON_NOT_FOUND}</p>`}${
   why.review.length > 0 ? `<h3>심사 과정</h3>${list(why.review)}` : ''}
@@ -352,7 +352,7 @@ const renderFacts = (facts, url = '') => `<div class="card">
 function renderBody(item, { idPrefix = '', sourceUrl } = {}) {
   const facts = [['지자체', escapeHtml(item.orgName)], ['유형', escapeHtml(revisionOf(item))], ['공포일', dateOf(item)], ['공포번호', promNoOf(item)]];
   return `${renderFacts(facts, sourceUrl)}
-  ${renderComparison(item, idPrefix)}${renderWhy(item.why, idPrefix)}${renderMeetings(item.meetings, idPrefix)}`;
+  ${renderComparison(item, idPrefix)}${renderWhy(item.why, revisionOf(item), idPrefix)}${renderMeetings(item.meetings, idPrefix)}`;
 }
 
 /** 목록의 카드 안에 펼칠 내용 (GET /recent/:id?panel=1). 조례명과 원문 버튼은 카드에 있어 넣지 않는다(신규 제정 안내의 원문 링크는 예외). 구역 id 규칙은 expand.js와 같아야 한다. */
@@ -385,10 +385,10 @@ export const renderRegionNav = (region, hrefOf, regions = REGIONS) => `<nav clas
   name === region ? ' aria-current="page"' : ''}>${label}</a>`).join('\n    ')}
   </nav>`;
 
-/** "왜 바뀌었나" 필터를 켜고 끄는 링크. 요약이 있을 수 없는 지역에서는 켜 둔 때만 보여준다. */
+/** 이유 요약 필터를 켜고 끄는 링크. 요약이 있을 수 없는 지역에서는 켜 둔 때만 보여준다. */
 function renderWhyFilter(region, whyOnly) {
   if (!whyOnly && ![ALL, WHY_REGION].includes(region)) return '';
-  const label = whyOnly ? '✓ “왜 바뀌었나” 있는 조례만 보는 중 (누르면 해제)' : '“왜 바뀌었나” 있는 조례만 보기';
+  const label = whyOnly ? `✓ ${WHY_NAME} 있는 조례만 보는 중 (누르면 해제)` : `${WHY_NAME} 있는 조례만 보기`;
   return `
   <p class="chips why-filter"><a href="${escapeHtml(recentHref(region, { whyOnly: !whyOnly }))}"${whyOnly ? ' aria-current="true"' : ''}>${label}</a></p>`;
 }
@@ -396,14 +396,14 @@ function renderWhyFilter(region, whyOnly) {
 function emptyNoteFor({ region, whyOnly, isFirst }) {
   if (!isFirst) return '더 보여줄 조례가 없습니다.';
   if (!whyOnly) return '아직 기록된 변경이 없습니다. 매시 정각 점검에서 새로 공포된 조례를 찾으면 여기에 나타납니다.';
-  return [ALL, WHY_REGION].includes(region) ? '아직 “왜 바뀌었나” 요약이 있는 조례가 없습니다.'
-    : `“왜 바뀌었나” 요약은 아직 전주시 조례에만 있습니다. <a href="${escapeHtml(recentHref(WHY_REGION, { whyOnly }))}">전주시 요약 보기</a>`;
+  return [ALL, WHY_REGION].includes(region) ? `아직 ${WHY_NAME} 요약이 있는 조례가 없습니다.`
+    : `${WHY_NAME} 요약은 아직 전주시 조례에만 있습니다. <a href="${escapeHtml(recentHref(WHY_REGION, { whyOnly }))}">전주시 요약 보기</a>`;
 }
 
 /**
  * @param {Object} options region은 resolveRegion()이 준 이름, total·offset·items·nextCursor는 listPage() 결과
  * @param {boolean} options.isFirst 첫 페이지인지
- * @param {boolean} [options.whyOnly] "왜 바뀌었나"가 있는 조례만 보는지
+ * @param {boolean} [options.whyOnly] 이유 요약이 있는 조례만 보는지
  * @param {string} [options.botName] 기본은 config.js의 TELEGRAM_BOT_NAME
  */
 export function renderRecentPage({ region, whyOnly = false, total, offset, items, nextCursor, isFirst, botName }) {
@@ -424,14 +424,14 @@ export function renderRecentPage({ region, whyOnly = false, total, offset, items
     script: EXPAND_SCRIPT + GLOW_SCRIPT,
     body: `  <h1>최근 변경된 조례</h1>
   <p class="lead">${REGION_NAMES}에서 새로 만들어지거나 고쳐진 조례를 공포일 최신순으로 ${PAGE_SIZE}건씩 보여줍니다.</p>
-  <p class="lead">“왜 바뀌었나” 요약과 관련 회의는 전주시 조례 일부부터 제공합니다.</p>${botButton && `\n  <p>${botButton}</p>`}
+  <p class="lead">${WHY_NAME} 요약과 관련 회의는 전주시 조례 일부부터 제공합니다.</p>${botButton && `\n  <p>${botButton}</p>`}
   ${renderSearchForm({ region: current?.name })}
   ${renderRegionNav(region, (name) => recentHref(name))}${renderWhyFilter(region, whyOnly)}
-  <p class="lead">${whyOnly ? '“왜 바뀌었나” 있는 조례 ' : '전체 '}${total}건</p>
+  <p class="lead">${whyOnly ? `${WHY_NAME} 있는 조례 ` : '전체 '}${total}건</p>
   ${list}${more || back ? `\n  <p class="pager">${more}${back}</p>` : ''}
   <footer>
     <p>${REGION_NOTE}</p>
-    <p>관련 회의는 전주시의회 회의록에서 조례명과 의결일이 분명히 맞는 안건만 보여주고, “왜 바뀌었나”는 그 회의록을 AI로 미리 요약한 것입니다.</p>
+    <p>관련 회의는 전주시의회 회의록에서 조례명과 의결일이 분명히 맞는 안건만 보여주고, ${WHY_NAME}는 그 회의록을 AI로 미리 요약한 것입니다.</p>
     <p>${DELAY_NOTE}</p>
     <p>데이터 출처: 법제처 국가법령정보 Open API</p>
   </footer>`,
