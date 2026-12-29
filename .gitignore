@@ -12,3 +12,5 @@ recent_changes.json
 change_comparisons.json
 subscribers.json
 *.tmp
+# minutes/에서 만드는 회의록 색인 (npm run minutes:build)
+worker/assets/

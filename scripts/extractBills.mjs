@@ -21,7 +21,7 @@ function toResult(line) {
 }
 
 /** 의결 선포를 안건 번호에 잇는다. 선포 문장에 번호가 없으면 의장이 바로 앞에서 의견을 물은 안건으로 본다. */
-function readDecisions(body) {
+export function readDecisions(body) {
   const results = new Map();
   const newNames = new Map();
   let asked = null;

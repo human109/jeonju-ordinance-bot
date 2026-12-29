@@ -1,0 +1,228 @@
+// minutes/ 회의록 전체에서 "회의록" 탭(/minutes)의 자료를 만든다: 회의 목록, 발언·안건 조각, 두 글자 묶음 색인 (ARCHITECTURE.md 2.12).
+// 네트워크를 쓰지 않고 minutes/는 읽기만 한다. 결과는 Worker 번들이 아니라 정적 자산으로 올라가며 커밋하지 않는다.
+// 사용: node scripts/buildMinutesIndex.mjs               worker/assets/minutes-data/ 다시 만들기
+//       node scripts/buildMinutesIndex.mjs --if-changed  회의록이나 만드는 규칙이 바뀐 때만 (wrangler가 배포와 dev 직전에 실행)
+import { createHash } from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DATA_PATH, FIELDS, SHARD_COUNT, gramsOf, shardOf } from '../worker/src/minutesText.js';
+import { isJeonjuMinutes, readDecisions } from './extractBills.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const MINUTES = path.join(ROOT, 'minutes');
+const OUTPUT = path.join(ROOT, 'worker/assets', DATA_PATH);
+const RULES = ['scripts/buildMinutesIndex.mjs', 'scripts/extractBills.mjs', 'worker/src/minutesText.js', 'worker/src/bills.js'];
+
+const CHUNK_BYTES = 24 * 1024; // 검색 결과 한 건마다 조각 하나를 읽으므로 작게 나눈다
+const MAX_FILES = 20000; // Workers Free의 정적 자산 파일 수
+const MAX_SPEAKER_LENGTH = 30; // 이보다 길면 원문에서 발언이 발언자 자리에 잘못 들어간 것이다
+
+/** 안건명 끝의 (시장제출), (○○ 의원 발의)를 제출자로 뗀다. */
+function parseAgendaTitle(text) {
+  const [, title, notes] = /^(.*?)((?:\([^()]*(?:제출|발의|위원회안)\))*)$/.exec(text.trim());
+  return { title: title.trim(), proposer: /^\(([^()]*)\)/.exec(notes)?.[1] ?? '' };
+}
+
+const cleanLine = (line) => line.replace(/\*\*/g, '').trim().replace(/^\*(.+)\*$/, '$1');
+
+/**
+ * 회의록 한 건을 안건과 발언으로 나눈다. 발언은 발언자나 안건이 바뀌는 곳에서 끊는다.
+ * @returns {{ id: string, region: string, agenda: Object[], speeches: { speaker: string, agenda: number[], text: string }[] }} speeches의 agenda는 agenda 배열의 위치
+ */
+export function parseMinutes(markdown) {
+  const end = markdown.indexOf('\n---\n');
+  const meta = Object.fromEntries([...markdown.slice(0, end).matchAll(/^(\w+): (.*)$/gm)].map((m) => [m[1], m[2].trim()]));
+  const body = markdown.slice(end + 5);
+  const listOf = (heading) => new RegExp(`^## ${heading}[^\\n]*\\n((?:- .*\\n?)+)`, 'm').exec(body)?.[1] ?? '';
+  const listed = listOf('(?:부의된|심사된) 안건') || listOf('의사일정');
+
+  const agenda = [];
+  const positions = new Map();
+  const addAgenda = (line) => {
+    const [, number, text] = /^(?:(\d+)\.|o(?=\s))?\s*(.*)$/.exec(line.trim());
+    const { title, proposer } = parseAgendaTitle(text.replace(/^- /, ''));
+    if (!title) return null;
+    const key = `${number ?? ''}|${title.replace(/\s/g, '')}`;
+    if (!positions.has(key)) positions.set(key, agenda.push({ no: number ? Number(number) : null, title, proposer, result: null }) - 1);
+    return positions.get(key);
+  };
+  for (const [, line] of listed.matchAll(/^- (.+)$/gm)) addAgenda(line);
+
+  const speeches = [];
+  let speaker = null;
+  let current = [];
+  let lines = [];
+  let headingsOpen = false; // 이어진 제목은 함께 상정한 안건이다
+  const flush = () => {
+    const text = lines.join('\n').trim();
+    if (speaker && text) speeches.push({ speaker, agenda: current, text });
+    lines = [];
+  };
+  for (const line of body.split('\n')) {
+    const said = /^\*\*○\s*(.+?)\s*\*\*\s*$/.exec(line)?.[1].replace(/^○\s*/, '');
+    if (said && said.length <= MAX_SPEAKER_LENGTH) {
+      flush();
+      speaker = /\(\d+(인|명)\)$/.test(said) ? null : said; // 끝부분의 출석·서명 명단은 발언이 아니다
+      headingsOpen = false;
+    } else if (line.startsWith('### ')) {
+      flush();
+      const at = addAgenda(line.slice(4));
+      current = [...new Set([...(headingsOpen ? current : []), ...(at === null ? [] : [at])])];
+      headingsOpen = true;
+    } else if (line.trim() && line.trim() !== '---') {
+      if (speaker) headingsOpen = false;
+      lines.push(cleanLine(line));
+    }
+  }
+  flush();
+
+  const { results } = readDecisions(body);
+  const numbered = agenda.filter(({ no }) => no !== null);
+  // 같은 번호가 둘이면(오전·오후로 나눈 회의 등) 어느 안건의 결과인지 알 수 없어 적지 않는다.
+  for (const item of numbered) if (numbered.filter(({ no }) => no === item.no).length === 1) item.result = results.get(item.no) ?? null;
+  return {
+    id: meta.hfile ?? meta.docId, region: meta.region === '완주군' ? '완주' : '전주', date: meta.date, session: Number(meta.session),
+    committee: meta.committee, cha: meta.cha ?? '', isDraft: Boolean(meta.status), url: meta.sourceUrl, agenda, speeches,
+  };
+}
+
+/** 문서 번호 목록을 앞 번호와의 차이로 줄여 쌓는다 (가변 길이 정수). */
+class Posting {
+  bytes = new Uint8Array(8);
+  length = 0;
+  last = 0;
+  add(doc) {
+    let gap = doc - this.last;
+    this.last = doc;
+    if (this.length + 5 > this.bytes.length) {
+      const grown = new Uint8Array(this.bytes.length * 2);
+      grown.set(this.bytes);
+      this.bytes = grown;
+    }
+    while (gap > 127) { this.bytes[this.length++] = (gap & 127) | 128; gap >>>= 7; }
+    this.bytes[this.length++] = gap;
+  }
+}
+
+/** 색인 파일: [머리말 길이 4바이트][머리말 JSON { 묶음: [시작, 길이] }][문서 번호 목록들] */
+function encodeShard(postings) {
+  const header = {};
+  let offset = 0;
+  for (const [key, { length }] of postings) { header[key] = [offset, length]; offset += length; }
+  const json = Buffer.from(JSON.stringify(header));
+  const size = Buffer.alloc(4);
+  size.writeUInt32LE(json.length);
+  return Buffer.concat([size, json, ...postings.map(([, { bytes, length }]) => bytes.subarray(0, length))]);
+}
+
+/**
+ * @param {string[]} markdowns 회의록 원문들
+ * @param {(name: string, data: Buffer|string) => void} write 파일 하나를 받는다
+ * @returns {Object} 건수 요약
+ */
+export function buildIndex(markdowns, write) {
+  const meetings = markdowns.map(parseMinutes)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.region.localeCompare(b.region) || a.committee.localeCompare(b.committee)
+      || a.cha.localeCompare(b.cha) || a.id.localeCompare(b.id));
+  const ids = new Set(meetings.map(({ id }) => id));
+  if (ids.size !== meetings.length || [...ids].some((id) => !/^\w+$/.test(id))) throw new Error('회의 id가 없거나 겹칩니다');
+
+  const shards = Array.from({ length: SHARD_COUNT }, () => new Map());
+  const index = (doc, field, text) => {
+    for (const gram of gramsOf(text)) {
+      const shard = shards[shardOf(gram[0], gram.at(-1))];
+      const key = field + gram;
+      if (!shard.has(key)) shard.set(key, new Posting());
+      shard.get(key).add(doc);
+    }
+  };
+
+  let doc = 0;
+  let files = 0;
+  let speechCount = 0;
+  const table = meetings.map(({ agenda, speeches, ...meeting }) => {
+    const start = doc;
+    const chunkStarts = []; // 조각마다 첫 문서의 회의 안 번호
+    let chunk = null;
+    const flush = () => {
+      if (chunk) write(`text/${meeting.id}-${chunkStarts.length - 1}.json`, JSON.stringify({ agenda: chunk.agenda, docs: chunk.docs }));
+      files += chunk ? 1 : 0;
+      chunk = null;
+    };
+    const add = (entry, agendaAt) => {
+      const size = Buffer.byteLength(JSON.stringify(entry));
+      if (chunk && chunk.size + size > CHUNK_BYTES) flush();
+      if (!chunk) { chunk = { agenda: {}, docs: [], size: 0 }; chunkStarts.push(doc - start); }
+      for (const at of agendaAt) chunk.agenda[at] = agenda[at].title;
+      chunk.docs.push(entry);
+      chunk.size += size;
+      doc++;
+    };
+    for (const item of agenda) { index(doc, FIELDS.agenda, item.title); add(item, []); }
+    for (const speech of speeches) {
+      index(doc, FIELDS.speaker, speech.speaker);
+      index(doc, FIELDS.text, speech.text);
+      add(speech, speech.agenda);
+    }
+    flush();
+    speechCount += speeches.length;
+    return { ...meeting, start, agendaCount: agenda.length, chunkStarts };
+  });
+  write('meetings.json', JSON.stringify({ docCount: doc, meetings: table }));
+  shards.forEach((shard, i) => write(`index/${i}.bin`, encodeShard([...shard])));
+  const countOf = (region) => meetings.filter((m) => m.region === region);
+  return {
+    meetings: meetings.length, agenda: doc - speechCount, speeches: speechCount, files: files + 1 + SHARD_COUNT,
+    regions: Object.fromEntries(['전주', '완주'].map((region) => [region, {
+      meetings: countOf(region).length, agenda: countOf(region).reduce((n, m) => n + m.agenda.length, 0), speeches: countOf(region).reduce((n, m) => n + m.speeches.length, 0),
+    }])),
+  };
+}
+
+/** 탭에 넣을 회의록: 전주(제N대/)와 완주(완주군/제N대/). 수집현황.md는 회의록이 아니다. */
+export const isMinutes = (file) => isJeonjuMinutes(file.replace(/^완주군[\\/]/, ''));
+
+export async function readAllMinutes() {
+  const files = (await fs.readdir(MINUTES, { recursive: true })).filter(isMinutes).sort();
+  return Promise.all(files.map((file) => fs.readFile(path.join(MINUTES, file), 'utf-8')));
+}
+
+async function main() {
+  const markdowns = await readAllMinutes();
+  const hash = createHash('sha256');
+  for (const rule of RULES) hash.update(await fs.readFile(path.join(ROOT, rule)));
+  for (const markdown of markdowns) hash.update(markdown).update('\0');
+  const fingerprint = hash.digest('hex');
+  const stamp = path.join(ROOT, 'worker/assets/.minutes-fingerprint');
+  if (process.argv.includes('--if-changed') && await fs.readFile(stamp, 'utf-8').catch(() => '') === fingerprint) {
+    console.log('회의록 색인: 바뀐 것이 없어 그대로 씁니다.');
+    return;
+  }
+  await fs.rm(stamp, { force: true }); // 만들다 멈추면 다음에 다시 만들게 한다
+  await fs.rm(OUTPUT, { recursive: true, force: true });
+  for (const dir of ['text', 'index']) await fs.mkdir(path.join(OUTPUT, dir), { recursive: true });
+  const sizes = {};
+  let writing = [];
+  const pending = [];
+  const summary = buildIndex(markdowns, (name, data) => {
+    const kind = name.split('/')[0];
+    sizes[kind] = (sizes[kind] ?? 0) + Buffer.byteLength(data);
+    pending.push([name, data]);
+  });
+  if (summary.files > MAX_FILES) throw new Error(`정적 자산 파일이 ${summary.files}개로 Free 한도(${MAX_FILES})를 넘습니다. CHUNK_BYTES를 늘리세요.`);
+  for (const [name, data] of pending) {
+    writing.push(fs.writeFile(path.join(OUTPUT, name), data));
+    if (writing.length >= 200) { await Promise.all(writing); writing = []; }
+  }
+  await Promise.all(writing);
+  await fs.writeFile(path.join(ROOT, 'worker/assets/.assetsignore'), '.minutes-fingerprint\n.assetsignore\n');
+  await fs.writeFile(stamp, fingerprint);
+  const mb = (bytes) => `${(bytes / 1e6).toFixed(1)}MB`;
+  const { regions } = summary;
+  console.log(`회의록 ${summary.meetings}건 -> 안건 ${summary.agenda}건, 발언 ${summary.speeches}건, 파일 ${summary.files}개`);
+  for (const [region, n] of Object.entries(regions)) console.log(`  ${region}: 회의 ${n.meetings}건, 안건 ${n.agenda}건, 발언 ${n.speeches}건`);
+  console.log(`  회의 목록 ${mb(sizes['meetings.json'])}, 본문 조각 ${mb(sizes.text)}, 색인 ${mb(sizes.index)}`);
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
