@@ -5,14 +5,14 @@ export const BASE_CSS = `  :root {
     --bg: #f7f8fa; --card: #ffffff; --text: #1c2330; --muted: #5d6778;
     --line: #dde2ea; --accent: #2563eb; --accent-bg: #e8f0fe;
     --new: #15803d; --new-bg: #e6f6ec; --amend: #b45309; --amend-bg: #fdf1dc;
-    --code-bg: #eef1f6;
+    --del: #a61b12; --del-bg: #fdecea; --code-bg: #eef1f6;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #12161d; --card: #1a202b; --text: #e6e9ef; --muted: #98a2b3;
       --line: #2c3544; --accent: #7aa7ff; --accent-bg: #1d2a45;
       --new: #5bd08a; --new-bg: #14301f; --amend: #f0b45a; --amend-bg: #3a2a10;
-      --code-bg: #232b38;
+      --del: #ffa198; --del-bg: #3d1c1a; --code-bg: #232b38;
     }
   }
   * { box-sizing: border-box; }

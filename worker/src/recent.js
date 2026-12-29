@@ -1,8 +1,9 @@
 // 최근 변경된 조례 페이지 (GET /recent, GET /api/recent)와 상세 (뒤에 /:id). 저장된 기록만 읽고 외부 요청은 하지 않는다.
+import { breakLines, renderTexts } from './articleText.js';
 import { meetingsFor } from './bills.js';
 import bills from './bills.json';
 import { EXPAND_SCRIPT } from './expand.js';
-import { escapeHtml, formatArticlePreviewHtml } from './format.js';
+import { articleLabel, escapeHtml, formatArticlePreviewHtml, formatDate } from './format.js';
 import { BASE_CSS, renderSearchForm } from './guide.js';
 import { ALL, REGIONS, regionOf } from './regions.js';
 import { REASON_NOT_FOUND, whyFor } from './why.js';
@@ -117,7 +118,7 @@ export function toDetail(item, stored) {
 const EXCERPT_LENGTH = 120;
 
 const titleOf = (item) => escapeHtml(item.title) || '(조례명 없음)';
-export const dateOf = ({ promDate }) => escapeHtml(promDate.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3')) || '날짜 미지정';
+export const dateOf = ({ promDate }) => escapeHtml(formatDate(promDate)) || '날짜 미지정';
 const promNoOf = ({ promNo }) => (promNo ? `제${escapeHtml(promNo.replace(/^제|호$/g, ''))}호` : '');
 
 /** 유형은 법제처의 제개정구분을 그대로 쓰고, 없을 때만 감지한 구분으로 채운다. 둘 다 없으면 빈 문자열 */
@@ -145,6 +146,8 @@ const BODY_CSS = `  .card { background: var(--card); border: 1px solid var(--lin
   .facts dd { margin: 0; overflow-wrap: anywhere; }
   .button { display: inline-block; padding: 9px 16px; border-radius: 8px; background: var(--accent-bg); font-weight: 600; text-decoration: none; }
   .body { white-space: pre-wrap; overflow-wrap: anywhere; }
+  del { background: var(--del-bg); color: var(--del); }
+  ins { background: var(--new-bg); color: var(--new); font-weight: 700; text-decoration: none; }
   .preview { background: var(--code-bg); border-radius: 8px; padding: 8px 12px; }
   .card summary { cursor: pointer; color: var(--accent); padding: 8px 0; }`;
 
@@ -280,15 +283,20 @@ function renderWhy(why, idPrefix) {
 
 /** 바뀐 조문 하나. 바뀐 부분(신설·삭제는 앞부분)만 펼쳐 두고 전문은 접는다. 전문이 없으면(textOmitted) 접기도 없다. */
 function renderArticle({ no, title, type, preview, before, after }) {
-  const text = after ?? before ?? '';
+  const text = breakLines(after ?? before ?? '');
   const excerpt = preview ? formatArticlePreviewHtml(preview)
     : escapeHtml(text.length > EXCERPT_LENGTH ? `${text.slice(0, EXCERPT_LENGTH)}…` : text);
-  const side = (label, body) => (body === null ? '' : `<h4>${label}</h4><p class="body">${escapeHtml(body)}</p>`);
+  const [beforeHtml, afterHtml] = text ? renderTexts(before, after) : [null, null];
+  const side = (label, html) => (html === null ? '' : `<h4>${label}</h4><p class="body">${html}</p>`);
+  const legend = type !== '개정' ? '' : /<(del|ins)>/.test(beforeHtml + afterHtml)
+    ? '<p><small>표시: <del>빠진 말</del> <ins>들어간 말</ins></small></p>'
+    : `<p><small>${(before ?? '').replace(/\s/g, '') === (after ?? '').replace(/\s/g, '')
+      ? '띄어쓰기나 줄바꿈만 바뀌었습니다.' : '바뀐 곳이 많아 따로 표시하지 않았습니다.'}</small></p>`;
   const label = type === '개정' ? '전후 전문 보기' : `${escapeHtml(type)}된 전문 보기`;
   return `<div class="card">
-      <h3>제${escapeHtml(no)}조 ${escapeHtml(title)} <span class="tag plain">${escapeHtml(type)}</span></h3>
+      <h3>${escapeHtml(articleLabel(no))} ${escapeHtml(title)} <span class="tag plain">${escapeHtml(type)}</span></h3>
       ${excerpt ? `<p class="body preview">${excerpt}</p>` : ''}
-      ${text ? `<details><summary>${label}</summary>${side('개정 전', before)}${side('개정 후', after)}</details>` : ''}
+      ${text ? `<details><summary>${label}</summary>${legend}${side('개정 전', beforeHtml)}${side('개정 후', afterHtml)}</details>` : ''}
     </div>`;
 }
 

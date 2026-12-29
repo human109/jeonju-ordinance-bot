@@ -438,7 +438,7 @@ test('상세는 바뀐 부분을 먼저 보여주고 전후 전문은 접는다'
   compare(linked, 'compared', [article, { ...article, no: '4', type: '신설', preview: '', before: null, after: '신설 전문' }]);
   const html = await page(detailPath(linked));
   assert.ok(html.indexOf('<s>옛</s><b>새</b> 내용') < html.indexOf('id="why"'), '바뀐 조문이 요약보다 먼저다');
-  assert.match(html, /<details><summary>전후 전문 보기<\/summary>[^]*옛 내용 전문[^]*새 내용 전문[^]*?<\/details>/);
+  assert.match(html, /<details><summary>전후 전문 보기<\/summary>[^]*<del>옛<\/del> 내용 전문[^]*<ins>새<\/ins> 내용 전문[^]*?<\/details>/);
   assert.match(html, /<details><summary>신설된 전문 보기<\/summary>[^]*신설 전문[^]*?<\/details>/);
   assert.doesNotMatch(html, /<details open/);
 });

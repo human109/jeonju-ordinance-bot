@@ -49,3 +49,101 @@ test('이미 저장된 잘린 미리보기도 기호 없이 보여준다', () =>
 test('날짜는 어디서나 2026-07-01 형식이고, 날짜가 아닌 값은 그대로 둔다', () => {
   assert.deepEqual(['20260701', '', undefined, '미정'].map(formatDate), ['2026-07-01', '', '', '미정']);
 });
+
+// --- 전문의 줄바꿈과 강조 ---
+const { breakLines, renderTexts } = await import('./src/articleText.js');
+
+test('전문을 항·호·목마다 줄바꿈한다', () => {
+  assert.equal(breakLines('제6조(지원) ① 시장은 다음 각호의 사업을 지원할 수 있다.1. 생활안전 분야 사업가. 범죄 예방나. 화재 예방다. 교통 안전2. 그 밖의 사업② 삭제'),
+    ['제6조(지원)', '① 시장은 다음 각호의 사업을 지원할 수 있다.', '1. 생활안전 분야 사업', '가. 범죄 예방', '나. 화재 예방', '다. 교통 안전', '2. 그 밖의 사업', '② 삭제'].join('\n'));
+  assert.equal(breakLines('뜻은 다음과 같다. 1. "가"란 무엇을 말한다. 2. "나"란 무엇이다. 2의2. "다"란 3. 끝'),
+    '뜻은 다음과 같다.\n1. "가"란 무엇을 말한다.\n2. "나"란 무엇이다.\n2의2. "다"란\n3. 끝');
+  assert.equal(breakLines('이미\n1. 나뉜\n2. 글'), '이미\n1. 나뉜\n2. 글', '있던 줄바꿈은 겹치지 않는다');
+});
+
+test('날짜, 소수, 문장 끝, 낱말 속 글자는 항·호·목으로 보지 않는다', () => {
+  for (const text of [
+    '이 조례는 2026. 1. 1. 부터 시행한다. 다만, 예외로 한다.', '비율은 1.5배로 한다.', '전문가. 그리고 평가. 하나. 둘로 한다.',
+    '시장은 지원한다. <개정 2020. 1. 1., 2021. 2. 2.>', '[본조신설 2020.1.1.]', '별표 1. 기준에 따른다.', '제1. 항',
+  ]) assert.equal(breakLines(text), text);
+  assert.equal(breakLines('각 호와 같다.1. 사업가. 하나를 말한다.나. 둘을 말한다.다. 셋을 말한다.라. 넷'),
+    '각 호와 같다.\n1. 사업\n가. 하나를 말한다.\n나. 둘을 말한다.\n다. 셋을 말한다.\n라. 넷');
+});
+
+const strip = (html) => html.replace(/<[^>]*>/g, '');
+test('전후 전문에서 빠진 말과 들어간 말을 강조하고 글자는 하나도 바꾸지 않는다', () => {
+  const [before, after] = renderTexts('① 만 18세 이하 <청년>② 그대로', '① 만 19세 이하 <청년>② 그대로');
+  assert.equal(before, '① 만 <del>18세</del> 이하 &lt;청년&gt;\n② 그대로');
+  assert.equal(after, '① 만 <ins>19세</ins> 이하 &lt;청년&gt;\n② 그대로');
+  const [longBefore, longAfter] = renderTexts('하나 둘 셋 넷', '하나 다섯 여섯 일곱 넷');
+  assert.equal(longBefore, '하나 <del>둘 셋</del> 넷', '이어진 변경은 한 덩어리로 묶는다');
+  assert.equal(longAfter, '하나 <ins>다섯 여섯 일곱</ins> 넷');
+});
+
+test('신설과 삭제는 강조 없이 전문만 보여주고, 너무 많이 다르면 비교를 포기해도 전문은 나온다', () => {
+  assert.deepEqual(renderTexts(null, '1. 가2. 나'), [null, '1. 가\n2. 나']);
+  const words = (prefix) => Array.from({ length: 20000 }, (_, i) => prefix + i).join(' ');
+  const started = performance.now();
+  const [before, after] = renderTexts(words('가'), words('나'));
+  assert.ok(performance.now() - started < 1000);
+  assert.deepEqual([before, after].map(strip), [words('가'), words('나')]);
+});
+
+// --- 페이지 ---
+const { default: worker, CouncilAgent } = await import('./src/index.js');
+const { createSqlStore } = await import('./src/sqlStore.js');
+const { changeIdOf, renderRecentPage } = await import('./src/recent.js');
+const { detailCache, listCache, searchCache } = await import('./src/cache.js');
+const { nameKeyOf } = await import('./src/monitorCore.js');
+const { openPage } = await import('../test_support/miniDom.js');
+
+globalThis.fetch = async (input) => { throw new Error(`예상하지 못한 외부 호출: ${input}`); };
+const JJ = '전주시 전체 조례';
+const JEONJU = '전북특별자치도 전주시';
+const PARKING = { title: '전주시 주차장 조례', kind: 'amended', revision: '일부개정', promDate: '20261110' }; // bills.json, why.json에 있는 안건
+
+let env;
+let agent;
+let store;
+beforeEach(() => {
+  for (const cache of [listCache, detailCache, searchCache]) cache.clear();
+  agent = new CouncilAgent({}, {});
+  env = { COUNCIL_AGENT: { agent } };
+  agent.getStatus(); // 테이블 생성
+  store = createSqlStore((...args) => agent.sql(...args));
+});
+const seed = (...changes) => store.addChanges(JJ, changes.map((c) => ({
+  ordinanceKey: `id:${c.title}`, promKey: `${c.promDate}-1`, orgName: JEONJU, kind: 'new', revision: '제정', promNo: '1234',
+  url: 'https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=1', detectedAt: '2026-01-31T16:30:00.000Z', ...c,
+})));
+const compare = (c, status, articles = []) => store.putComparison({
+  ordinanceKey: `id:${c.title}`, promKey: `${c.promDate}-1`, serial: '1', status, previousPromKey: '', comparedAt: '2026-01-31T16:30:00.000Z', articles,
+});
+const seedOrdinance = (title, promDate = '20260101') => store.putRecords(JJ, [{
+  serial: title, promKey: `${promDate}-1`, ordinId: title, nameKey: nameKeyOf({ title, orgName: JEONJU }), title, promDate,
+}]);
+const get = (path) => worker.fetch(new Request(`https://worker.test${path}`), env);
+const page = async (path) => (await get(path)).text();
+const api = async (path) => (await get(path)).json();
+const cardsOf = (html) => html.split('<li class="change">').slice(1).map((card) => card.split('</li>')[0]);
+const idOf = (c) => changeIdOf({ ordinanceKey: `id:${c.title}`, promKey: `${c.promDate}-1` });
+const detailPath = (c) => `/recent/${idOf(c)}`;
+
+test('상세는 조문 번호, 줄바꿈, 강조를 모두 적용하고 강조 표시의 뜻을 알린다', async () => {
+  seed(PARKING);
+  const rewritten = (prefix) => Array.from({ length: 300 }, (_, i) => prefix + i).join(' ');
+  compare(PARKING, 'compared', [
+    { no: '000602', title: '지원', type: '개정', preview: '수립{+다. 이상동기…', before: '① 만 18세1. 가② 나', after: '① 만 19세1. 가② 나' },
+    { no: '000700', title: '', type: '개정', preview: '', before: rewritten('가'), after: rewritten('나') },
+  ]);
+  for (const query of ['', '?panel=1']) {
+    const html = await page(detailPath(PARKING) + query);
+    assert.match(html, /<h3>제6조의2 지원 /);
+    assert.doesNotMatch(html, /000602|\{\+|제0/);
+    assert.ok(html.includes('<b>다. 이상동기</b>…'));
+    assert.ok(html.includes('① 만 <ins>19세</ins>\n1. 가\n② 나'));
+    assert.match(html, /<del>빠진 말<\/del>[^]*<ins>들어간 말<\/ins>/);
+    assert.doesNotMatch(html, /띄어쓰기나/);
+    assert.equal(html.split('바뀐 곳이 많아').length - 1, 1, '강조하지 못한 조문에만 알린다');
+  }
+});
