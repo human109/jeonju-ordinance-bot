@@ -7,7 +7,7 @@
 
 // 텔레그램 봇의 사용자 이름(@ 없이). 넣으면 소개와 최근 변경 페이지에 "텔레그램으로 알림 받기" 버튼(t.me 링크)이 나온다.
 // 비어 있으면 버튼을 숨긴다. 봇을 일반에 공개하기로 정한 뒤에 채울 것.
-export const TELEGRAM_BOT_NAME = '';
+export const TELEGRAM_BOT_NAME = 'jjOrdiance_bot';
 
 export default {
   watchList: [
