@@ -62,7 +62,7 @@ test('전북 항목으로만 기록된 전주 조례는 전주로 보이고 전�
   assert.deepEqual(titles(await api(`/api/recent${at('전주')}`)), ['전주 것']);
   assert.deepEqual(titles(await api(`/api/recent${at('전북')}`)), ['도청 것']);
   const { items } = await api('/api/recent');
-  assert.deepEqual(items.map((i) => [i.title, i.regions, i.regionLabel]), [['전주 것', ['전주'], '전주'], ['도청 것', ['전북'], '전북도청']]);
+  assert.deepEqual(items.map((i) => [i.title, i.regions, i.regionLabel]), [['전주 것', ['전주'], '전주'], ['도청 것', ['전북'], '전북']]);
 });
 
 test('감시하지 않는 시군 조례는 목록과 상세에서 빠지고, 저장된 기록은 그대로다', async () => {
@@ -171,10 +171,10 @@ test('표시용 지역은 알림 설정의 지역과 순서가 같고, 알림용
 });
 
 // --- 태그와 필터 ---
-test('필터는 도청을 드러내고 주소의 region 값은 그대로다', async () => {
+test('필터의 지역 이름은 주소의 region 값과 같다', async () => {
   const html = await page(`/recent${at('전북')}`);
-  assert.match(html, /<a href="\/recent\?region=%EC%A0%84%EB%B6%81" aria-current="page">전북도청<\/a>/);
-  assert.match(html, /<a href="\/recent\?region=%EA%B2%BD%EB%82%A8">경남도청<\/a>/);
+  assert.match(html, /<a href="\/recent\?region=%EC%A0%84%EB%B6%81" aria-current="page">전북<\/a>/);
+  assert.match(html, /<a href="\/recent\?region=%EA%B2%BD%EB%82%A8">경남<\/a>/);
   assert.match(html, />전주<\/a>/);
   assert.deepEqual((await api('/api/recent')).regions, ['전북', '전주', '경남', '창원', '완주']);
 });
@@ -219,7 +219,7 @@ test('카드에는 요약과 관련 회의가 있다는 표시만 있고 내용�
 
 test('목록 위에 요약과 관련 회의의 제공 범위를 알린다', async () => {
   const html = await page('/recent');
-  assert.match(html.slice(0, html.indexOf('<nav')), /관련 회의[^<]*전주시 조례 일부/);
+  assert.match(html.slice(0, html.indexOf('aria-label="지역 선택"')), /관련 회의[^<]*전주시 조례 일부/);
 });
 
 // --- 카드 안에서 펼치기 ---
@@ -398,9 +398,7 @@ test('🔗와 📄는 누르는 영역이 44px 이상이다', async () => {
 test('상세의 원문 버튼은 높이가 44px 이상이다', async () => {
   seed(JJ, linked);
   const html = await page(detailPath(linked));
-  const [, size, line] = /font: (\d+)px\/([\d.]+)/.exec(html);
-  const [, padding] = /\.button \{[^}]*padding: (\d+)px/.exec(html);
-  assert.ok(size * line + padding * 2 >= 44, String(size * line + padding * 2));
+  assert.match(html, /\.button \{[^}]*min-height: 44px/);
 });
 
 test('여러 카드를 펼쳐도 id가 겹치지 않는다', async () => {

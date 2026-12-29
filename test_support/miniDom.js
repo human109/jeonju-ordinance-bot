@@ -54,12 +54,12 @@ class El {
 
 function parseInto(root, html) {
   let node = root;
-  const token = /<!doctype[^>]*>|<(script|style)>([^]*?)<\/\1>|<\/([a-z0-9]+)>|<([a-z0-9]+)((?:\s+[\w-]+(?:="[^"]*")?)*)\s*>|([^<]+)/gy;
+  const token = /<!doctype[^>]*>|<(script|style)>([^]*?)<\/\1>|<\/([a-z0-9]+)>|<([a-z0-9]+)((?:\s+[\w-]+(?:="[^"]*")?)*)\s*(\/?)>|([^<]+)/gy;
   while (token.lastIndex < html.length) {
     const at = token.lastIndex;
     const m = token.exec(html);
     if (!m) throw new Error(`HTML을 읽지 못함: ${html.slice(at, at + 80)}`);
-    const [, raw, code, close, open, attrs, text] = m;
+    const [, raw, code, close, open, attrs, selfClosing, text] = m;
     if (raw) node.appendChild(new El(raw)).children.push(code);
     else if (close) {
       if (node.tag !== close) throw new Error(`닫는 태그가 맞지 않음: <${node.tag}> … </${close}>`);
@@ -67,7 +67,7 @@ function parseInto(root, html) {
     } else if (open) {
       const found = [...attrs.matchAll(/([\w-]+)(?:="([^"]*)")?/g)].map(([, name, value = '']) => [name, decode(value)]);
       const child = node.appendChild(new El(open, Object.fromEntries(found)));
-      if (!VOID.has(open)) node = child;
+      if (!VOID.has(open) && !selfClosing) node = child;
     } else if (text) node.children.push(decode(text));
   }
   if (node !== root) throw new Error(`닫지 않은 태그: <${node.tag}>`);

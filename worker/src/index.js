@@ -1,7 +1,8 @@
 import { getAgentByName } from 'agents';
 import { CouncilAgent } from './councilAgent.js';
 import { detailCache, listCache, searchCache } from './cache.js';
-import { GUIDE_HTML } from './guide.js';
+import { renderHomePage } from './guide.js';
+import { renderNotFoundPage } from './layout.js';
 import { parseChangeId, parseCursor, renderChangePage, renderChangePanel, renderRecentPage } from './recent.js';
 import { REGIONS, resolveRegion } from './regions.js';
 import { RESULT_LIMIT, parseQuery } from './search.js';
@@ -32,9 +33,9 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // Static explainer: how a change becomes a Telegram alert
+    // 소개
     if (url.pathname === '/' && request.method === 'GET') {
-      return new Response(GUIDE_HTML, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+      return new Response(renderHomePage(), { headers: htmlType });
     }
 
     // 설명 페이지의 예전 주소. 이미 공유된 링크가 깨지지 않게 한다.
@@ -149,6 +150,10 @@ export default {
       return Response.json({ webhookUrl: target, telegram: await res.json().catch(() => null) });
     }
 
+    // 사람이 주소로 여는 페이지에만 안내를 준다. API, 카드 안에 넣을 내용(?panel=1), GET이 아닌 요청은 글자만 준다.
+    if (request.method === 'GET' && !url.pathname.startsWith('/api/') && !url.searchParams.has('panel')) {
+      return new Response(renderNotFoundPage(), { status: 404, headers: htmlType });
+    }
     return new Response('not found', { status: 404 });
   },
 

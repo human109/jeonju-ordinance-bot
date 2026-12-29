@@ -147,3 +147,98 @@ test('상세는 조문 번호, 줄바꿈, 강조를 모두 적용하고 강조 �
     assert.equal(html.split('바뀐 곳이 많아').length - 1, 1, '강조하지 못한 조문에만 알린다');
   }
 });
+
+// --- 공통 상단, 소개, 404, 표기 통일 ---
+const { TELEGRAM_BOT_NAME } = await import('./src/config.js');
+const { renderHomePage } = await import('./src/guide.js');
+const { DELAY_NOTE, telegramBotUrl } = await import('./src/layout.js');
+const search = (q) => `/search?q=${encodeURIComponent(q)}`;
+const recentPageWith = (options) => renderRecentPage({ region: '전체', total: 0, offset: 0, items: [], nextCursor: null, isFirst: true, ...options });
+
+test('모든 페이지의 상단에 소개, 최근 변경, 조례 검색 링크가 있고 지금 페이지를 표시한다', async () => {
+  seed(PARKING);
+  for (const [path, current] of [['/', '소개'], ['/recent', '최근 변경'], [detailPath(PARKING), '최근 변경'], ['/search', '조례 검색'], [search('주차'), '조례 검색'], ['/nope', null]]) {
+    const { document } = openPage(await page(path), get);
+    const links = document.querySelectorAll('header a');
+    assert.deepEqual(links.map((a) => [a.textContent, a.pathname]), [['소개', '/'], ['최근 변경', '/recent'], ['조례 검색', '/search']], path);
+    assert.deepEqual(links.filter((a) => a.getAttribute('aria-current')).map((a) => a.textContent), current ? [current] : [], path);
+  }
+});
+
+test('소개는 5개 지역을 밝힌 한 줄 소개와 핵심 버튼으로 시작하고, 기술 설명은 접기 안에만 둔다', async () => {
+  const { document } = openPage(await page('/'), get);
+  const main = document.querySelector('main');
+  assert.equal(main.querySelector('h1').textContent, '우리 지역 조례가 바뀌면 알려드립니다');
+  for (const region of ['전북', '전주', '경남', '창원', '완주']) assert.ok(main.querySelector('.lead').textContent.includes(region), region);
+  assert.deepEqual(main.querySelectorAll('.cta a').map((a) => [a.textContent, a.pathname]), [['최근 변경 보기', '/recent'], ['조례 검색', '/search']]);
+  const folded = main.querySelectorAll('details').map((el) => el.textContent).join('');
+  const technical = /크론|Worker|SQLite|sendMessage|monitor\(\)|200ms|Durable/;
+  assert.match(folded, technical);
+  main.querySelectorAll('details').forEach((el) => { el.children = []; });
+  assert.doesNotMatch(document.querySelector('body').textContent, technical);
+  assert.ok(document.querySelectorAll('details').every((el) => el.getAttribute('open') === null));
+});
+
+test('봇 이름이 비어 있거나 잘못되면 텔레그램 버튼을 숨기고, 넣으면 소개와 최근 변경에 보인다', () => {
+  assert.equal(TELEGRAM_BOT_NAME, '', '운영자가 알려 주기 전에는 비워 둔다');
+  assert.deepEqual(['', undefined, 'a b', '"><script>', 'https://t.me/x'].map(telegramBotUrl), ['', '', '', '', '']);
+  assert.equal(telegramBotUrl('@Example_bot'), 'https://t.me/Example_bot');
+  for (const render of [renderHomePage, recentPageWith]) {
+    assert.doesNotMatch(render({ botName: '' }), /https:\/\/t\.me|텔레그램으로 알림 받기/);
+    assert.match(render({ botName: 'Example_bot' }), /<a class="button" href="https:\/\/t\.me\/Example_bot"[^>]*>텔레그램으로 알림 받기<\/a>/);
+  }
+});
+
+test('없는 주소는 404와 함께 한국어 안내와 최근 변경·검색 링크를 준다', async () => {
+  for (const path of ['/nope', '/recent/nope', detailPath(PARKING)]) {
+    const res = await get(path);
+    assert.equal(res.status, 404, path);
+    assert.match(res.headers.get('content-type'), /text\/html; charset=utf-8/);
+    assert.equal(res.headers.get('cache-control'), null);
+    const main = openPage(await res.text(), get).document.querySelector('main');
+    assert.equal(main.querySelector('h1').textContent, '페이지를 찾을 수 없습니다');
+    assert.deepEqual(main.querySelectorAll('a').map((a) => a.pathname), ['/recent', '/search']);
+  }
+  assert.deepEqual([(await get('/api/recent/nope')).status, await api('/api/recent/nope')], [404, { error: 'not found' }]);
+  for (const path of ['/api/nope', '/recent/nope?panel=1']) assert.doesNotMatch(await page(path), /<html/, path);
+});
+
+test('지연 시간 안내와 지역 이름, 날짜 형식이 모든 페이지에서 같다', async () => {
+  seed(PARKING, { title: '도 조례', promDate: '20260101', orgName: '전북특별자치도' });
+  assert.match(DELAY_NOTE, /최대 약 1시간[^]*최대 5분/);
+  for (const path of ['/', '/recent', '/search', search('주차')]) {
+    const html = await page(path);
+    assert.equal(html.split(DELAY_NOTE).length - 1, 1, path);
+    assert.doesNotMatch(html, /도청|한 시간쯤|20260701/, path);
+    assert.ok(html.includes('전북·전주·경남·창원·완주'), path);
+  }
+  assert.match(await page('/'), /2026-07-01/);
+});
+
+// --- 접근성 ---
+const cssColors = (css) => Object.fromEntries([...css.matchAll(/--([\w-]+): (#[0-9a-f]{6})/g)].map(([, name, value]) => [name, value]));
+const luminance = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+  .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+const contrast = (a, b) => { const [x, y] = [a, b].map(luminance).sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+
+test('밝은 화면과 어두운 화면 모두 글자는 4.5:1, 검색창 테두리는 3:1 이상이다', async () => {
+  const html = await page('/recent');
+  const [light, dark] = html.split('prefers-color-scheme: dark').slice(0, 2).map((css) => cssColors(css.split('* {')[0]));
+  for (const [name, colors] of [['밝은 화면', light], ['어두운 화면', { ...light, ...dark }]]) {
+    for (const [text, back] of [['new', 'new-bg'], ['amend', 'amend-bg'], ['del', 'del-bg'], ['accent', 'accent-bg'], ['accent', 'card'], ['accent', 'bg'],
+      ['on-accent', 'accent'], ['muted', 'code-bg'], ['muted', 'bg'], ['muted', 'card'], ['text', 'card']]) {
+      assert.ok(contrast(colors[text], colors[back]) >= 4.5, `${name} ${text}/${back}: ${contrast(colors[text], colors[back])}`);
+    }
+    for (const back of ['card', 'bg']) assert.ok(contrast(colors.field, colors[back]) >= 3, `${name} field/${back}`);
+  }
+  assert.match(html, /\.search input \{[^}]*border: 1px solid var\(--field\)/);
+});
+
+test('키보드 초점 윤곽선이 있고, 누르는 곳의 높이가 44px 이상이다', async () => {
+  for (const path of ['/', '/recent', '/search', '/nope']) assert.match(await page(path), /:focus-visible \{ outline: 3px solid var\(--accent\)/, path);
+  const html = await page('/recent');
+  for (const selector of ['header a', '.chips a', '.actions .badge', '.search input', '.search button', '.fold', '.more', '.button', 'summary']) {
+    const rule = html.split('\n').join(' ').split('}').find((part) => part.split('{')[0].split(',').some((one) => one.trim() === selector) && /min-height: 44px/.test(part));
+    assert.ok(rule, selector);
+  }
+});

@@ -432,9 +432,8 @@ test('/ 안내에 지역 선택 구독 방법이 있다', async () => {
   const html = await (await worker.fetch(new Request('https://worker.test/'), env)).text();
   assert.match(html, /창원/);
   assert.match(html, /\/subscribe 창원/);
-  assert.match(html, /전북특별자치도·전주시·경상남도·창원시·완주군별로/);
+  assert.match(html, /전북·전주·경남·창원·완주 지역별로/);
   assert.match(html, /경남·창원·완주는 직접 구독한 사람에게만/);
-  assert.match(html, /전북·전주·경남·창원·완주 중에서/);
 });
 
 test('수집 도중의 로컬 state.json을 이관하면 진행 위치부터 이어받는다', async () => {
@@ -633,7 +632,7 @@ test('/recent: 지역 필터는 해당 지역만 보여주고 고른 지역을 �
     [GN]: [{ title: '경남 것', promDate: '20260103', orgName: '경상남도' }], [CW]: [{ title: '창원 것', promDate: '20260104', orgName: '경상남도 창원시' }],
     [WJ]: [{ title: '완주 것', promDate: '20260105', orgName: '전북특별자치도 완주군' }],
   });
-  for (const [region, label] of [['전북', '전북도청'], ['전주', '전주'], ['경남', '경남도청'], ['창원', '창원'], ['완주', '완주']]) {
+  for (const [region, label] of [['전북', '전북'], ['전주', '전주'], ['경남', '경남'], ['창원', '창원'], ['완주', '완주']]) {
     assert.deepEqual(titles(await api(`/api/recent${at(region)}`)), [`${region} 것`]);
     const html = await page(`/recent${at(region)}`);
     assert.match(html, new RegExp(`aria-current="page">${label}</a>`));
@@ -874,11 +873,11 @@ test('/와 /recent는 서로 링크한다', async () => {
 });
 
 // --- 라우팅 ---
-test('GET /는 알림 동작 원리 페이지를 보여준다', async () => {
+test('GET /는 소개 페이지를 보여준다', async () => {
   const res = await get('/');
   assert.equal(res.status, 200);
   assert.match(res.headers.get('content-type'), /text\/html; charset=utf-8/);
-  assert.match(await res.text(), /<title>조례 알림 동작 원리<\/title>/);
+  assert.match(await res.text(), /<title>조례 알림 - 우리 지역/);
 });
 
 test('GET /how와 /how/는 /로 리다이렉트한다', async () => {

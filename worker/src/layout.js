@@ -1,0 +1,124 @@
+// 모든 페이지가 함께 쓰는 틀: 색과 글꼴, 상단 메뉴, 검색창, 공통 안내 문구, 없는 주소 안내.
+import { TELEGRAM_BOT_NAME } from './config.js';
+import { escapeHtml } from './format.js';
+import { REGIONS } from './regions.js';
+
+/** 지역 이름을 나열할 때는 어디서나 이 표기를 쓴다. */
+export const REGION_NAMES = REGIONS.map(({ label }) => label).join('·');
+export const REGION_NOTE = '전북과 경남은 도에서 만든 조례이고, 시군 조례는 전주·창원·완주만 있습니다.';
+/** 지연 시간 안내. 수집(크론 주기)과 웹 반영(cache.js)은 기준이 다르므로 나눠 적는다. */
+export const DELAY_NOTE = '법제처에 올라온 조례를 수집하는 데 최대 약 1시간, 수집한 내용이 웹에 보이는 데 최대 5분 걸립니다.';
+
+// 글자 대비 4.5:1, 입력칸 테두리(--field) 대비 3:1 이상이어야 한다 (test_ui.js가 계산한다).
+const BASE_CSS = `  :root {
+    --bg: #f7f8fa; --card: #ffffff; --text: #1c2330; --muted: #566072;
+    --line: #dde2ea; --field: #737e90; --accent: #1d4ed8; --accent-bg: #e8f0fe; --on-accent: #ffffff;
+    --new: #166534; --new-bg: #e6f6ec; --amend: #92400e; --amend-bg: #fdf1dc;
+    --del: #a61b12; --del-bg: #fdecea; --code-bg: #eef1f6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12161d; --card: #1a202b; --text: #e6e9ef; --muted: #a3adbd;
+      --line: #2c3544; --field: #7d899c; --accent: #7aa7ff; --accent-bg: #1d2a45; --on-accent: #12161d;
+      --new: #5bd08a; --new-bg: #14301f; --amend: #f0b45a; --amend-bg: #3a2a10;
+      --del: #ffa198; --del-bg: #3d1c1a; --code-bg: #232b38;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.7 -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+  header { background: var(--card); border-bottom: 1px solid var(--line); }
+  header nav { display: flex; gap: 4px; max-width: 760px; margin: 0 auto; padding: 0 8px; }
+  header a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; border-bottom: 3px solid transparent; color: var(--text); text-decoration: none; }
+  header a[aria-current] { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 1.7rem; line-height: 1.4; margin: 0 0 8px; }
+  h2 { font-size: 1.2rem; margin: 40px 0 12px; }
+  p { margin: 8px 0; }
+  .lead { color: var(--muted); }
+  a { color: var(--accent); }
+  .tag { display: inline-block; padding: 1px 9px; border-radius: 99px; font-size: .85rem; font-weight: 600; }
+  .tag.new { background: var(--new-bg); color: var(--new); }
+  .tag.amend { background: var(--amend-bg); color: var(--amend); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 12px 0; }
+  .button { display: inline-flex; align-items: center; min-height: 44px; padding: 9px 16px; border-radius: 8px; background: var(--accent-bg); font-weight: 600; text-decoration: none; }
+  .button.primary { background: var(--accent); color: var(--on-accent); }
+  .cta { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0; }
+  .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0; }
+  .chips a {
+    display: inline-flex; align-items: center; min-height: 44px; padding: 7px 16px; border: 1px solid var(--line); border-radius: 99px;
+    background: var(--card); color: var(--text); text-decoration: none;
+  }
+  .chips a[aria-current] { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); font-weight: 700; }
+  summary { min-height: 44px; padding: 9px 0; color: var(--accent); cursor: pointer; }
+  footer { margin-top: 40px; color: var(--muted); font-size: .88rem; }
+  .search { display: flex; gap: 8px; margin: 16px 0; }
+  .search input {
+    flex: 1; min-width: 0; min-height: 44px; padding: 10px 14px; border: 1px solid var(--field); border-radius: 8px;
+    background: var(--card); color: var(--text); font: inherit;
+  }
+  .search button { min-height: 44px; padding: 10px 20px; border: 0; border-radius: 8px; background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 600; cursor: pointer; }`;
+
+const MENU = [['/', '소개'], ['/recent', '최근 변경'], ['/search', '조례 검색']];
+
+/**
+ * @param {Object} options
+ * @param {string} options.title 이스케이프한 제목
+ * @param {string} options.body main 안의 HTML
+ * @param {string} [options.section] 지금 페이지가 속한 메뉴의 주소
+ * @param {boolean} [options.isSubpage] 메뉴의 페이지 자체가 아니라 그 아래 페이지인지
+ * @param {string} [options.css]
+ * @param {string} [options.script] <script> 요소
+ */
+export function renderPage({ title, body, section, isSubpage = false, css = '', script = '' }) {
+  const links = MENU.map(([href, label]) => `<a href="${href}"${href === section ? ` aria-current="${isSubpage ? 'true' : 'page'}"` : ''}>${label}</a>`);
+  return `<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title}</title>
+<style>
+${BASE_CSS}
+${css}
+</style>
+</head>
+<body>
+<header><nav aria-label="주요 메뉴">${links.join('')}</nav></header>
+<main>
+${body}
+</main>
+${script}
+</body>
+</html>`;
+}
+
+/** /search로 보내는 검색창. 글자 수 제한은 search.js와 같아야 한다. region이 있으면 그 지역을 유지한다. */
+export const renderSearchForm = ({ q = '', region = '' } = {}) => `<form class="search" action="/search" method="get" role="search">
+    <input type="search" name="q" aria-label="조례명 검색" placeholder="조례명 검색 (예: 주차장, 유기견)" required minlength="2" maxlength="50" value="${escapeHtml(q)}">${
+  region ? `<input type="hidden" name="region" value="${escapeHtml(region)}">` : ''}
+    <button type="submit">검색</button>
+  </form>`;
+
+/** @returns {string} 텔레그램 봇 주소. 봇 이름이 비었거나 형식에 맞지 않으면 빈 문자열 */
+export function telegramBotUrl(botName) {
+  const name = (botName ?? '').replace(/^@/, '');
+  return /^\w{5,32}$/.test(name) ? `https://t.me/${name}` : '';
+}
+
+/** 알림 신청 버튼. 봇 이름(config.js의 TELEGRAM_BOT_NAME)이 없으면 아무것도 그리지 않는다. */
+export function renderBotButton(botName = TELEGRAM_BOT_NAME) {
+  const url = telegramBotUrl(botName);
+  return url ? `<a class="button" href="${url}" target="_blank" rel="noopener noreferrer">텔레그램으로 알림 받기</a>` : '';
+}
+
+/** 없는 주소 (404) */
+export const renderNotFoundPage = () => renderPage({
+  title: '페이지를 찾을 수 없습니다',
+  body: `  <h1>페이지를 찾을 수 없습니다</h1>
+  <p>주소가 잘렸거나 바뀌었을 수 있습니다. 찾던 조례가 있다면 아래에서 다시 찾아보세요.</p>
+  <p class="cta"><a class="button primary" href="/recent">최근 변경 보기</a><a class="button" href="/search">조례 검색</a></p>`,
+});

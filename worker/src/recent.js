@@ -4,7 +4,7 @@ import { meetingsFor } from './bills.js';
 import bills from './bills.json';
 import { EXPAND_SCRIPT } from './expand.js';
 import { articleLabel, escapeHtml, formatArticlePreviewHtml, formatDate } from './format.js';
-import { BASE_CSS, renderSearchForm } from './guide.js';
+import { DELAY_NOTE, REGION_NAMES, REGION_NOTE, renderBotButton, renderPage, renderSearchForm } from './layout.js';
 import { ALL, REGIONS, regionOf } from './regions.js';
 import { REASON_NOT_FOUND, whyFor } from './why.js';
 import whySummaries from './why.json';
@@ -136,30 +136,21 @@ const COMMON_CSS = `  .meta { display: flex; flex-wrap: wrap; align-items: cente
   .tag.plain { background: var(--code-bg); color: var(--muted); }`;
 
 // 상세 내용. 상세 페이지와 목록에서 펼친 카드가 함께 쓴다.
-const BODY_CSS = `  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 12px 0; }
-  .card h3 { font-size: 1rem; margin: 0 0 8px; }
+const BODY_CSS = `  .card h3 { font-size: 1rem; margin: 0 0 8px; }
   .card h3:not(:first-child), .card h4 { font-size: .9rem; margin: 12px 0 4px; color: var(--muted); }
   .card ul { margin: 0; padding-left: 20px; }
   .card small { color: var(--muted); }
   .facts { display: grid; grid-template-columns: auto 1fr; gap: 2px 16px; margin: 0 0 14px; }
   .facts dt { color: var(--muted); }
   .facts dd { margin: 0; overflow-wrap: anywhere; }
-  .button { display: inline-block; padding: 9px 16px; border-radius: 8px; background: var(--accent-bg); font-weight: 600; text-decoration: none; }
   .body { white-space: pre-wrap; overflow-wrap: anywhere; }
   del { background: var(--del-bg); color: var(--del); }
   ins { background: var(--new-bg); color: var(--new); font-weight: 700; text-decoration: none; }
-  .preview { background: var(--code-bg); border-radius: 8px; padding: 8px 12px; }
-  .card summary { cursor: pointer; color: var(--accent); padding: 8px 0; }`;
+  .preview { background: var(--code-bg); border-radius: 8px; padding: 8px 12px; }`;
 
 // 카드에서 누르는 곳은 높이를 44px 안팎으로 두고 서로 띄운다. 카드의 빈 곳은 눌러도 아무 일이 없다.
 export const LIST_CSS = `${COMMON_CSS}
 ${BODY_CSS}
-  nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0; }
-  nav a {
-    padding: 7px 16px; border: 1px solid var(--line); border-radius: 99px;
-    background: var(--card); color: var(--text); text-decoration: none;
-  }
-  nav a[aria-current] { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); font-weight: 700; }
   .changes { list-style: none; margin: 0; padding: 0; }
   .change { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 10px 0; }
   .change h2 { font-size: 1.1rem; line-height: 1.5; margin: 0; overflow-wrap: anywhere; }
@@ -184,7 +175,7 @@ ${BODY_CSS}
     margin: 0; padding: 10px 18px; border-radius: 8px; background: var(--text); color: var(--card); font-size: .95rem; pointer-events: none;
   }
   .toast:empty { opacity: 0; }
-  .actions .badge { padding: 8px 14px; border-radius: 99px; background: var(--accent-bg); text-decoration: none; }
+  .actions .badge { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 14px; border-radius: 99px; background: var(--accent-bg); text-decoration: none; }
   .history { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; margin: 0; color: var(--muted); font-size: .9rem; }
   .history a { display: inline-block; padding: 10px 0; touch-action: manipulation; }
   .history a[aria-current] { font-weight: 700; }
@@ -194,9 +185,9 @@ ${BODY_CSS}
   .basic .fold { display: none; }
   .panel h2 { margin: 20px 0 8px; }
   .panel section { scroll-margin-top: 12px; }
-  .fold { width: 100%; padding: 11px; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--accent); font: inherit; cursor: pointer; }
+  .fold { width: 100%; min-height: 44px; padding: 11px; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--accent); font: inherit; cursor: pointer; }
   .pager { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 20px 0; }
-  .more { padding: 10px 20px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent-bg); font-weight: 600; text-decoration: none; }`;
+  .more { display: inline-flex; align-items: center; min-height: 44px; padding: 10px 20px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent-bg); font-weight: 600; text-decoration: none; }`;
 
 const DETAIL_CSS = `${COMMON_CSS}
 ${BODY_CSS}
@@ -338,27 +329,17 @@ export const renderChangePanel = (item) => `${renderBody(item, { idPrefix: `${it
 
 /** 조례 한 건의 상세 페이지 (GET /recent/:id) */
 export function renderChangePage(item) {
-  return `<!doctype html>
-<html lang="ko">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${titleOf(item)} - 변경 내용</title>
-<style>
-${BASE_CSS}
-${DETAIL_CSS}
-</style>
-</head>
-<body>
-<main>
-  <p><a href="/recent">← 최근 변경된 조례</a></p>
+  return renderPage({
+    title: `${titleOf(item)} - 변경 내용`,
+    section: '/recent',
+    isSubpage: true,
+    css: DETAIL_CSS,
+    body: `  <p><a href="/recent">← 최근 변경된 조례</a></p>
   ${renderMeta(item)}
   <h1>${titleOf(item)}</h1>
   ${renderBody(item, { sourceUrl: item.url })}
-  <footer><p>데이터 출처: 법제처 국가법령정보 Open API</p></footer>
-</main>
-</body>
-</html>`;
+  <footer><p>데이터 출처: 법제처 국가법령정보 Open API</p></footer>`,
+  });
 }
 
 const recentHref = (region, cursor) => {
@@ -367,7 +348,7 @@ const recentHref = (region, cursor) => {
 };
 
 /** 지역 필터. @param {(name: string) => string} hrefOf 지역 이름으로 이스케이프하지 않은 주소를 만든다 */
-export const renderRegionNav = (region, hrefOf) => `<nav aria-label="지역 선택">
+export const renderRegionNav = (region, hrefOf) => `<nav class="chips" aria-label="지역 선택">
     ${[{ name: ALL, label: ALL }, ...REGIONS].map(({ name, label }) => `<a href="${escapeHtml(hrefOf(name))}"${
   name === region ? ' aria-current="page"' : ''}>${label}</a>`).join('\n    ')}
   </nav>`;
@@ -375,8 +356,9 @@ export const renderRegionNav = (region, hrefOf) => `<nav aria-label="지역 선�
 /**
  * @param {Object} options region은 resolveRegion()이 준 이름, total·items·nextCursor는 listPage() 결과
  * @param {boolean} options.isFirst 첫 페이지인지
+ * @param {string} [options.botName] 기본은 config.js의 TELEGRAM_BOT_NAME
  */
-export function renderRecentPage({ region, total, items, nextCursor, isFirst }) {
+export function renderRecentPage({ region, total, items, nextCursor, isFirst, botName }) {
   const current = REGIONS.find(({ name }) => name === region);
   const more = nextCursor
     ? `<a class="more" href="${escapeHtml(recentHref(region, nextCursor))}" rel="next">다음 ${PAGE_SIZE}건 더 보기</a>` : '';
@@ -386,33 +368,24 @@ export function renderRecentPage({ region, total, items, nextCursor, isFirst }) 
     ? `<ol class="changes">\n    ${items.map(renderItem).join('\n    ')}\n  </ol>`
     : `<div class="card">${emptyNote}</div>`;
 
-  return `<!doctype html>
-<html lang="ko">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>최근 변경된 조례${current ? ` - ${current.label}` : ''}</title>
-<style>
-${BASE_CSS}
-${LIST_CSS}
-</style>
-</head>
-<body>
-<main>
-  <h1>최근 변경된 조례</h1>
-  <p class="lead">새로 만들어지거나 고쳐진 조례를 공포일 최신순으로 ${PAGE_SIZE}건씩 보여줍니다.</p>
-  <p class="lead">“왜 바뀌었나” 요약과 관련 회의는 전주시 조례 일부부터 제공합니다.</p>
+  const botButton = renderBotButton(botName);
+  return renderPage({
+    title: `최근 변경된 조례${current ? ` - ${current.label}` : ''}`,
+    section: '/recent',
+    css: LIST_CSS,
+    script: EXPAND_SCRIPT,
+    body: `  <h1>최근 변경된 조례</h1>
+  <p class="lead">${REGION_NAMES}에서 새로 만들어지거나 고쳐진 조례를 공포일 최신순으로 ${PAGE_SIZE}건씩 보여줍니다.</p>
+  <p class="lead">“왜 바뀌었나” 요약과 관련 회의는 전주시 조례 일부부터 제공합니다.</p>${botButton && `\n  <p>${botButton}</p>`}
   ${renderSearchForm({ region: current?.name })}
   ${renderRegionNav(region, recentHref)}
   <p class="lead">전체 ${total}건</p>
   ${list}${more || back ? `\n  <p class="pager">${more}${back}</p>` : ''}
   <footer>
+    <p>${REGION_NOTE}</p>
     <p>관련 회의는 전주시의회 회의록에서 조례명과 의결일이 분명히 맞는 안건만 보여주고, “왜 바뀌었나”는 그 회의록을 AI로 미리 요약한 것입니다.</p>
-    <p>새 변경은 최대 5분 늦게 보일 수 있습니다.</p>
-    <p><a href="/">조례 알림 동작 원리</a> · 데이터 출처: 법제처 국가법령정보 Open API</p>
-  </footer>
-</main>
-${EXPAND_SCRIPT}
-</body>
-</html>`;
+    <p>${DELAY_NOTE}</p>
+    <p>데이터 출처: 법제처 국가법령정보 Open API</p>
+  </footer>`,
+  });
 }

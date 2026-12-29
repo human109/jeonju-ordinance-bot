@@ -352,7 +352,7 @@ test('같은 변경이 두 조례 키로 기록됐어도 이력에는 한 번만
 test('검색 범위와 한계를 알린다', async () => {
   for (const p of ['/search', path('주차장')]) {
     const html = await page(p);
-    for (const text of ['전북도청', '전주', '완주', '경남도청', '창원', '조례명', '본문']) assert.ok(html.includes(text), text);
+    for (const text of ['전북', '전주', '완주', '경남', '창원', '조례명', '본문']) assert.ok(html.includes(text), text);
   }
 });
 
@@ -390,7 +390,7 @@ test('/recent 위의 검색창은 고른 지역을 유지해 /search로 보내�
   assert.match(form, /method="get"/);
   assert.match(form, /name="q"[^>]*minlength="2"/);
   assert.match(form, /name="region" value="창원"/);
-  assert.ok(html.indexOf('<form') < html.indexOf('<nav'));
+  assert.ok(html.indexOf('<form') < html.indexOf('aria-label="지역 선택"'));
   assert.doesNotMatch(await page('/recent'), /name="region"/);
   assert.match(await page('/'), /href="\/search"/);
   const search = await page(path('주차장', '창원'));

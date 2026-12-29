@@ -1,7 +1,7 @@
 // 조례 검색 페이지 (GET /search). 검색 자체는 search.js.
 import { EXPAND_SCRIPT } from './expand.js';
 import { escapeHtml } from './format.js';
-import { BASE_CSS, renderSearchForm } from './guide.js';
+import { DELAY_NOTE, REGION_NAMES, REGION_NOTE, renderPage, renderSearchForm } from './layout.js';
 import { LIST_CSS, dateOf, renderBadges, renderBasicPanel, renderCard, renderRegionNav } from './recent.js';
 import { ALL, REGIONS } from './regions.js';
 import { MAX_QUERY_LENGTH, MIN_QUERY_LENGTH, RESULT_LIMIT } from './search.js';
@@ -74,31 +74,20 @@ function renderResults({ q, region, regionLabel, result }) {
 export function renderSearchPage({ q, region, error, result }) {
   const regionLabel = REGIONS.find(({ name }) => name === region)?.label ?? ALL;
   const notice = error && error !== 'empty' ? `<div class="card">${QUERY_ERRORS[error]}</div>` : '';
-  return `<!doctype html>
-<html lang="ko">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${q ? `${escapeHtml(q)} - ` : ''}조례 검색</title>
-<style>
-${BASE_CSS}
-${LIST_CSS}
-</style>
-</head>
-<body>
-<main>
-  <p><a href="/recent">← 최근 변경된 조례</a></p>
-  <h1>조례 검색</h1>
+  return renderPage({
+    title: `${q ? `${escapeHtml(q)} - ` : ''}조례 검색`,
+    section: '/search',
+    css: LIST_CSS,
+    script: EXPAND_SCRIPT,
+    body: `  <h1>조례 검색</h1>
   ${renderSearchForm({ q, region: region === ALL ? '' : region })}
   ${renderRegionNav(region, (name) => searchHref(q, name))}
   ${result ? renderResults({ q, region, regionLabel, result }) : notice}
   <footer>
-    <p>검색 범위: ${REGIONS.map(({ label }) => label).join(', ')}의 조례명. 조례 본문과 규칙, 다른 시군 조례는 찾지 않습니다. 전북도청과 경남도청은 도 자체 조례만 있습니다.</p>
-    <p>한 번에 최대 ${RESULT_LIMIT}건을 보여주며, 새 조례는 한 시간쯤 늦게 나타날 수 있습니다. 변경 이력은 이 서비스가 기록한 것만 있습니다. 폐지된 조례가 남아 있을 수 있으니 효력은 원문에서 확인하세요.</p>
-    <p><a href="/">조례 알림 동작 원리</a> · 데이터 출처: 법제처 국가법령정보 Open API</p>
-  </footer>
-</main>
-${EXPAND_SCRIPT}
-</body>
-</html>`;
+    <p>검색 범위: ${REGION_NAMES}의 조례명. 조례 본문과 규칙은 찾지 않습니다. ${REGION_NOTE}</p>
+    <p>한 번에 최대 ${RESULT_LIMIT}건을 보여줍니다. 변경 이력은 이 서비스가 기록한 것만 있습니다. 폐지된 조례가 남아 있을 수 있으니 효력은 원문에서 확인하세요.</p>
+    <p>${DELAY_NOTE}</p>
+    <p>데이터 출처: 법제처 국가법령정보 Open API</p>
+  </footer>`,
+  });
 }
