@@ -476,6 +476,30 @@ test('요약과 관련 회의가 없는 상세에는 빈 구역을 넣지 않고
   assert.match(html, /폐지된 조례/);
 });
 
+test('신규 제정 조례의 비교 구역은 카드 안과 상세 모두 원문으로 연결한다', async () => {
+  const created = { title: '새 조례', promDate: '20260101' };
+  seed(JJ, created);
+  compare(created, 'new');
+  for (const query of ['', '?panel=1']) {
+    const html = await page(detailPath(created) + query);
+    assert.match(html, /<p class="card">신규 제정된 조례입니다\. 조문은 원문에서 확인하세요\. <a href="https:\/\/www\.law\.go\.kr\/LSW\/ordinInfoP\.do\?ordinSeq=1" target="_blank" rel="noopener noreferrer">원문 보기<\/a><\/p>/, query);
+    assert.doesNotMatch(html, /비교할 이전 조문이 없습니다/, query);
+  }
+});
+
+test('신규 제정 조례에 쓸 수 있는 원문 주소가 없으면 기존 문구를 보여준다', async () => {
+  for (const [i, url] of ['', 'javascript:alert(1)'].entries()) {
+    const created = { title: `주소 없는 조례${i}`, promDate: '20260101', url };
+    seed(JJ, created);
+    compare(created, 'new');
+    for (const query of ['', '?panel=1']) {
+      const html = await page(detailPath(created) + query);
+      assert.match(html, /<p class="card">신규 제정이라 비교할 이전 조문이 없습니다\.<\/p>/, url);
+      assert.doesNotMatch(html, /원문 보기|javascript:/, url);
+    }
+  }
+});
+
 // --- 캐시 ---
 /** Durable Object 호출 횟수를 센다. */
 const countCalls = (...names) => {

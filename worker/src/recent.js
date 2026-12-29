@@ -220,7 +220,7 @@ const renderSourceLink = (url) => (isWebUrl(url)
 const FOLD_BUTTON = '<button class="fold" type="button">접기</button>';
 
 /**
- * /recent와 /search가 함께 쓰는 카드: 지역·유형·날짜 / 조례명 / 행동 링크 한 줄. 원문 링크는 여기 하나만 두고 펼친 내용에는 넣지 않는다.
+ * /recent와 /search가 함께 쓰는 카드: 지역·유형·날짜 / 조례명 / 행동 링크 한 줄. 원문 링크는 여기 하나만 두고, 펼친 내용에는 신규 제정 안내에만 넣는다.
  * @param {Object} item regionLabel, promDate, title, url (있으면 revision, kind, promNo)
  * @param {Object} options
  * @param {string} options.href 조례명을 누르면 펼칠 내용의 주소
@@ -292,7 +292,7 @@ function renderArticle({ no, title, type, preview, before, after }) {
     </div>`;
 }
 
-function renderComparison({ comparison, revision }, idPrefix) {
+function renderComparison({ comparison, revision, url }, idPrefix) {
   if (comparison?.status === 'compared') {
     return `<section id="${idPrefix}changes">
     <h2>바뀐 조문 ${comparison.articleCount}건</h2>
@@ -301,6 +301,7 @@ function renderComparison({ comparison, revision }, idPrefix) {
   </section>`;
   }
   const note = revision === '폐지' ? '폐지된 조례라 조문 비교가 없습니다.'
+    : comparison?.status === 'new' && isWebUrl(url) ? `신규 제정된 조례입니다. 조문은 원문에서 확인하세요. ${linkTo(url, '원문 보기')}`
     : COMPARISON_NOTES[comparison?.status] ?? '조문 비교 자료가 없습니다. 바뀐 내용은 원문에서 확인하세요.';
   return `<p class="card">${note}</p>`;
 }
@@ -323,7 +324,7 @@ function renderBody(item, { idPrefix = '', sourceUrl } = {}) {
   ${renderComparison(item, idPrefix)}${renderWhy(item.why, idPrefix)}${renderMeetings(item.meetings, idPrefix)}`;
 }
 
-/** 목록의 카드 안에 펼칠 내용 (GET /recent/:id?panel=1). 조례명과 원문 링크는 카드에 있어 넣지 않는다. 구역 id 규칙은 expand.js와 같아야 한다. */
+/** 목록의 카드 안에 펼칠 내용 (GET /recent/:id?panel=1). 조례명과 원문 버튼은 카드에 있어 넣지 않는다(신규 제정 안내의 원문 링크는 예외). 구역 id 규칙은 expand.js와 같아야 한다. */
 export const renderChangePanel = (item) => `${renderBody(item, { idPrefix: `${item.id}-` })}
   ${FOLD_BUTTON}`;
 
