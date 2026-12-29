@@ -102,6 +102,7 @@ export function renderPage({ title, body, section, isSubpage = false, css = '', 
 <head>
 <meta charset="utf-8">
 <meta name="google-site-verification" content="RmuK9R580IXBq83mE3Jmhpr_2bYlWVKdK6Ql3bBtqVw">
+<meta name="naver-site-verification" content="15e46c3187618e15a029a195e7136835d0ea9dd6">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${renderHead({ title, ...head })}
 <style>
