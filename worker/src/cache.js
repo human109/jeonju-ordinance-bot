@@ -1,5 +1,5 @@
 // /recent, /search, /minutes 조회 결과의 Worker 메모리 캐시. 웹 조회가 알림 크론과 같은 Durable Object에 몰리지 않게 한다.
-// 이 파일은 /recent, /search, /minutes 계열 경로와 sitemap.xml만 쓴다. /status나 관리자 경로의 응답은 넣지 말 것.
+// 이 파일은 메인(/)과 /recent, /search, /minutes 계열 경로, sitemap.xml만 쓴다. /status나 관리자 경로의 응답은 넣지 말 것.
 
 const TTL_MS = 5 * 60_000;
 

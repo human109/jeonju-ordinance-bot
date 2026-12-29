@@ -429,8 +429,8 @@ test('기존 all 구독자는 전북·전주 구독으로 이관되고, 새 all 
   assert.deepEqual(keys('6'), []);
 });
 
-test('/ 안내에 지역 선택 구독 방법이 있다', async () => {
-  const html = await (await worker.fetch(new Request('https://worker.test/'), env)).text();
+test('/about 안내에 지역 선택 구독 방법이 있다', async () => {
+  const html = await (await worker.fetch(new Request('https://worker.test/about'), env)).text();
   assert.match(html, /창원/);
   assert.match(html, /\/subscribe 창원/);
   assert.match(html, /전북·전주·경남·창원·완주 지역별로/);
@@ -874,19 +874,11 @@ test('/와 /recent는 서로 링크한다', async () => {
 });
 
 // --- 라우팅 ---
-test('GET /는 소개 페이지를 보여준다', async () => {
+test('GET /는 메인 페이지를 보여준다', async () => {
   const res = await get('/');
   assert.equal(res.status, 200);
   assert.match(res.headers.get('content-type'), /text\/html; charset=utf-8/);
   assert.match(await res.text(), /<title>조례 알림 - 우리 지역/);
-});
-
-test('GET /how와 /how/는 /로 리다이렉트한다', async () => {
-  for (const path of ['/how', '/how/']) {
-    const res = await get(path);
-    assert.equal(res.status, 301);
-    assert.equal(res.headers.get('location'), 'https://worker.test/');
-  }
 });
 
 test('GET /status는 상태 요약을 JSON으로 준다', async () => {

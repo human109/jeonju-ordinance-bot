@@ -73,7 +73,7 @@ const region = (name) => encodeURIComponent(name);
 // --- 제목, 설명, canonical, 공유 카드 ---
 test('색인할 페이지는 저마다 다른 제목과 설명, 정식 주소, 공유 카드를 갖는다', async () => {
   seed(PARKING);
-  const paths = ['/', '/recent', `/recent?region=${region('전주')}`, `/recent?region=${region('창원')}`, detailPath(PARKING), '/search', '/minutes',
+  const paths = ['/', '/about', '/recent', `/recent?region=${region('전주')}`, `/recent?region=${region('창원')}`, detailPath(PARKING), '/search', '/minutes',
     `/minutes?region=${region('완주')}`, `/minutes/${committee.id}`, `/minutes/${plenary.id}`];
   const seen = { title: new Set(), description: new Set() };
   for (const path of paths) {
@@ -100,7 +100,7 @@ test('상세의 제목과 설명에는 조례명, 지역, 구분, 공포일이 �
 });
 
 test('추적용 값이나 끝의 빗금이 붙은 주소도 같은 정식 주소를 가리킨다', async () => {
-  for (const [path, canonical] of [['/?utm_source=x', '/'], ['/recent/?utm_source=x', '/recent'], ['/recent?region=%EC%A0%84%EC%B2%B4', '/recent'], [`/search?region=${region('전주')}`, '/search'], ['/minutes/?page=1', '/minutes']]) {
+  for (const [path, canonical] of [['/?utm_source=x', '/'], [`/?region=${region('전주')}`, '/'], ['/about/', '/about'], ['/recent/?utm_source=x', '/recent'], ['/recent?region=%EC%A0%84%EC%B2%B4', '/recent'], [`/search?region=${region('전주')}`, '/search'], ['/minutes/?page=1', '/minutes']]) {
     assert.equal(headOf(await page(path)).canonical, `${SITE_URL}${canonical}`, path);
   }
 });
@@ -140,7 +140,7 @@ test('안건 페이지는 조례와 이어진 것만 색인한다', async () => 
 });
 
 // --- 구조화 데이터 ---
-test('소개에는 WebSite와 검색 주소가 있다', async () => {
+test('메인에는 WebSite와 검색 주소가 있다', async () => {
   const site = typeOf(headOf(await page('/')).ld, 'WebSite');
   assert.deepEqual([site.name, site.url, site.inLanguage], ['조례 알림', `${SITE_URL}/`, 'ko']);
   assert.equal(site.potentialAction.target.urlTemplate, `${SITE_URL}/search?q={search_term_string}`);
@@ -226,7 +226,7 @@ test('요약 문장은 구분마다 자연스럽고, 모르는 것은 말하지 
 });
 
 test('소개는 무엇을 하는 서비스인지, 지역과 자료 출처를 문장으로 밝힌다', async () => {
-  const { document } = openPage(await page('/'), get);
+  const { document } = openPage(await page('/about'), get);
   const about = document.querySelector('#about');
   for (const { orgNames: [org] } of REGIONS) assert.ok(about.textContent.includes(org), org);
   assert.match(about.textContent, /조례 알림은 [^.]*서비스입니다\./);
@@ -260,7 +260,7 @@ test('sitemap.xml에는 메뉴, 지역, 조례 상세, 회의록이 정식 주�
   const entries = [...xml.matchAll(/<url><loc>([^<]+)<\/loc>(?:<lastmod>([^<]+)<\/lastmod>)?<\/url>/g)].map(([, loc, lastmod]) => [loc.replace(SITE_URL, ''), lastmod]);
   const paths = entries.map(([path]) => path);
   assert.equal(new Set(paths).size, paths.length);
-  for (const path of ['/', '/recent', `/recent?region=${region('전주')}`, '/search', '/minutes', `/minutes?region=${region('완주')}`, `/minutes/${committee.id}`]) assert.ok(paths.includes(path), path);
+  for (const path of ['/', '/about', '/recent', `/recent?region=${region('전주')}`, '/search', '/minutes', `/minutes?region=${region('완주')}`, `/minutes/${committee.id}`]) assert.ok(paths.includes(path), path);
   assert.deepEqual(entries.filter(([path]) => path.startsWith('/recent/')), [[detailPath(PARKING), '2026-11-12']], '보여주지 않는 지역은 빼고, 마지막으로 내용이 바뀐 날을 적는다');
   for (const path of paths) assert.deepEqual([headOf(await page(path)).canonical, headOf(await page(path)).metas.robots], [`${SITE_URL}${path}`, undefined], path);
 });
@@ -278,7 +278,7 @@ test('llms.txt는 서비스 설명, 주요 페이지, 자료 출처, 인용할 �
   assert.match(res.headers.get('content-type'), /^text\/plain; charset=utf-8/);
   const text = await res.text();
   assert.match(text, /^# 조례 알림\n\n> /);
-  for (const path of ['/recent', '/search', '/minutes', '/sitemap.xml']) assert.ok(text.includes(`(${SITE_URL}${path})`), path);
+  for (const path of ['/about', '/recent', '/search', '/minutes', '/sitemap.xml']) assert.ok(text.includes(`(${SITE_URL}${path})`), path);
   assert.match(text, /법제처/);
   assert.match(text, /AI가 회의록을 읽고 요약/);
   for (const [, url] of text.matchAll(/\((https:[^)]+)\)/g)) if (url.startsWith(SITE_URL)) assert.equal((await get(url.slice(SITE_URL.length) || '/')).status, 200, url);

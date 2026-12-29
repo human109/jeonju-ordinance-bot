@@ -1,8 +1,8 @@
-// 소개 페이지 (GET /). 이용자가 할 수 있는 일을 먼저 보여주고, 동작 원리와 기술 설명은 접어 둔다.
+// 소개 페이지 (GET /about). 이용자가 할 수 있는 일을 먼저 보여주고, 동작 원리와 기술 설명은 접어 둔다.
 import { GLOW_SCRIPT } from './glow.js';
 import { DELAY_NOTE, REGION_NAMES, REGION_NOTE, renderBotButton, renderPage } from './layout.js';
 import { REGIONS } from './regions.js';
-import { ORG_NAMES, SITE_DESCRIPTION, SITE_NAME, siteLd } from './seo.js';
+import { SITE_DESCRIPTION, SITE_NAME } from './seo.js';
 import whySummaries from './why.json';
 
 /** 소개의 숫자 [이름, 값, 단위]. 코드와 데이터에서 확인되는 것만 넣는다. 확인 주기는 wrangler.jsonc의 크론과 같아야 한다 (test_ui.js). */
@@ -12,7 +12,12 @@ const STATS = [
   ['새 조례 확인', 1, '시간마다'],
 ];
 
-const HOME_CSS = `  .hero {
+/** 안내 카드 모음. 메인(home.js)도 쓴다. */
+export const FEATURES_CSS = `  .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; list-style: none; margin: 0; padding: 0; }
+  .features li { padding: 18px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; color: var(--muted); font-size: .94rem; word-break: keep-all; }
+  .features b { display: block; margin-bottom: 4px; color: var(--text); font-size: 1.05rem; }`;
+
+const ABOUT_CSS = `  .hero {
     position: relative; isolation: isolate; overflow: hidden; margin-bottom: 40px; padding: clamp(28px, 7vw, 52px) clamp(18px, 5vw, 40px);
     background: var(--card); border: 1px solid var(--line); border-radius: 20px;
   }
@@ -37,9 +42,7 @@ const HOME_CSS = `  .hero {
   .stats dt { color: var(--muted); font-size: .88rem; }
   .stats dd { margin: 0; font-weight: 600; }
   .stats b { font-size: 1.8rem; line-height: 1.3; font-variant-numeric: tabular-nums; }
-  .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; list-style: none; margin: 0; padding: 0; }
-  .features li { padding: 18px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; color: var(--muted); font-size: .94rem; word-break: keep-all; }
-  .features b { display: block; margin-bottom: 4px; color: var(--text); font-size: 1.05rem; }
+${FEATURES_CSS}
   ol.steps { list-style: none; padding: 0; margin: 0; counter-reset: s; }
   ol.steps li {
     counter-increment: s; position: relative;
@@ -75,18 +78,17 @@ const HOME_CSS = `  .hero {
   .card dd:last-child { margin-bottom: 0; }`;
 
 /** @param {{ botName?: string }} [options] 봇 이름. 기본은 config.js의 TELEGRAM_BOT_NAME */
-export function renderHomePage({ botName } = {}) {
+export function renderAboutPage({ botName } = {}) {
   const botButton = renderBotButton(botName);
   return renderPage({
-    title: '조례 알림 - 우리 지역 조례가 바뀌면 알려드립니다',
-    description: '전북·전주·완주·경남·창원 조례 변경을 매시간 확인해 바뀐 조문과 이유를 보여줍니다.',
-    path: '/',
-    jsonLd: [siteLd(SITE_DESCRIPTION)],
-    section: '/',
-    css: HOME_CSS,
+    title: `${SITE_NAME} 소개`,
+    description: '조례 알림이 다루는 지역과 자료 출처, 텔레그램 알림 사용법, 동작 원리를 안내합니다.',
+    path: '/about',
+    section: '/about',
+    css: ABOUT_CSS,
     script: GLOW_SCRIPT,
     body: `  <section class="hero">
-  <h1>우리 지역 조례가 바뀌면 알려드립니다</h1>
+  <h1>${SITE_NAME} 소개</h1>
   <p class="lead">${REGION_NAMES} 5개 지역의 조례를 매시간 확인해, 새로 생기거나 고쳐진 조례와 바뀐 조문을 보여줍니다.</p>
   <p class="cta"><a class="button primary" href="/recent">최근 변경 보기</a><a class="button" href="/search">통합 검색</a>${botButton}</p>
   <dl class="stats">${STATS.map(([name, value, unit]) => `<div><dt>${name}</dt><dd><b>${value}</b>${unit}</dd></div>`).join('')}</dl>

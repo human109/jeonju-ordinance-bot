@@ -104,7 +104,7 @@ Sitemap: ${absolute('/sitemap.xml')}
 export function renderSitemap({ changes, meetings, minutesRegions }) {
   const byRegion = (path, names) => names.map((name) => [`${path}?${new URLSearchParams({ region: name })}`]);
   const entries = [
-    ['/'], ['/recent'], ...byRegion('/recent', REGIONS.map(({ name }) => name)), ['/search'], ['/minutes'], ...byRegion('/minutes', minutesRegions),
+    ['/'], ['/about'], ['/recent'], ...byRegion('/recent', REGIONS.map(({ name }) => name)), ['/search'], ['/minutes'], ...byRegion('/minutes', minutesRegions),
     ...changes.map(({ id, lastmod }) => [`/recent/${id}`, lastmod]),
     ...meetings.map(({ id }) => [`/minutes/${id}`]).reverse(),
   ];
@@ -125,7 +125,8 @@ export const renderLlms = () => `# ${SITE_NAME}
 
 ## 주요 페이지
 
-- [소개](${absolute('/')}): 서비스 설명, 다루는 지역, 자주 묻는 질문
+- [메인](${absolute('/')}): 가장 최근에 바뀐 조례와 통합 검색
+- [소개](${absolute('/about')}): 서비스 설명, 다루는 지역, 자주 묻는 질문
 - [최근 변경](${absolute('/recent')}): 제정·개정·폐지된 조례 목록, 공포일 최신순. 조례마다 상세 페이지가 있습니다.
 ${REGIONS.map(({ name, orgNames }) => `- [${orgNames[0]} 최근 변경](${absolute(`/recent?${new URLSearchParams({ region: name })}`)})`).join('\n')}
 - [통합 검색](${absolute('/search')}): 조례 이름과 회의록(안건, 발언자, 발언 내용)을 함께 검색. 조례 본문은 찾지 않습니다.

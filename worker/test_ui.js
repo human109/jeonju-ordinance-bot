@@ -151,25 +151,26 @@ test('상세는 조문 번호, 줄바꿈, 강조를 모두 적용하고 강조 �
 
 // --- 공통 상단, 소개, 404, 표기 통일 ---
 const { TELEGRAM_BOT_NAME } = await import('./src/config.js');
-const { renderHomePage } = await import('./src/guide.js');
+const { renderAboutPage } = await import('./src/guide.js');
+const { renderHomePage } = await import('./src/home.js');
 const { DELAY_NOTE, telegramBotUrl } = await import('./src/layout.js');
 const search = (q) => `/search?q=${encodeURIComponent(q)}`;
 const recentPageWith = (options) => renderRecentPage({ region: '전체', total: 0, offset: 0, items: [], nextCursor: null, isFirst: true, ...options });
 
-test('모든 페이지의 상단에 소개, 최근 변경, 통합 검색, 회의록 링크가 있고 지금 페이지를 표시한다', async () => {
+test('모든 페이지의 상단에 메인, 최근 변경, 통합 검색, 회의록, 소개 링크가 있고 지금 페이지를 표시한다', async () => {
   seed(PARKING);
-  for (const [path, current] of [['/', '소개'], ['/recent', '최근 변경'], [detailPath(PARKING), '최근 변경'], ['/search', '통합 검색'], [search('주차'), '통합 검색'], ['/nope', null]]) {
+  for (const [path, current] of [['/', '메인'], ['/about', '소개'], ['/recent', '최근 변경'], [detailPath(PARKING), '최근 변경'], ['/search', '통합 검색'], [search('주차'), '통합 검색'], ['/nope', null]]) {
     const { document } = openPage(await page(path), get);
     const links = document.querySelectorAll('header a');
-    assert.deepEqual(links.map((a) => [a.textContent, a.pathname]), [['소개', '/'], ['최근 변경', '/recent'], ['통합 검색', '/search'], ['회의록', '/minutes']], path);
+    assert.deepEqual(links.map((a) => [a.textContent, a.pathname]), [['메인', '/'], ['최근 변경', '/recent'], ['통합 검색', '/search'], ['회의록', '/minutes'], ['소개', '/about']], path);
     assert.deepEqual(links.filter((a) => a.getAttribute('aria-current')).map((a) => a.textContent), current ? [current] : [], path);
   }
 });
 
 test('소개는 5개 지역을 밝힌 한 줄 소개와 핵심 버튼으로 시작하고, 기술 설명은 접기 안에만 둔다', async () => {
-  const { document } = openPage(await page('/'), get);
+  const { document } = openPage(await page('/about'), get);
   const main = document.querySelector('main');
-  assert.equal(main.querySelector('h1').textContent, '우리 지역 조례가 바뀌면 알려드립니다');
+  assert.equal(main.querySelector('h1').textContent, '조례 알림 소개');
   for (const region of ['전북', '전주', '경남', '창원', '완주']) assert.ok(main.querySelector('.lead').textContent.includes(region), region);
   assert.deepEqual(main.querySelectorAll('.cta a').map((a) => [a.textContent, a.pathname]), [['최근 변경 보기', '/recent'], ['통합 검색', '/search'], ['텔레그램으로 알림 받기', '/jjOrdiance_bot']]);
   const folded = main.querySelectorAll('details').map((el) => el.textContent).join('');
@@ -180,11 +181,11 @@ test('소개는 5개 지역을 밝힌 한 줄 소개와 핵심 버튼으로 시�
   assert.ok(document.querySelectorAll('details').every((el) => el.getAttribute('open') === null));
 });
 
-test('봇 이름이 비어 있거나 잘못되면 텔레그램 버튼을 숨기고, 넣으면 소개와 최근 변경에 보인다', () => {
+test('봇 이름이 비어 있거나 잘못되면 텔레그램 버튼을 숨기고, 넣으면 메인, 소개, 최근 변경에 보인다', () => {
   assert.equal(TELEGRAM_BOT_NAME, 'jjOrdiance_bot', '운영자가 알려 준 봇 이름');
   assert.deepEqual(['', undefined, 'a b', '"><script>', 'https://t.me/x'].map(telegramBotUrl), ['', '', '', '', '']);
   assert.equal(telegramBotUrl('@Example_bot'), 'https://t.me/Example_bot');
-  for (const render of [renderHomePage, recentPageWith]) {
+  for (const render of [renderHomePage, renderAboutPage, recentPageWith]) {
     assert.doesNotMatch(render({ botName: '' }), /https:\/\/t\.me|텔레그램으로 알림 받기/);
     assert.match(render({ botName: 'Example_bot' }), /<a class="button shimmer" href="https:\/\/t\.me\/Example_bot"[^>]*>텔레그램으로 알림 받기<\/a>/);
   }
@@ -207,13 +208,13 @@ test('없는 주소는 404와 함께 한국어 안내와 최근 변경·검색 �
 test('지연 시간 안내와 지역 이름, 날짜 형식이 모든 페이지에서 같다', async () => {
   seed(PARKING, { title: '도 조례', promDate: '20260101', orgName: '전북특별자치도' });
   assert.match(DELAY_NOTE, /최대 약 1시간[^]*최대 5분/);
-  for (const path of ['/', '/recent', '/search', search('주차')]) {
+  for (const path of ['/', '/about', '/recent', '/search', search('주차')]) {
     const html = await page(path);
     assert.equal(html.split(DELAY_NOTE).length - 1, 1, path);
     assert.doesNotMatch(html, /도청|한 시간쯤|20260701/, path);
     assert.ok(html.includes('전북·전주·경남·창원·완주'), path);
   }
-  assert.match(await page('/'), /2026-07-01/);
+  assert.match(await page('/about'), /2026-07-01/);
 });
 
 // --- 접근성 ---
@@ -247,7 +248,7 @@ test('키보드 초점 윤곽선이 있고, 누르는 곳의 높이가 44px 이�
 
 // --- 화면 효과 ---
 test('소개의 숫자는 실제 지역 수, 요약 수, 확인 주기와 같다', async () => {
-  const { document } = openPage(await page('/'), get);
+  const { document } = openPage(await page('/about'), get);
   const { REGIONS } = await import('./src/regions.js');
   const summaries = (await import('./src/why.json')).default;
   assert.deepEqual(document.querySelectorAll('.stats div').map((el) => [el.querySelector('dt').textContent, el.querySelector('dd').textContent]),
@@ -257,7 +258,7 @@ test('소개의 숫자는 실제 지역 수, 요약 수, 확인 주기와 같다
 
 test('움직임 줄이기 설정이면 효과를 끄고, 저절로 움직이는 효과는 끝이 있고, 외부 자원을 받지 않는다', async () => {
   seed(PARKING);
-  for (const path of ['/', '/recent', '/search', detailPath(PARKING)]) {
+  for (const path of ['/', '/about', '/recent', '/search', detailPath(PARKING)]) {
     const css = /<style>([^]*?)<\/style>/.exec(await page(path))[1];
     assert.match(css, /prefers-reduced-motion: reduce\) \{\s*\*, \*::before, \*::after \{ animation: none !important; transition: none !important; \}/, path);
     assert.doesNotMatch(css, /infinite|@import|url\(/, path);
@@ -375,7 +376,7 @@ test('필터와 안내 문구는 만들어진 이유와 바뀐 이유를 함께 
     document.querySelectorAll('.changes').forEach((el) => { el.children = []; });
     assert.doesNotMatch(document.querySelector('main').textContent, /“왜 바뀌었나”/, path);
   }
-  assert.match(await page('/'), /<b>왜 만들어졌나, 왜 바뀌었나<\/b>/);
+  for (const path of ['/', '/about']) assert.match(await page(path), /<b>왜 만들어졌나, 왜 바뀌었나<\/b>/, path);
 });
 
 test('왜 바뀌었나 필터는 요약이 있을 수 있는 전체와 전주에서만 권하고, 다른 지역에서는 까닭을 알린다', async () => {

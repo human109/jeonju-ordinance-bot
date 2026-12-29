@@ -370,7 +370,7 @@ test('검색어와 조례명을 이스케이프한다', async () => {
   }
 });
 
-test('/recent 위의 검색창은 고른 지역을 유지해 /search로 보내고, 소개 페이지에서도 검색으로 간다', async () => {
+test('/recent 위의 검색창은 고른 지역을 유지해 /search로 보내고, 메인에서도 검색으로 간다', async () => {
   const html = await page(`/recent?region=${encodeURIComponent('창원')}`);
   const form = /<form[^>]*action="\/search"[^>]*>[^]*?<\/form>/.exec(html)[0];
   assert.match(form, /method="get"/);

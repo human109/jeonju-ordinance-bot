@@ -40,6 +40,7 @@ const BASE_CSS = `  :root {
   header nav { display: flex; flex-wrap: wrap; gap: 4px; max-width: 760px; margin: 0 auto; padding: 0 8px; }
   header a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; white-space: nowrap; border-bottom: 3px solid transparent; color: var(--text); text-decoration: none; }
   header a[aria-current] { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+  @media (max-width: 480px) { header nav { gap: 2px; padding: 0 4px; } header nav a { padding: 0 8px; } }
   main { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; }
   h1 { font-size: 1.7rem; line-height: 1.4; margin: 0 0 8px; }
   h2 { font-size: 1.2rem; margin: 40px 0 12px; }
@@ -83,7 +84,7 @@ const BASE_CSS = `  :root {
     :active { transform: none !important; }
   }`;
 
-const MENU = [['/', '소개'], ['/recent', '최근 변경'], ['/search', '통합 검색'], ['/minutes', '회의록']];
+const MENU = [['/', '메인'], ['/recent', '최근 변경'], ['/search', '통합 검색'], ['/minutes', '회의록'], ['/about', '소개']];
 
 /**
  * @param {Object} options

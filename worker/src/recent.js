@@ -275,8 +275,8 @@ function comparisonNoteOf(item) {
   return { unchanged: '바뀐 조문 없음', pending: '조문 비교 준비 중' }[status] ?? '조문 비교 자료 없음';
 }
 
-/** 내용은 펼칠 때 받고 카드에는 무엇이 있고 없는지만 알린다. */
-function renderItem(item) {
+/** /recent와 메인 피드의 카드. 내용은 펼칠 때 받고 카드에는 무엇이 있고 없는지만 알린다. */
+export function renderItem(item) {
   const { id, why, meetings, comparison } = item;
   const note = comparisonNoteOf(item);
   const badges = renderBadges({ id, why, revision: revisionOf(item), meetingCount: meetings.length, articleCount: note ? 0 : comparison.articleCount })
@@ -396,7 +396,7 @@ export function renderChangePage(item) {
   });
 }
 
-const recentHref = (region, { whyOnly = false, cursor = null } = {}) => {
+export const recentHref =(region, { whyOnly = false, cursor = null } = {}) => {
   const query = new URLSearchParams({ ...(region === ALL ? {} : { region }), ...(whyOnly ? { why: '1' } : {}), ...(cursor ? { cursor } : {}) }).toString();
   return query ? `/recent?${query}` : '/recent';
 };
@@ -415,7 +415,7 @@ function renderWhyFilter(region, whyOnly) {
   <p class="chips why-filter"><a href="${escapeHtml(recentHref(region, { whyOnly: !whyOnly }))}"${whyOnly ? ' aria-current="true"' : ''}>${label}</a></p>`;
 }
 
-function emptyNoteFor({ region, whyOnly, isFirst }) {
+export function emptyNoteFor({ region, whyOnly, isFirst }) {
   if (!isFirst) return '더 보여줄 조례가 없습니다.';
   if (!whyOnly) return '아직 기록된 변경이 없습니다. 매시 정각 점검에서 새로 공포된 조례를 찾으면 여기에 나타납니다.';
   return [ALL, WHY_REGION].includes(region) ? `아직 ${WHY_NAME} 요약이 있는 조례가 없습니다.`

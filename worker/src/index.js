@@ -1,7 +1,8 @@
 import { getAgentByName } from 'agents';
 import { CouncilAgent } from './councilAgent.js';
 import { detailCache, listCache, minutesCache, searchCache, sitemapCache } from './cache.js';
-import { renderHomePage } from './guide.js';
+import { renderAboutPage } from './guide.js';
+import { renderHomePage } from './home.js';
 import { renderNotFoundPage } from './layout.js';
 import { getDoc, getMeeting, listMeetings, loadMeetings, minutesSkipReason, toTerms, KINDS, MINUTES_REGIONS } from './minutesSearch.js';
 import { billMeetingsFor } from './minutesLinks.js';
@@ -36,7 +37,7 @@ function isAdmin(request, env) {
   return request.headers.get('x-admin-key') === adminKey;
 }
 
-/** /recent와 /search 계열의 성공 응답에만 붙인다. maxAge는 메모리 캐시의 남은 시간이라 둘을 합쳐도 5분을 넘지 않는다. */
+/** 메인과 /recent, /search 계열의 성공 응답에만 붙인다. maxAge는 메모리 캐시의 남은 시간이라 둘을 합쳐도 5분을 넘지 않는다. */
 const cacheControl = (maxAge) => ({ 'cache-control': `public, max-age=${maxAge}` });
 const htmlType = { 'content-type': 'text/html; charset=utf-8' };
 /** 카드 안에 펼칠 조각(?panel=1)은 혼자서는 페이지가 아니므로 색인하지 않는다. */
@@ -60,6 +61,10 @@ const FILES = {
     }
   },
 };
+
+/** 최근 변경 목록 한 쪽. 메인은 /recent 첫 쪽과 같은 캐시를 쓴다. @param {Object} target resolveRegion() 결과 */
+const loadRecent = (env, target, { after = null, whyOnly = false } = {}) => listCache.get(JSON.stringify([target.region, after, whyOnly]),
+  async () => (await getAgent(env)).getRecentChanges({ ...target, after, whyOnly }));
 
 /** 회의록 검색 한 쪽. 통합 검색과 회의록 탭이 결과를 함께 캐시한다. */
 const findMinutes = (env, terms, { region, kind = null, page = 1 }) => minutesCache.get(JSON.stringify([region, kind, page, terms]),
@@ -136,16 +141,27 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // 소개
+    // 메인. 기록을 못 읽어도 검색과 안내는 보여주고, 그 화면은 캐시하지 않는다.
     if (url.pathname === '/' && request.method === 'GET') {
-      return new Response(renderHomePage(), { headers: htmlType });
+      try {
+        const { value: recent, maxAge } = await loadRecent(env, resolveRegion(''));
+        return new Response(renderHomePage({ recent }), { headers: { ...htmlType, ...cacheControl(maxAge) } });
+      } catch (error) {
+        console.error('[Home]', error.message);
+        return new Response(renderHomePage(), { headers: htmlType });
+      }
+    }
+
+    // 소개
+    if (/^\/about\/?$/.test(url.pathname) && request.method === 'GET') {
+      return new Response(renderAboutPage(), { headers: htmlType });
     }
 
     if (request.method === 'GET' && Object.hasOwn(FILES, url.pathname)) return FILES[url.pathname](env);
 
     // 설명 페이지의 예전 주소. 이미 공유된 링크가 깨지지 않게 한다.
     if ((url.pathname === '/how' || url.pathname === '/how/') && request.method === 'GET') {
-      return Response.redirect(`${url.origin}/`, 301);
+      return Response.redirect(`${url.origin}/about`, 301);
     }
 
     // 최근 변경된 조례 (?region=전북|전주|경남|창원|완주, 없으면 전체. ?why=1이면 이유 요약이 있는 것만. ?cursor=는 앞 페이지의 nextCursor)
@@ -159,8 +175,7 @@ export default {
       const after = cursor ? parseCursor(cursor) : null;
       if (cursor && !after && isApi) return Response.json({ error: 'invalid cursor' }, { status: 400 });
       const whyOnly = url.searchParams.get('why') === '1';
-      const { value: list, maxAge } = await listCache.get(JSON.stringify([target.region, after, whyOnly]),
-        async () => (await getAgent(env)).getRecentChanges({ ...target, after, whyOnly }));
+      const { value: list, maxAge } = await loadRecent(env, target, { after, whyOnly });
       const headers = cacheControl(maxAge);
       if (isApi) return Response.json({ region: target.region, regions, ...list }, { headers });
       return new Response(renderRecentPage({ region: target.region, whyOnly, isFirst: !after, ...list }), { headers: { ...htmlType, ...headers } });
