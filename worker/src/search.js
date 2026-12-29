@@ -64,17 +64,18 @@ export function buildEntries(rows) {
   return merge(merge(entries, (e) => e.ordinId || e.storedKey), (e) => e.storedKey);
 }
 
-/** 모든 낱말이 맞는 조례. 낱말은 조례명에 바로 있거나, 관련 용어로 있거나, (다른 낱말과 함께일 때만) 기관명에 있으면 된다. */
+/** 모든 낱말이 맞는 조례. 낱말은 조례명에 바로 있거나, 관련 용어로 있거나, (다른 낱말과 함께일 때만) 기관명에 있으면 된다. matchedTerms는 조례명에 맞은 관련 용어다. */
 function findMatches(entries, tokens) {
   const conditions = tokens.map((token) => ({ token, related: unique(entriesFor(token).flatMap(({ related }) => related)) }));
   return entries.flatMap((entry) => {
-    let match = 'title';
+    const matchedTerms = [];
     for (const { token, related } of conditions) {
       if (entry.haystack.includes(token) || (tokens.length > 1 && entry.org.includes(token))) continue;
-      if (!related.some((term) => entry.haystack.includes(term))) return [];
-      match = 'related';
+      const found = related.filter((term) => entry.haystack.includes(term));
+      if (found.length === 0) return [];
+      matchedTerms.push(...found);
     }
-    return [{ entry, match }];
+    return [{ entry, match: matchedTerms.length > 0 ? 'related' : 'title', matchedTerms: unique(matchedTerms) }];
   });
 }
 
@@ -110,11 +111,11 @@ export function searchOrdinances(store, entries, { tokens, region = ALL, limit =
     totalAllRegions: everywhere.length,
     relatedTerms: unique(tokens.flatMap(entriesFor).flatMap(({ related }) => related)).filter((term) => !tokens.includes(term)),
     hints: matches.length > 0 ? [] : hintsFor(entries.filter(inRegion), tokens),
-    items: shown.map(({ entry, match }) => toResult(entry, match, [...entry.ordinanceKeys].flatMap((key) => history.get(key) ?? []))),
+    items: shown.map(({ entry, match, matchedTerms }) => toResult(entry, { match, matchedTerms }, [...entry.ordinanceKeys].flatMap((key) => history.get(key) ?? []))),
   };
 }
 
-function toResult(entry, match, rows) {
+function toResult(entry, matched, rows) {
   // 같은 변경이 조례 키만 다르게 기록됐을 수 있어 공포 건마다 하나만 남긴다.
   const byPromKey = new Map(rows.map((row) => [row.promKey, row.ordinanceKey]));
   const changes = toItems(rows.filter((row) => byPromKey.get(row.promKey) === row.ordinanceKey))
@@ -124,7 +125,7 @@ function toResult(entry, match, rows) {
   // 알림을 보내는 중인 개정은 변경 기록에 먼저 나타난다.
   const promDate = [entry.promDate, changes[0]?.promDate ?? ''].sort().at(-1);
   return {
-    title: spaced || entry.shownTitle, titlePending: !spaced, region: name, regionLabel: label, promDate, match,
+    title: spaced || entry.shownTitle, titlePending: !spaced, region: name, regionLabel: label, promDate, ...matched,
     url: ordinanceUrl(entry.serial),
     history: changes.slice(0, HISTORY_LIMIT).map(({ id, promDate: date, revision, why, meetings }) => ({
       id, promDate: date, revision, why: why && { reasonFound: why.reasonFound }, meetings: meetings.length,

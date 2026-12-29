@@ -2,7 +2,7 @@
 import { EXPAND_SCRIPT } from './expand.js';
 import { escapeHtml } from './format.js';
 import { DELAY_NOTE, REGION_NAMES, REGION_NOTE, renderPage, renderSearchForm } from './layout.js';
-import { LIST_CSS, dateOf, renderBadges, renderBasicPanel, renderCard, renderRegionNav } from './recent.js';
+import { LIST_CSS, dateOf, renderBadges, renderCard, renderRegionNav } from './recent.js';
 import { ALL, REGIONS } from './regions.js';
 import { MAX_QUERY_LENGTH, MIN_QUERY_LENGTH, RESULT_LIMIT } from './search.js';
 
@@ -20,22 +20,23 @@ export const searchHref = (q, region = ALL) => {
 
 const linkTo = (href, text) => `<a href="${escapeHtml(href)}">${escapeHtml(text)}</a>`;
 
-/** 조례명은 최신 변경을 펼치고, 그 앞의 변경은 있을 때만 날짜로 따로 건다. 이력이 없으면 상세 페이지도 없으므로 기본 정보를 펼친다. */
-function renderResult(item, index) {
-  const { region, history, promDate } = item;
+const EXAMPLES = ['유기견', '주차', '청년', '층간소음', '지역화폐'];
+const renderExamples = (region) => `<p class="chips examples">예시 검색어 ${EXAMPLES.map((term) => linkTo(searchHref(term, region), term)).join('')}</p>`;
+
+/** 조례명은 최신 변경을 펼치고, 그 앞의 변경은 있을 때만 날짜로 따로 건다. 이력이 없으면 펼쳐도 새로 보여줄 것이 없으므로 조례명이 원문을 연다. */
+function renderResult(item) {
+  const { history, matchedTerms } = item;
+  const matched = matchedTerms.length > 0 ? `<span class="note matched">관련 용어: ${matchedTerms.map(escapeHtml).join(', ')}</span>` : '';
+  const dateLabel = '최근 변경 ';
   const [latest, ...older] = history;
-  if (!latest) {
-    const id = `basic-${index}`;
-    const orgName = REGIONS.find(({ name }) => name === region).orgNames[0];
-    return renderCard(item, { href: `#${id}`, after: renderBasicPanel(id, [['지자체', escapeHtml(orgName)], ['최근 변경일', dateOf({ promDate })]]) });
-  }
+  if (!latest) return renderCard(item, { badges: `${matched}<span class="note">기록된 변경 이력 없음</span>`, dateLabel });
   const withWhy = history.find(({ why }) => why);
   const withMeetings = history.find(({ meetings }) => meetings > 0);
-  const badges = (withWhy ? renderBadges({ id: withWhy.id, why: withWhy.why, meetingCount: 0 }) : '')
+  const badges = matched + (withWhy ? renderBadges({ id: withWhy.id, why: withWhy.why, meetingCount: 0 }) : '')
     + (withMeetings ? renderBadges({ id: withMeetings.id, why: null, meetingCount: withMeetings.meetings }) : '');
   const links = older.map((change) => `<a href="/recent/${change.id}">${dateOf(change)}</a>`).join('');
   return renderCard(item, {
-    href: `/recent/${latest.id}`, shareId: latest.id, badges, after: links && `\n      <p class="history">이전 변경 ${links}</p>`,
+    href: `/recent/${latest.id}`, shareId: latest.id, badges, dateLabel, after: links && `\n      <p class="history">이전 변경 ${links}</p>`,
   });
 }
 
@@ -51,7 +52,8 @@ function renderEmpty({ q, region, regionLabel, result }) {
   return `<div class="card">
     <p><b>${region === ALL ? '' : `${escapeHtml(regionLabel)}에서 `}“${escapeHtml(q)}”에 맞는 조례를 찾지 못했습니다.</b></p>
     <ul>${steps.join('')}</ul>
-  </div>`;
+  </div>
+  ${renderExamples(region)}`;
 }
 
 function renderResults({ q, region, regionLabel, result }) {
@@ -81,12 +83,20 @@ export function renderSearchPage({ q, region, error, result }) {
     script: EXPAND_SCRIPT,
     body: `  <h1>조례 검색</h1>
   ${renderSearchForm({ q, region: region === ALL ? '' : region })}
+  <p class="lead">${REGION_NAMES}의 조례명에서 찾습니다. 조례 본문은 찾지 않습니다.</p>
   ${renderRegionNav(region, (name) => searchHref(q, name))}
-  ${result ? renderResults({ q, region, regionLabel, result }) : notice}
+  ${result ? renderResults({ q, region, regionLabel, result }) : `${notice}${renderExamples(region)}`}
   <footer>
-    <p>검색 범위: ${REGION_NAMES}의 조례명. 조례 본문과 규칙은 찾지 않습니다. ${REGION_NOTE}</p>
-    <p>한 번에 최대 ${RESULT_LIMIT}건을 보여줍니다. 변경 이력은 이 서비스가 기록한 것만 있습니다. 폐지된 조례가 남아 있을 수 있으니 효력은 원문에서 확인하세요.</p>
-    <p>${DELAY_NOTE}</p>
+    <details>
+      <summary>검색 범위와 유의사항</summary>
+      <ul>
+        <li>${REGION_NOTE} 규칙(시행규칙 등)은 찾지 않습니다.</li>
+        <li>한 번에 최대 ${RESULT_LIMIT}건을 보여줍니다.</li>
+        <li>${DELAY_NOTE}</li>
+        <li>변경 이력은 이 서비스가 기록한 것만 있습니다.</li>
+        <li>폐지된 조례가 남아 있을 수 있으니 효력은 원문에서 확인하세요.</li>
+      </ul>
+    </details>
     <p>데이터 출처: 법제처 국가법령정보 Open API</p>
   </footer>`,
   });

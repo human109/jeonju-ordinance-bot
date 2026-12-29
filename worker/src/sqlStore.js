@@ -217,6 +217,13 @@ export function createSqlStore(sql) {
                    ON d.ordinance_key = c.ordinance_key AND d.prom_key = c.prom_key
                  ORDER BY picked.prom_date DESC, picked.ordinance_key DESC, picked.prom_key DESC`.map(toChangeRow);
     },
+    /** listChanges()와 같은 조건과 순서에서 커서가 가리키는 건까지의 건수. 앞쪽 기록만 읽는다. */
+    countChangesThrough(orgNames, [promDate, ordinanceKey, promKey]) {
+      return sql`SELECT COUNT(*) AS n FROM (
+                   SELECT DISTINCT prom_date, ordinance_key, prom_key FROM ordinance_changes
+                   WHERE REPLACE(org_name, ' ', '') IN (SELECT REPLACE(value, ' ', '') FROM json_each(${JSON.stringify(orgNames)}))
+                     AND (prom_date, ordinance_key, prom_key) >= (${promDate}, ${ordinanceKey}, ${promKey}))`[0].n;
+    },
     /**
      * /recent 전체 건수. 테이블 전체를 읽으므로 count()의 결과를 저장해 두고, 새 기록이 생겼거나 clearChangeTotals() 뒤에만 다시 센다.
      * @param {(rows: { ordinanceKey: string, promKey: string, orgName: string }[]) => Object} count

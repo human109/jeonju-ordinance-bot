@@ -8,7 +8,7 @@ import {
 } from './subscriptions.js';
 import { escapeHtml, formatDate } from './format.js';
 import { findMembers, allMembers } from './members.js';
-import { listPage, toDetail, toItems } from './recent.js';
+import { listPage, listWhyItems, pageOfWhyItems, toDetail, toItems } from './recent.js';
 import { ALL, REGIONS, resolveRegion } from './regions.js';
 import { buildEntries, parseQuery, searchOrdinances } from './search.js';
 import { QUERY_ERRORS, searchHref } from './searchPage.js';
@@ -32,6 +32,7 @@ export class CouncilAgent extends Agent {
   #schemaReady = false;
   #monitoring = false;
   #searchEntries = null; // 검색용 조례 목록. 기록을 바꾸는 monitor()와 이관 뒤에 비운다.
+  #whyItems = null; // "왜 바뀌었나"가 있는 변경 목록. #searchEntries와 같은 때에 비운다.
   #sql = (strings, ...values) => this.sql(strings, ...values);
 
   #ensureSchema() {
@@ -117,6 +118,7 @@ export class CouncilAgent extends Agent {
     } finally {
       this.#monitoring = false;
       this.#searchEntries = null;
+      this.#whyItems = null;
       createSqlStore(this.#sql).clearChangeTotals(); // 정리로 줄어든 건수를 다음 /recent 조회가 다시 센다
     }
   }
@@ -360,14 +362,18 @@ export class CouncilAgent extends Agent {
     }
 
     this.#searchEntries = null;
+    this.#whyItems = null;
     console.log('[Import]', JSON.stringify(counts));
     return counts;
   }
 
-  /** 한 지역의 최근 변경 목록 한 페이지 (recent.js listPage() 참고). */
-  getRecentChanges(options) {
+  /** 한 지역의 최근 변경 목록 한 페이지 (recent.js listPage() 참고). whyOnly면 "왜 바뀌었나"가 있는 것만. */
+  getRecentChanges({ whyOnly = false, ...options }) {
     this.#ensureSchema();
-    return listPage(createSqlStore(this.#sql), options);
+    const store = createSqlStore(this.#sql);
+    if (!whyOnly) return listPage(store, options);
+    this.#whyItems ??= listWhyItems(store);
+    return pageOfWhyItems(this.#whyItems, options);
   }
 
   /** 변경 한 건의 상세와 조문 비교. 기록이 없거나 /recent에 보여줄 지역이 아니면 null. */

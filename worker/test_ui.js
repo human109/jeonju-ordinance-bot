@@ -242,3 +242,125 @@ test('키보드 초점 윤곽선이 있고, 누르는 곳의 높이가 44px 이�
     assert.ok(rule, selector);
   }
 });
+
+// --- 목록 카드 ---
+test('🔗와 📄 옆에 하는 일을 글자로 적는다', async () => {
+  seed(PARKING);
+  const { document } = openPage(await page('/recent'), get, { navigator: {} });
+  assert.deepEqual(document.querySelectorAll('.actions .share, .actions .source').map((a) => [a.textContent, a.getAttribute('aria-label')]),
+    [['🔗 링크 복사', '링크 복사'], ['📄 원문 보기', '원문 보기']]);
+});
+
+test('조문 비교가 없는 카드는 그 사실과 까닭을 적고, 비교가 있는 카드에는 적지 않는다', async () => {
+  const cases = [
+    ['compared', '일부개정', null], ['unchanged', '일부개정', '바뀐 조문 없음'], ['pending', '일부개정', '조문 비교 준비 중'], ['new', '제정', '신규 제정(비교할 이전 조문 없음)'],
+    ['no_previous', '일부개정', '조문 비교 자료 없음'], ['missed', '전부개정', '조문 비교 자료 없음'], [null, '일부개정', '조문 비교 자료 없음'], ['new', '폐지', '폐지(조문 비교 없음)'],
+  ].map(([status, revision, note], i) => ({ status, note, change: { title: `조례${i}`, promDate: String(20260109 - i), kind: 'amended', revision } }));
+  seed(...cases.map(({ change }) => change));
+  for (const { status, change } of cases) if (status) compare(change, status, status === 'compared' ? [{ no: '1', title: '', type: '신설', preview: '', before: null, after: '가' }] : []);
+  const { document } = openPage(await page('/recent'), get);
+  assert.deepEqual(document.querySelectorAll('.change').map((card) => card.querySelector('.note')?.textContent ?? null), cases.map(({ note }) => note));
+});
+
+test('"왜 바뀌었나 있는 조례만 보기"는 이유가 있는 조례만 최신순으로 이어 보여준다', async () => {
+  const summaries = (await import('./src/why.json')).default;
+  const bills = (await import('./src/bills.json')).default;
+  const { parseBillTitle } = await import('./src/bills.js');
+  const dayAfter = (date, days) => new Date(Date.parse(date) + days * 86400000).toISOString().slice(0, 10).replaceAll('-', '');
+  const changes = summaries.flatMap(({ date, title }) => {
+    const bill = bills.find((b) => b.committee === '본회의' && b.date === date && b.title === title);
+    return bill && parseBillTitle(title) ? [{ title: bill.newName ?? bill.name, revision: bill.action, kind: 'amended', promDate: dayAfter(date, 14) }] : [];
+  });
+  seed(...changes, ...Array.from({ length: 40 }, (_, i) => ({ title: `이유 없는 조례 ${i}`, promDate: String(20270101 + i) })));
+  const expected = [];
+  for (let cursor = ''; cursor !== null;) {
+    const body = await api(`/api/recent?cursor=${cursor}`);
+    expected.push(...body.items.filter(({ why }) => why?.reasonFound).map(({ id }) => id));
+    cursor = body.nextCursor;
+  }
+  assert.ok(expected.length > 30, String(expected.length));
+
+  const seen = [];
+  for (let cursor = ''; cursor !== null;) {
+    const body = await api(`/api/recent?why=1&cursor=${cursor}`);
+    assert.deepEqual([body.total, body.offset], [expected.length, seen.length]);
+    seen.push(...body.items.map(({ id }) => id));
+    cursor = body.nextCursor;
+  }
+  assert.deepEqual(seen, expected);
+
+  const html = await page('/recent?why=1');
+  assert.ok(cardsOf(html).every((card) => card.includes('#why">왜 바뀌었나</a>')));
+  const { document } = openPage(html, get);
+  const more = document.querySelector('.more');
+  assert.equal(new URL(more.href).searchParams.get('why'), '1', '더 보기도 필터를 유지한다');
+  const toggle = document.querySelector('.why-filter a');
+  assert.deepEqual([toggle.getAttribute('aria-current'), toggle.pathname, new URL(toggle.href).search], ['true', '/recent', ''], '켜져 있으면 누를 때 끈다');
+});
+
+test('왜 바뀌었나 필터는 요약이 있을 수 있는 전체와 전주에서만 권하고, 다른 지역에서는 까닭을 알린다', async () => {
+  seed(PARKING);
+  const at = (region, why = '') => `/recent?region=${encodeURIComponent(region)}${why}`;
+  const toggleOf = async (path) => openPage(await page(path), get).document.querySelector('.why-filter a');
+  assert.equal(new URL((await toggleOf('/recent')).href).search, '?why=1');
+  assert.equal(new URL((await toggleOf(at('전주'))).href).searchParams.get('region'), '전주');
+  assert.equal(await toggleOf(at('창원')), null);
+  assert.equal(cardsOf(await page(at('전주', '&why=1'))).length, 1);
+  const empty = await page(at('창원', '&why=1'));
+  assert.equal(cardsOf(empty).length, 0);
+  assert.match(empty, /전주시 조례에만/);
+});
+
+test('목록 아래에 지금 구간과 전체 건수를 적고, 보는 도중 새 조례가 올라와도 맞다', async () => {
+  const many = Array.from({ length: 65 }, (_, i) => ({ title: `조례${i}`, promDate: String(20260100 + i) }));
+  seed(...many);
+  store.addChanges('다른 항목', [{ ordinanceKey: 'id:조례64', promKey: '20260164-1', title: '조례64', orgName: JEONJU, kind: 'recent', revision: '제정', promDate: '20260164', promNo: '1', url: '', detectedAt: '2026-01-01' }]);
+  const rangeOf = (html) => openPage(html, get).document.querySelector('.range')?.textContent;
+  const nextOf = (html) => /<a class="more" href="([^"]+)"/.exec(html)[1].replaceAll('&amp;', '&');
+  const first = await page('/recent');
+  assert.equal(rangeOf(first), '1–30 / 전체 65건');
+  const second = await page(nextOf(first));
+  assert.equal(rangeOf(second), '31–60 / 전체 65건');
+  seed({ title: '방금 올라온 조례', promDate: '20270101' });
+  listCache.clear();
+  assert.equal(rangeOf(await page(nextOf(second))), '62–66 / 전체 66건');
+  assert.equal(rangeOf(await page('/recent?region=%EC%B0%BD%EC%9B%90')), undefined, '빈 목록에는 없다');
+});
+
+// --- 검색 결과 ---
+test('관련 용어로 찾은 결과에는 맞은 용어를 적고, 조례명에 바로 맞은 결과에는 적지 않는다', async () => {
+  for (const title of ['전주시 유기견 입양 조례', '전주시 동물복지 및 반려동물 조례', '전주시 가축사육 제한 조례']) seedOrdinance(title);
+  const { items } = await api(`/api${search('유기견')}`);
+  assert.deepEqual(Object.fromEntries(items.map((i) => [i.title, i.matchedTerms])), {
+    '전주시 유기견 입양 조례': [], '전주시 동물복지 및 반려동물 조례': ['동물복지', '반려동물'], '전주시 가축사육 제한 조례': ['가축사육'],
+  });
+  const { document } = openPage(await page(search('유기견')), get);
+  const notes = document.querySelectorAll('.change').map((card) => card.querySelector('.matched')?.textContent ?? null);
+  assert.deepEqual(notes.sort(), ['관련 용어: 가축사육', '관련 용어: 동물복지, 반려동물', null].sort());
+});
+
+test('검색 전과 결과가 없을 때 예시 검색어를 주고, 고른 지역을 유지한다', async () => {
+  seedOrdinance('전주시 주차장 조례');
+  const chipsOf = async (path) => openPage(await page(path), get).document.querySelectorAll('.examples a').map((a) => [a.textContent, a.href]);
+  for (const path of ['/search', search('차'), search('없는말없는말')]) {
+    const chips = await chipsOf(path);
+    assert.ok(chips.length >= 4, path);
+    assert.ok(chips.some(([text, href]) => text === '유기견' && href === `https://worker.test${search('유기견')}`), path);
+  }
+  const region = `region=${encodeURIComponent('창원')}`;
+  assert.ok((await chipsOf(`/search?${region}`)).every(([, href]) => href.endsWith(`&${region}`)));
+  assert.deepEqual(await chipsOf(search('주차')), []);
+});
+
+test('검색 범위는 한 줄만 보이고 나머지 제약은 접혀 있다', async () => {
+  for (const path of ['/search', search('주차')]) {
+    const { document } = openPage(await page(path), get);
+    const details = document.querySelector('details');
+    assert.equal(details.querySelector('summary').textContent, '검색 범위와 유의사항');
+    for (const text of ['최대 50건', DELAY_NOTE, '폐지된 조례', '전북과 경남은']) assert.ok(details.textContent.includes(text), text);
+    details.children = [];
+    const visible = document.querySelector('main').textContent;
+    assert.match(visible, /조례명에서 찾습니다/);
+    assert.doesNotMatch(visible, /최대 50건|폐지된 조례/);
+  }
+});

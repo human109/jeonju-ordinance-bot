@@ -10,6 +10,7 @@ import { REASON_NOT_FOUND, whyFor } from './why.js';
 import whySummaries from './why.json';
 
 export const PAGE_SIZE = 30;
+const WHY_REGION = '전주'; // 회의록 요약(why.json)은 전주시 조례에만 있다
 
 // 비교 결과가 없을 때 상세 페이지에 보여줄 설명 (status의 뜻은 monitorCore.js compareArticles() 참고)
 const COMPARISON_NOTES = {
@@ -57,22 +58,42 @@ export function countByRegion(rows) {
   return Object.fromEntries(Object.entries(seen).map(([name, keys]) => [name, keys.size]));
 }
 
+/** 응답 한 페이지. items는 한 건 더 읽은 목록, offset은 앞 페이지들에 있는 건수 */
+function toPage(items, { total, offset }) {
+  const page = items.slice(0, PAGE_SIZE);
+  const last = page.at(-1);
+  return { total, offset, items: page, nextCursor: items.length > PAGE_SIZE ? encodeCursor({ promDate: last.promDate, ...parseChangeId(last.id) }) : null };
+}
+
 /**
  * 목록 한 페이지. 다음 페이지가 있는지 알기 위해 한 건 더 읽는다.
  * @param {Object} store sqlStore.js
  * @param {{ region: string, orgNames: string[], after: string[]|null }} options
- * @returns {{ total: number, items: Object[], nextCursor: string|null }}
+ * @returns {{ total: number, offset: number, items: Object[], nextCursor: string|null }}
  */
 export function listPage(store, { region, orgNames, after }) {
-  const rows = store.listChanges(orgNames, { limit: PAGE_SIZE + 1, after });
-  const items = toItems(rows);
-  const page = items.slice(0, PAGE_SIZE);
-  const last = page.at(-1);
-  return {
+  return toPage(toItems(store.listChanges(orgNames, { limit: PAGE_SIZE + 1, after })), {
     total: store.getChangeTotals(countByRegion)[region],
-    items: page,
-    nextCursor: items.length > PAGE_SIZE ? encodeCursor({ promDate: last.promDate, ...parseChangeId(last.id) }) : null,
+    offset: after ? store.countChangesThrough(orgNames, after) : 0,
+  });
+}
+
+/** "왜 바뀌었나"(이유를 찾은 요약)가 있는 변경 전부, 최신순. 요약이 있는지는 SQL로 알 수 없어 그 지역 기록을 모두 읽는다. */
+export function listWhyItems(store) {
+  return toItems(store.listChanges(REGIONS.find(({ name }) => name === WHY_REGION).orgNames, { limit: -1 })).filter(({ why }) => why?.reasonFound);
+}
+
+/** listPage()와 같은 모양으로 listWhyItems() 결과의 한 페이지를 준다. */
+export function pageOfWhyItems(whyItems, { region, after }) {
+  const inRegion = whyItems.filter(({ regions }) => region === ALL || regions.includes(region));
+  const isAfterCursor = ({ promDate, id }) => {
+    const { ordinanceKey, promKey } = parseChangeId(id);
+    const key = [promDate, ordinanceKey, promKey];
+    const i = key.findIndex((value, at) => value !== after[at]);
+    return i >= 0 && key[i] < after[i];
   };
+  const rest = after ? inRegion.filter(isAfterCursor) : inRegion;
+  return toPage(rest, { total: inRegion.length, offset: inRegion.length - rest.length });
 }
 
 /**
@@ -124,11 +145,11 @@ const promNoOf = ({ promNo }) => (promNo ? `제${escapeHtml(promNo.replace(/^제
 /** 유형은 법제처의 제개정구분을 그대로 쓰고, 없을 때만 감지한 구분으로 채운다. 둘 다 없으면 빈 문자열 */
 const revisionOf = ({ revision, kind }) => revision || { new: '제정', amended: '개정' }[kind] || '';
 
-function renderMeta(item) {
+function renderMeta(item, dateLabel = '') {
   const revision = revisionOf(item);
   const css = revision === '제정' ? 'new' : revision === '폐지' ? 'plain' : 'amend';
   return `<p class="meta"><b>${escapeHtml(item.regionLabel)}</b>${
-    revision ? `<span class="tag ${css}">${escapeHtml(revision)}</span>` : ''}<span>${dateOf(item)}</span></p>`;
+    revision ? `<span class="tag ${css}">${escapeHtml(revision)}</span>` : ''}<span>${dateLabel}${dateOf(item)}</span></p>`;
 }
 
 const COMMON_CSS = `  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; color: var(--muted); font-size: .9rem; }
@@ -155,6 +176,7 @@ ${BODY_CSS}
   .change { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 10px 0; }
   .change h2 { font-size: 1.1rem; line-height: 1.5; margin: 0; overflow-wrap: anywhere; }
   .change h2 a { display: block; padding: 9px 28px 9px 0; position: relative; color: var(--text); text-decoration: none; cursor: pointer; touch-action: manipulation; }
+  .change h2 a[target]::after { content: " ↗"; color: var(--muted); }
   .change h2 a:hover { text-decoration: underline; }
   h2 a[aria-expanded]::after {
     content: ""; position: absolute; right: 6px; top: 17px; width: 8px; height: 8px;
@@ -165,8 +187,8 @@ ${BODY_CSS}
   .actions a { display: inline-block; padding: 8px 0; touch-action: manipulation; }
   .actions small { margin-left: auto; color: var(--muted); }
   .actions .source, .actions .share {
-    display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 44px; min-height: 44px; padding: 0;
-    border: 1px solid var(--line); border-radius: 8px; font-size: 1.1rem; text-decoration: none;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; padding: 0 12px;
+    border: 1px solid var(--line); border-radius: 8px; text-decoration: none;
   }
   .manual { margin: 8px 0 0; font-size: .9rem; overflow-wrap: anywhere; }
   .manual a { display: block; padding: 10px 0; }
@@ -176,16 +198,16 @@ ${BODY_CSS}
   }
   .toast:empty { opacity: 0; }
   .actions .badge { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 14px; border-radius: 99px; background: var(--accent-bg); text-decoration: none; }
+  .actions .badge.why { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .note { color: var(--muted); }
   .history { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; margin: 0; color: var(--muted); font-size: .9rem; }
-  .history a { display: inline-block; padding: 10px 0; touch-action: manipulation; }
+  .history a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; touch-action: manipulation; }
   .history a[aria-current] { font-weight: 700; }
   .panel { margin-top: 10px; border-top: 1px solid var(--line); }
-  .basic { display: none; }
-  .basic:target { display: block; }
-  .basic .fold { display: none; }
   .panel h2 { margin: 20px 0 8px; }
   .panel section { scroll-margin-top: 12px; }
   .fold { width: 100%; min-height: 44px; padding: 11px; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--accent); font: inherit; cursor: pointer; }
+  .range { margin: 20px 0 0; color: var(--muted); }
   .pager { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 20px 0; }
   .more { display: inline-flex; align-items: center; min-height: 44px; padding: 10px 20px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent-bg); font-weight: 600; text-decoration: none; }`;
 
@@ -202,14 +224,14 @@ export const renderBadges = ({ id, articleCount = 0, why, meetingCount }) => [
   articleCount > 0 && ['changes', `바뀐 조문 ${articleCount}건`],
   why && ['why', why.reasonFound ? '왜 바뀌었나' : '심사 과정'],
   meetingCount > 0 && ['meetings', `관련 회의 ${meetingCount}건`],
-].filter(Boolean).map(([anchor, label]) => `<a class="badge" href="/recent/${id}#${anchor}">${label}</a>`).join('');
+].filter(Boolean).map(([anchor, label]) => `<a class="badge ${anchor}" href="/recent/${id}#${anchor}">${label}</a>`).join('');
 
-/** 누르면 상세 페이지 주소를 복사하는 🔗. 스크립트가 없으면 상세 페이지로 가는 링크라서, 버튼 역할과 이름은 expand.js가 붙인다. */
-const renderShareLink = (id) => `<a class="share" href="/recent/${id}" aria-label="상세 페이지">🔗</a>`;
+/** 누르면 상세 페이지 주소를 복사하는 🔗. 스크립트가 없으면 상세 페이지로 가는 링크라서, "링크 복사"라는 글자와 버튼 역할은 expand.js가 붙인다. */
+const renderShareLink = (id) => `<a class="share" href="/recent/${id}" aria-label="상세 페이지">🔗 <span>상세 페이지</span></a>`;
 
-/** 원문을 새 탭으로 여는 📄. 글자가 없으므로 title(마우스)과 aria-label(화면 낭독기)로 이름을 알린다. */
+/** 원문을 새 탭으로 여는 📄. */
 const renderSourceLink = (url) => (isWebUrl(url)
-  ? `<a class="source" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="원문 보기" aria-label="원문 보기">📄</a>` : '');
+  ? `<a class="source" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="원문 보기" aria-label="원문 보기">📄 원문 보기</a>` : '');
 
 const FOLD_BUTTON = '<button class="fold" type="button">접기</button>';
 
@@ -217,30 +239,38 @@ const FOLD_BUTTON = '<button class="fold" type="button">접기</button>';
  * /recent와 /search가 함께 쓰는 카드: 지역·유형·날짜 / 조례명 / 행동 링크 한 줄. 원문 링크는 여기 하나만 두고, 펼친 내용에는 신규 제정 안내에만 넣는다.
  * @param {Object} item regionLabel, promDate, title, url (있으면 revision, kind, promNo)
  * @param {Object} options
- * @param {string} options.href 조례명을 누르면 펼칠 내용의 주소
+ * @param {string} [options.href] 조례명을 누르면 펼칠 내용의 주소. 없으면 조례명이 원문을 새 탭으로 연다
  * @param {string} [options.shareId] 🔗로 복사할 상세 페이지의 변경 id. 상세 페이지가 없으면 뺀다
  * @param {string} [options.badges] renderBadges() 결과
  * @param {string} [options.after] 행동 링크 아래에 둘 HTML
+ * @param {string} [options.dateLabel] 날짜 앞에 붙일 말
  */
-export function renderCard(item, { href, shareId, badges = '', after = '' }) {
+export function renderCard(item, { href, shareId, badges = '', after = '', dateLabel }) {
   const promNo = promNoOf(item);
   return `<li class="change">
-      ${renderMeta(item)}
-      <h2><a href="${href}">${titleOf(item)}</a></h2>
+      ${renderMeta(item, dateLabel)}
+      <h2>${href ? `<a href="${href}">${titleOf(item)}</a>` : linkTo(item.url, titleOf(item))}</h2>
       <p class="actions">${badges}${shareId ? renderShareLink(shareId) : ''}${renderSourceLink(item.url)}${
   promNo ? `<small>${promNo}</small>` : ''}</p>${after}
     </li>`;
 }
 
-/** 상세 페이지가 없는 조례의 펼칠 내용. 카드에 미리 넣어 둔다. 스크립트가 없으면 href="#id"인 조례명을 눌러 연다(.basic:target). */
-export const renderBasicPanel = (id, facts) => `
-      <div class="panel basic" id="${id}">${renderFacts(facts)}
-        ${FOLD_BUTTON}</div>`;
+/** 펼쳐도 조문 비교가 없는 카드에 미리 적을 말. 비교가 있으면 빈 문자열 */
+function comparisonNoteOf(item) {
+  const status = item.comparison?.status ?? 'not_recorded';
+  const revision = revisionOf(item);
+  if (status === 'compared') return '';
+  if (revision === '폐지') return '폐지(조문 비교 없음)';
+  if (status === 'new' || (status === 'not_recorded' && revision === '제정')) return '신규 제정(비교할 이전 조문 없음)';
+  return { unchanged: '바뀐 조문 없음', pending: '조문 비교 준비 중' }[status] ?? '조문 비교 자료 없음';
+}
 
-/** 내용은 펼칠 때 받고 카드에는 있다는 것만 알린다. */
+/** 내용은 펼칠 때 받고 카드에는 무엇이 있고 없는지만 알린다. */
 function renderItem(item) {
   const { id, why, meetings, comparison } = item;
-  const badges = renderBadges({ id, why, meetingCount: meetings.length, articleCount: comparison?.status === 'compared' ? comparison.articleCount : 0 });
+  const note = comparisonNoteOf(item);
+  const badges = renderBadges({ id, why, meetingCount: meetings.length, articleCount: note ? 0 : comparison.articleCount })
+    + (note && `<span class="note">${note}</span>`);
   return renderCard(item, { href: `/recent/${id}`, shareId: id, badges });
 }
 
@@ -342,8 +372,8 @@ export function renderChangePage(item) {
   });
 }
 
-const recentHref = (region, cursor) => {
-  const query = new URLSearchParams({ ...(region === ALL ? {} : { region }), ...(cursor ? { cursor } : {}) }).toString();
+const recentHref = (region, { whyOnly = false, cursor = null } = {}) => {
+  const query = new URLSearchParams({ ...(region === ALL ? {} : { region }), ...(whyOnly ? { why: '1' } : {}), ...(cursor ? { cursor } : {}) }).toString();
   return query ? `/recent?${query}` : '/recent';
 };
 
@@ -353,20 +383,36 @@ export const renderRegionNav = (region, hrefOf) => `<nav class="chips" aria-labe
   name === region ? ' aria-current="page"' : ''}>${label}</a>`).join('\n    ')}
   </nav>`;
 
+/** "왜 바뀌었나" 필터를 켜고 끄는 링크. 요약이 있을 수 없는 지역에서는 켜 둔 때만 보여준다. */
+function renderWhyFilter(region, whyOnly) {
+  if (!whyOnly && ![ALL, WHY_REGION].includes(region)) return '';
+  const label = whyOnly ? '✓ “왜 바뀌었나” 있는 조례만 보는 중 (누르면 해제)' : '“왜 바뀌었나” 있는 조례만 보기';
+  return `
+  <p class="chips why-filter"><a href="${escapeHtml(recentHref(region, { whyOnly: !whyOnly }))}"${whyOnly ? ' aria-current="true"' : ''}>${label}</a></p>`;
+}
+
+function emptyNoteFor({ region, whyOnly, isFirst }) {
+  if (!isFirst) return '더 보여줄 조례가 없습니다.';
+  if (!whyOnly) return '아직 기록된 변경이 없습니다. 매시 정각 점검에서 새로 공포된 조례를 찾으면 여기에 나타납니다.';
+  return [ALL, WHY_REGION].includes(region) ? '아직 “왜 바뀌었나” 요약이 있는 조례가 없습니다.'
+    : `“왜 바뀌었나” 요약은 아직 전주시 조례에만 있습니다. <a href="${escapeHtml(recentHref(WHY_REGION, { whyOnly }))}">전주시 요약 보기</a>`;
+}
+
 /**
- * @param {Object} options region은 resolveRegion()이 준 이름, total·items·nextCursor는 listPage() 결과
+ * @param {Object} options region은 resolveRegion()이 준 이름, total·offset·items·nextCursor는 listPage() 결과
  * @param {boolean} options.isFirst 첫 페이지인지
+ * @param {boolean} [options.whyOnly] "왜 바뀌었나"가 있는 조례만 보는지
  * @param {string} [options.botName] 기본은 config.js의 TELEGRAM_BOT_NAME
  */
-export function renderRecentPage({ region, total, items, nextCursor, isFirst, botName }) {
+export function renderRecentPage({ region, whyOnly = false, total, offset, items, nextCursor, isFirst, botName }) {
   const current = REGIONS.find(({ name }) => name === region);
   const more = nextCursor
-    ? `<a class="more" href="${escapeHtml(recentHref(region, nextCursor))}" rel="next">다음 ${PAGE_SIZE}건 더 보기</a>` : '';
-  const back = isFirst ? '' : `<a href="${escapeHtml(recentHref(region))}">처음으로</a>`;
-  const emptyNote = isFirst ? '아직 기록된 변경이 없습니다. 매시 정각 점검에서 새로 공포된 조례를 찾으면 여기에 나타납니다.' : '더 보여줄 조례가 없습니다.';
+    ? `<a class="more" href="${escapeHtml(recentHref(region, { whyOnly, cursor: nextCursor }))}" rel="next">다음 ${PAGE_SIZE}건 더 보기</a>` : '';
+  const back = isFirst ? '' : `<a href="${escapeHtml(recentHref(region, { whyOnly }))}">처음으로</a>`;
   const list = items.length > 0
-    ? `<ol class="changes">\n    ${items.map(renderItem).join('\n    ')}\n  </ol>`
-    : `<div class="card">${emptyNote}</div>`;
+    ? `<ol class="changes">\n    ${items.map(renderItem).join('\n    ')}\n  </ol>
+  <p class="range">${offset + 1}–${offset + items.length} / 전체 ${total}건</p>`
+    : `<div class="card">${emptyNoteFor({ region, whyOnly, isFirst })}</div>`;
 
   const botButton = renderBotButton(botName);
   return renderPage({
@@ -378,8 +424,8 @@ export function renderRecentPage({ region, total, items, nextCursor, isFirst, bo
   <p class="lead">${REGION_NAMES}에서 새로 만들어지거나 고쳐진 조례를 공포일 최신순으로 ${PAGE_SIZE}건씩 보여줍니다.</p>
   <p class="lead">“왜 바뀌었나” 요약과 관련 회의는 전주시 조례 일부부터 제공합니다.</p>${botButton && `\n  <p>${botButton}</p>`}
   ${renderSearchForm({ region: current?.name })}
-  ${renderRegionNav(region, recentHref)}
-  <p class="lead">전체 ${total}건</p>
+  ${renderRegionNav(region, (name) => recentHref(name))}${renderWhyFilter(region, whyOnly)}
+  <p class="lead">${whyOnly ? '“왜 바뀌었나” 있는 조례 ' : '전체 '}${total}건</p>
   ${list}${more || back ? `\n  <p class="pager">${more}${back}</p>` : ''}
   <footer>
     <p>${REGION_NOTE}</p>

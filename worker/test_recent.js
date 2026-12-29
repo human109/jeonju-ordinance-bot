@@ -313,7 +313,7 @@ test('🔗를 누르면 이동하거나 펼치지 않고 상세 페이지의 절
   const { copied, navigator } = withClipboard();
   const { document, click, card, panel, requests } = await openList('/recent', get, { navigator });
   const share = card.querySelector('.share');
-  assert.equal(share.textContent, '🔗');
+  assert.equal(share.textContent, '🔗 링크 복사');
   assert.equal(await click(share), true);
   assert.deepEqual(copied, [`https://worker.test${detailPath(linked)}`]);
   assert.equal(document.querySelector('.toast').textContent, '링크 복사됨');
@@ -357,11 +357,11 @@ test('복사할 수 없으면 카드에 상세 페이지 주소를 링크로 한
 
 test('🔗는 스크립트가 없으면 상세 페이지 링크이고, 있으면 스페이스로도 눌리는 복사 버튼이다', async () => {
   seed(JJ, linked);
-  assert.ok((await page('/recent')).includes(`<a class="share" href="${detailPath(linked)}" aria-label="상세 페이지">🔗</a>`));
+  assert.ok((await page('/recent')).includes(`<a class="share" href="${detailPath(linked)}" aria-label="상세 페이지">🔗 <span>상세 페이지</span></a>`));
   const { copied, navigator } = withClipboard();
   const { press, card, title } = await openList('/recent', get, { navigator });
   const share = card.querySelector('.share');
-  assert.equal(share.getAttribute('aria-label'), '상세 링크 복사');
+  assert.equal(share.getAttribute('aria-label'), '링크 복사');
   assert.equal(share.getAttribute('role'), 'button');
   assert.equal(press(share, ' '), true);
   assert.equal(copied.length, 1);
@@ -375,7 +375,7 @@ test('📄는 이름이 "원문 보기"이고, 누르면 펼치거나 복사하�
   const { copied, navigator } = withClipboard();
   const { click, card, panel, requests } = await openList('/recent', get, { navigator });
   const source = card.querySelector('.source');
-  assert.equal(source.textContent, '📄');
+  assert.equal(source.textContent, '📄 원문 보기');
   assert.equal(source.getAttribute('title'), '원문 보기');
   assert.equal(source.getAttribute('aria-label'), '원문 보기');
   assert.equal(source.getAttribute('target'), '_blank');

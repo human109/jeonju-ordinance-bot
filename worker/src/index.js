@@ -43,7 +43,7 @@ export default {
       return Response.redirect(`${url.origin}/`, 301);
     }
 
-    // 최근 변경된 조례 (?region=전북|전주|경남|창원|완주, 없으면 전체. ?cursor=는 앞 페이지의 nextCursor)
+    // 최근 변경된 조례 (?region=전북|전주|경남|창원|완주, 없으면 전체. ?why=1이면 "왜 바뀌었나"가 있는 것만. ?cursor=는 앞 페이지의 nextCursor)
     if (/^\/(api\/)?recent\/?$/.test(url.pathname) && request.method === 'GET') {
       const isApi = url.pathname.startsWith('/api/');
       const regions = REGIONS.map(({ name }) => name);
@@ -53,11 +53,12 @@ export default {
       const cursor = url.searchParams.get('cursor');
       const after = cursor ? parseCursor(cursor) : null;
       if (cursor && !after && isApi) return Response.json({ error: 'invalid cursor' }, { status: 400 });
-      const { value: list, maxAge } = await listCache.get(JSON.stringify([target.region, after]),
-        async () => (await getAgent(env)).getRecentChanges({ ...target, after }));
+      const whyOnly = url.searchParams.get('why') === '1';
+      const { value: list, maxAge } = await listCache.get(JSON.stringify([target.region, after, whyOnly]),
+        async () => (await getAgent(env)).getRecentChanges({ ...target, after, whyOnly }));
       const headers = cacheControl(maxAge);
       if (isApi) return Response.json({ region: target.region, regions, ...list }, { headers });
-      return new Response(renderRecentPage({ region: target.region, isFirst: !after, ...list }), { headers: { ...htmlType, ...headers } });
+      return new Response(renderRecentPage({ region: target.region, whyOnly, isFirst: !after, ...list }), { headers: { ...htmlType, ...headers } });
     }
 
     // 변경 한 건의 상세. id는 /api/recent 목록의 id. ?panel=1이면 목록의 카드 안에 펼칠 내용만 준다.
