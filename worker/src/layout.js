@@ -36,8 +36,8 @@ const BASE_CSS = `  :root {
   }
   :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
   header { background: var(--card); border-bottom: 1px solid var(--line); }
-  header nav { display: flex; gap: 4px; max-width: 760px; margin: 0 auto; padding: 0 8px; }
-  header a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; border-bottom: 3px solid transparent; color: var(--text); text-decoration: none; }
+  header nav { display: flex; flex-wrap: wrap; gap: 4px; max-width: 760px; margin: 0 auto; padding: 0 8px; }
+  header a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; white-space: nowrap; border-bottom: 3px solid transparent; color: var(--text); text-decoration: none; }
   header a[aria-current] { border-color: var(--accent); color: var(--accent); font-weight: 700; }
   main { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; }
   h1 { font-size: 1.7rem; line-height: 1.4; margin: 0 0 8px; }
@@ -82,7 +82,7 @@ const BASE_CSS = `  :root {
     :active { transform: none !important; }
   }`;
 
-const MENU = [['/', '소개'], ['/recent', '최근 변경'], ['/search', '조례 검색']];
+const MENU = [['/', '소개'], ['/recent', '최근 변경'], ['/search', '조례 검색'], ['/minutes', '회의록']];
 
 /**
  * @param {Object} options
@@ -116,9 +116,9 @@ ${script}
 </html>`;
 }
 
-/** /search로 보내는 검색창. 글자 수 제한은 search.js와 같아야 한다. region이 있으면 그 지역을 유지한다. */
-export const renderSearchForm = ({ q = '', region = '' } = {}) => `<form class="search" action="/search" method="get" role="search">
-    <input type="search" name="q" aria-label="조례명 검색" placeholder="조례명 검색 (예: 주차장, 유기견)" required minlength="2" maxlength="50" value="${escapeHtml(q)}">${
+/** 검색창. 기본은 조례명 검색(/search)이다. 글자 수 제한은 search.js와 같아야 한다. region이 있으면 그 지역을 유지한다. */
+export const renderSearchForm = ({ q = '', region = '', action = '/search', label = '조례명 검색', example = '주차장, 유기견' } = {}) => `<form class="search" action="${action}" method="get" role="search">
+    <input type="search" name="q" aria-label="${label}" placeholder="${label} (예: ${example})" required minlength="2" maxlength="50" value="${escapeHtml(q)}">${
   region ? `<input type="hidden" name="region" value="${escapeHtml(region)}">` : ''}
     <button type="submit">검색</button>
   </form>`;

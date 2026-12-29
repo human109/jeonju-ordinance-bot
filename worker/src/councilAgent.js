@@ -10,6 +10,8 @@ import { escapeHtml, formatDate } from './format.js';
 import { findMembers, allMembers } from './members.js';
 import { listPage, listWhyItems, pageOfWhyItems, toDetail, toItems } from './recent.js';
 import { ALL, REGIONS, resolveRegion } from './regions.js';
+import { ordinanceForBill } from './minutesLinks.js';
+import { searchMinutes } from './minutesSearch.js';
 import { buildEntries, parseQuery, searchOrdinances } from './search.js';
 import { QUERY_ERRORS, searchHref } from './searchPage.js';
 import { speechesFor, totalSpeeches } from './speeches.js';
@@ -400,6 +402,22 @@ export class CouncilAgent extends Agent {
     const result = searchOrdinances(createSqlStore(this.#sql), this.#loadSearchEntries(), options);
     console.log(`[Search] results=${result.total}`);
     return result;
+  }
+
+  /**
+   * 회의록 검색. 'main'이 아니라 회의록 전용 인스턴스에서만 부른다(index.js). 상태는 쓰지 않고, Worker보다 넉넉한 CPU 한도 때문에 여기서 한다.
+   * 로그에는 검색어를 남기지 않는다.
+   */
+  async searchMinutes(terms, options) {
+    const result = await searchMinutes(this.env.ASSETS, terms, options);
+    console.log(`[Minutes] results=${result.total}`);
+    return result;
+  }
+
+  /** 가결된 전주시 조례 안건으로 만들어진 조례. 기록에 없으면 null (minutesLinks.js) */
+  findOrdinanceForBill(plenary) {
+    this.#ensureSchema();
+    return ordinanceForBill(createSqlStore(this.#sql), this.#loadSearchEntries(), plenary);
   }
 
   /** Lightweight status snapshot for the status endpoint. */

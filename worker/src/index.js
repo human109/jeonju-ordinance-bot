@@ -1,10 +1,13 @@
 import { getAgentByName } from 'agents';
 import { CouncilAgent } from './councilAgent.js';
-import { detailCache, listCache, searchCache } from './cache.js';
+import { detailCache, listCache, minutesCache, searchCache } from './cache.js';
 import { renderHomePage } from './guide.js';
 import { renderNotFoundPage } from './layout.js';
+import { getDoc, getMeeting, listMeetings, toTerms, KINDS, MINUTES_REGIONS } from './minutesSearch.js';
+import { billMeetingsFor } from './minutesLinks.js';
+import { renderDocPage, renderDocPanel, renderMeetingPage, renderMeetingPanel, renderMinutesListPage, renderMinutesSearchPage, renderMinutesUnavailablePage } from './minutesPage.js';
 import { parseChangeId, parseCursor, renderChangePage, renderChangePanel, renderRecentPage } from './recent.js';
-import { REGIONS, resolveRegion } from './regions.js';
+import { ALL, REGIONS, resolveRegion } from './regions.js';
 import { RESULT_LIMIT, parseQuery } from './search.js';
 import { QUERY_ERRORS, renderSearchPage } from './searchPage.js';
 
@@ -13,6 +16,11 @@ export { CouncilAgent };
 function getAgent(env) {
   // Single-tenant: one well-known agent instance holds all state.
   return getAgentByName(env.COUNCIL_AGENT, 'main');
+}
+
+/** 회의록 검색 전용 인스턴스. 검색이 몰려도 알림을 보내는 'main'이 밀리지 않게 나눈다. 저장하는 상태는 없다. */
+function getMinutesAgent(env) {
+  return getAgentByName(env.COUNCIL_AGENT, 'minutes');
 }
 
 /** ADMIN_API_KEY(또는 기존 ADMIN_KEY)가 있으면 그 값만, 없으면 웹훅 시크릿을 관리자 키로 받는다. */
@@ -28,6 +36,48 @@ function isAdmin(request, env) {
 /** /recent와 /search 계열의 성공 응답에만 붙인다. maxAge는 메모리 캐시의 남은 시간이라 둘을 합쳐도 5분을 넘지 않는다. */
 const cacheControl = (maxAge) => ({ 'cache-control': `public, max-age=${maxAge}` });
 const htmlType = { 'content-type': 'text/html; charset=utf-8' };
+
+/**
+ * 회의록 탭 (GET /minutes...). 해당하는 회의나 발언이 없으면 null (404)
+ *  /minutes?region=전주|완주&page=                    회의 목록
+ *  /minutes?q=검색어&region=&kind=agenda|speaker|speech&page=  검색
+ *  /minutes/<회의 id>, /minutes/<회의 id>-<번호>        회의의 안건 목록, 안건이나 발언 하나 (?panel=1이면 카드 안에 펼칠 내용)
+ */
+async function handleMinutes(url, env) {
+  const html = (body, maxAge = 300) => new Response(body, { headers: { ...htmlType, ...cacheControl(maxAge) } });
+  const q = parseQuery(url.searchParams.get('q'));
+  const terms = q.error ? [] : toTerms(q.tokens);
+  const isPanel = url.searchParams.has('panel');
+
+  const [, id, n] = /^\/minutes(?:\/(\w+?)(?:-(\d{1,6}))?)?\/?$/.exec(url.pathname);
+  if (id && n === undefined) {
+    const found = await getMeeting(env.ASSETS, id);
+    return found && html((isPanel ? renderMeetingPanel : renderMeetingPage)(found));
+  }
+  if (id) {
+    const doc = await getDoc(env.ASSETS, id, Number(n));
+    if (!doc) return null;
+    const links = billMeetingsFor(doc);
+    let ordinance = null;
+    if (links) {
+      // 조례 기록을 못 읽어도 회의록은 보여준다.
+      ordinance = await (async () => (await getAgent(env)).findOrdinanceForBill(links.plenary))()
+        .catch((error) => { console.error('[Minutes] 조례 연결 실패:', error.message); return null; });
+    }
+    return html((isPanel ? renderDocPanel : renderDocPage)(doc, { terms, query: q.error ? '' : q.text, links, ordinance }));
+  }
+
+  const wanted = url.searchParams.get('region');
+  const region = MINUTES_REGIONS.includes(wanted) ? wanted : ALL;
+  const page = /^[1-9]\d{0,4}$/.test(url.searchParams.get('page') ?? '') ? Number(url.searchParams.get('page')) : 1;
+  if (q.error === 'empty') return html(renderMinutesListPage({ region, page, ...await listMeetings(env.ASSETS, { region, page }) }));
+  const error = q.error ?? (terms.length === 0 ? 'short' : null);
+  if (error) return new Response(renderMinutesSearchPage({ q: q.text, region, error }), { headers: htmlType });
+  const kind = Object.hasOwn(KINDS, url.searchParams.get('kind') ?? '') ? url.searchParams.get('kind') : null;
+  const { value: result, maxAge } = await minutesCache.get(JSON.stringify([region, kind, page, terms]),
+    async () => (await getMinutesAgent(env)).searchMinutes(terms, { region, kind, page }));
+  return html(renderMinutesSearchPage({ q: q.text, region, kind, page, result }), maxAge);
+}
 
 export default {
   async fetch(request, env) {
@@ -90,6 +140,17 @@ export default {
       const headers = cacheControl(maxAge);
       if (isApi) return Response.json({ query: text, region, regions, limit: RESULT_LIMIT, ...result }, { headers });
       return new Response(renderSearchPage({ q: text, region, result }), { headers: { ...htmlType, ...headers } });
+    }
+
+    // 회의록 목록, 검색, 안건·발언
+    if (/^\/minutes(\/\w+(-\d{1,6})?)?\/?$/.test(url.pathname) && request.method === 'GET') {
+      try {
+        const res = await handleMinutes(url, env);
+        if (res) return res;
+      } catch (error) {
+        console.error('[Minutes]', error.message);
+        return new Response(url.searchParams.has('panel') ? 'unavailable' : renderMinutesUnavailablePage(), { status: 503, headers: htmlType });
+      }
     }
 
     // Status (no secrets exposed)

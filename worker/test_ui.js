@@ -156,12 +156,12 @@ const { DELAY_NOTE, telegramBotUrl } = await import('./src/layout.js');
 const search = (q) => `/search?q=${encodeURIComponent(q)}`;
 const recentPageWith = (options) => renderRecentPage({ region: '전체', total: 0, offset: 0, items: [], nextCursor: null, isFirst: true, ...options });
 
-test('모든 페이지의 상단에 소개, 최근 변경, 조례 검색 링크가 있고 지금 페이지를 표시한다', async () => {
+test('모든 페이지의 상단에 소개, 최근 변경, 조례 검색, 회의록 링크가 있고 지금 페이지를 표시한다', async () => {
   seed(PARKING);
   for (const [path, current] of [['/', '소개'], ['/recent', '최근 변경'], [detailPath(PARKING), '최근 변경'], ['/search', '조례 검색'], [search('주차'), '조례 검색'], ['/nope', null]]) {
     const { document } = openPage(await page(path), get);
     const links = document.querySelectorAll('header a');
-    assert.deepEqual(links.map((a) => [a.textContent, a.pathname]), [['소개', '/'], ['최근 변경', '/recent'], ['조례 검색', '/search']], path);
+    assert.deepEqual(links.map((a) => [a.textContent, a.pathname]), [['소개', '/'], ['최근 변경', '/recent'], ['조례 검색', '/search'], ['회의록', '/minutes']], path);
     assert.deepEqual(links.filter((a) => a.getAttribute('aria-current')).map((a) => a.textContent), current ? [current] : [], path);
   }
 });
@@ -227,7 +227,7 @@ test('밝은 화면과 어두운 화면 모두 글자는 4.5:1, 검색창 테두
   const [light, dark] = html.split('prefers-color-scheme: dark').slice(0, 2).map((css) => cssColors(css.split('* {')[0]));
   for (const [name, colors] of [['밝은 화면', light], ['어두운 화면', { ...light, ...dark }]]) {
     for (const [text, back] of [['new', 'new-bg2'], ['amend', 'amend-bg2'], ['accent', 'accent-bg2'], ['on-accent', 'accent2'], ['accent2', 'card'], ['accent2', 'line'],
-      ['muted', 'accent-bg'], ['text', 'accent-bg'], ['accent', 'line'], ['muted', 'line'], ['text', 'line'], ['new', 'new-bg'], ['amend', 'amend-bg'], ['del', 'del-bg'], ['accent', 'accent-bg'], ['accent', 'card'], ['accent', 'bg'],
+      ['text', 'amend-bg2'], ['muted', 'accent-bg'], ['text', 'accent-bg'], ['accent', 'line'], ['muted', 'line'], ['text', 'line'], ['new', 'new-bg'], ['amend', 'amend-bg'], ['del', 'del-bg'], ['accent', 'accent-bg'], ['accent', 'card'], ['accent', 'bg'],
       ['on-accent', 'accent'], ['muted', 'code-bg'], ['muted', 'bg'], ['muted', 'card'], ['text', 'card']]) {
       assert.ok(contrast(colors[text], colors[back]) >= 4.5, `${name} ${text}/${back}: ${contrast(colors[text], colors[back])}`);
     }

@@ -43,11 +43,25 @@ export function meetingsFor({ title, orgName, revision, promDate }, bills) {
     const days = daysBetween(bill.date, promDate);
     return days > 0 && days <= MAX_DAYS_TO_PROMULGATION && nameKey(bill.newName ?? bill.name) === key;
   });
-  if (passed.length !== 1) return [];
-  const [plenary] = passed;
+  return passed.length === 1 ? withReviews(passed[0], bills) : [];
+}
+
+/** 본회의 의결과, 같은 회기에 그 안건을 심사한 위원회 회의들. 날짜순이고 마지막이 본회의다. */
+function withReviews(plenary, bills) {
   const reviews = bills.filter((bill) => bill.committee !== '본회의'
     && (isPassed(bill) || bill.result === '위원회안 제안') && bill.session === plenary.session
     && bill.action === plenary.action && nameKey(bill.name) === nameKey(plenary.name) && bill.date <= plenary.date);
   return [...reviews.sort((a, b) => a.date.localeCompare(b.date)), plenary]
     .map(({ meeting, date, title: billTitle, proposer, result, url }) => ({ meeting, date, billTitle, proposer, result, url }));
+}
+
+/**
+ * 안건 한 건이 본회의에서 가결됐으면 그 심사와 의결 회의들을 준다. 공포된 조례가 있는지는 보지 않는다.
+ * @param {Object} bill bills.json 한 건 (위원회 또는 본회의)
+ * @returns {Object[]} meetingsFor()와 같은 모양. 가결된 본회의 안건을 하나로 정할 수 없으면 빈 목록
+ */
+export function meetingsOfBill(bill, bills) {
+  const passed = bills.filter((b) => b.committee === '본회의' && isPassed(b) && b.session === bill.session && b.action === bill.action
+    && b.date >= bill.date && nameKey(b.name) === nameKey(bill.name));
+  return passed.length === 1 ? withReviews(passed[0], bills) : [];
 }

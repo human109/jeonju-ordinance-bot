@@ -18,6 +18,7 @@ class El {
   get url() { return new URL(this.attrs.href, 'https://worker.test/recent'); }
   get href() { return this.url.href; }
   get pathname() { return this.url.pathname; }
+  get search() { return this.url.search; }
   get hash() { return this.url.hash; }
   get textContent() { return this.children.map((child) => (typeof child === 'string' ? child : child.textContent)).join(''); }
   set textContent(text) { this.children = text === '' ? [] : [String(text)]; }

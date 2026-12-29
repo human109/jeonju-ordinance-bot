@@ -213,7 +213,7 @@ ${BODY_CSS}
   .pager { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 20px 0; }
   .more { display: inline-flex; align-items: center; min-height: 44px; padding: 10px 20px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent-bg); font-weight: 600; text-decoration: none; }`;
 
-const DETAIL_CSS = `${COMMON_CSS}
+export const DETAIL_CSS = `${COMMON_CSS}
 ${BODY_CSS}
   h1 { font-size: 1.45rem; line-height: 1.45; margin: 6px 0 12px; overflow-wrap: anywhere; }`;
 
@@ -229,13 +229,13 @@ export const renderBadges = ({ id, articleCount = 0, why, meetingCount }) => [
 ].filter(Boolean).map(([anchor, label]) => `<a class="badge ${anchor}" href="/recent/${id}#${anchor}">${label}</a>`).join('');
 
 /** 누르면 상세 페이지 주소를 복사하는 🔗. 스크립트가 없으면 상세 페이지로 가는 링크라서, "링크 복사"라는 글자와 버튼 역할은 expand.js가 붙인다. */
-const renderShareLink = (id) => `<a class="share" href="/recent/${id}" aria-label="상세 페이지">🔗 <span>상세 페이지</span></a>`;
+export const renderShareLink = (href) => `<a class="share" href="${href}" aria-label="상세 페이지">🔗 <span>상세 페이지</span></a>`;
 
 /** 원문을 새 탭으로 여는 📄. */
-const renderSourceLink = (url) => (isWebUrl(url)
-  ? `<a class="source" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="원문 보기" aria-label="원문 보기">📄 원문 보기</a>` : '');
+export const renderSourceLink = (url, label = '원문 보기') => (isWebUrl(url)
+  ? `<a class="source" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="${label}" aria-label="${label}">📄 ${label}</a>` : '');
 
-const FOLD_BUTTON = '<button class="fold" type="button">접기</button>';
+export const FOLD_BUTTON = '<button class="fold" type="button">접기</button>';
 
 /**
  * /recent와 /search가 함께 쓰는 카드: 지역·유형·날짜 / 조례명 / 행동 링크 한 줄. 원문 링크는 여기 하나만 두고, 펼친 내용에는 신규 제정 안내에만 넣는다.
@@ -252,7 +252,7 @@ export function renderCard(item, { href, shareId, badges = '', after = '', dateL
   return `<li class="change">
       ${renderMeta(item, dateLabel)}
       <h2>${href ? `<a href="${href}">${titleOf(item)}</a>` : linkTo(item.url, titleOf(item))}</h2>
-      <p class="actions">${badges}${shareId ? renderShareLink(shareId) : ''}${renderSourceLink(item.url)}${
+      <p class="actions">${badges}${shareId ? renderShareLink(`/recent/${shareId}`) : ''}${renderSourceLink(item.url)}${
   promNo ? `<small>${promNo}</small>` : ''}</p>${after}
     </li>`;
 }
@@ -276,7 +276,7 @@ function renderItem(item) {
   return renderCard(item, { href: `/recent/${id}`, shareId: id, badges });
 }
 
-function renderMeetings(meetings, idPrefix) {
+export function renderMeetings(meetings, idPrefix) {
   if (!meetings?.length) return '';
   const rows = meetings.map(({ meeting, date, proposer, result, url }) => `<li>${linkTo(url, escapeHtml(meeting))} · ${
     [date, proposer, result].filter(Boolean).map(escapeHtml).join(' · ')}</li>`);
@@ -290,7 +290,7 @@ function renderMeetings(meetings, idPrefix) {
 const renderSource = ({ speaker, meeting, date, url }) => `${escapeHtml(speaker)}, ${linkTo(url, escapeHtml(meeting))}, ${escapeHtml(date)}`;
 
 /** "왜 바뀌었나" 요약. 제안자의 주장과 심사 과정을 나누고 문장마다 발언자와 회의를 밝힌다. */
-function renderWhy(why, idPrefix) {
+export function renderWhy(why, idPrefix) {
   if (!why) return '';
   const list = (lines) => `<ul>${lines.map(({ text, sources }) => `<li>${escapeHtml(text)} <small>(${sources.map(renderSource).join(' / ')})</small></li>`).join('')}</ul>`;
   return `
@@ -380,8 +380,8 @@ const recentHref = (region, { whyOnly = false, cursor = null } = {}) => {
 };
 
 /** 지역 필터. @param {(name: string) => string} hrefOf 지역 이름으로 이스케이프하지 않은 주소를 만든다 */
-export const renderRegionNav = (region, hrefOf) => `<nav class="chips" aria-label="지역 선택">
-    ${[{ name: ALL, label: ALL }, ...REGIONS].map(({ name, label }) => `<a href="${escapeHtml(hrefOf(name))}"${
+export const renderRegionNav = (region, hrefOf, regions = REGIONS) => `<nav class="chips" aria-label="지역 선택">
+    ${[{ name: ALL, label: ALL }, ...regions].map(({ name, label }) => `<a href="${escapeHtml(hrefOf(name))}"${
   name === region ? ' aria-current="page"' : ''}>${label}</a>`).join('\n    ')}
   </nav>`;
 

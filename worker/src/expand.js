@@ -1,4 +1,4 @@
-// /recent, /search 카드를 페이지 이동 없이 펼치고 🔗로 상세 페이지 주소를 복사하는 브라우저 스크립트. 내용은 펼칠 때 /recent/:id?panel=1에서 받는다 (ARCHITECTURE.md 2.10).
+// /recent, /search, /minutes 카드를 페이지 이동 없이 펼치고 🔗로 상세 페이지 주소를 복사하는 브라우저 스크립트. 내용은 펼칠 때 /recent/:id?panel=1에서 받는다 (ARCHITECTURE.md 2.10).
 // 스크립트가 꺼져 있으면 아래 링크들은 그대로 상세 페이지(/recent/:id)로 간다. 변경 이력이 없는 검색 결과의 조례명은 원문을 새 탭으로 여는 링크(target)라서 건드리지 않는다.
 // 함수를 toString()으로 넣으면 번들러가 끼워 넣는 코드 때문에 깨질 수 있어 문자열로 둔다. 백틱과 역슬래시는 쓰지 말 것.
 export const EXPAND_SCRIPT = `<script>
@@ -23,7 +23,7 @@ export const EXPAND_SCRIPT = `<script>
     const timer = setTimeout(() => abort.abort(), 15000);
     let html = null;
     try {
-      const res = await fetch(state.path + '?panel=1', { signal: abort.signal });
+      const res = await fetch(state.path + '?panel=1' + state.query, { signal: abort.signal });
       if (res.ok) html = await res.text();
     } catch { /* 아래에서 안내한다 */ }
     clearTimeout(timer);
@@ -36,7 +36,7 @@ export const EXPAND_SCRIPT = `<script>
     const path = link.pathname;
     let state = states.get(card);
     if (state?.path !== path) {
-      state = { path, href: path };
+      state = { path, href: path, query: link.search ? '&' + link.search.slice(1) : '' }; // /minutes는 강조할 검색어를 넘긴다
       states.set(card, state);
       state.done = load(card, state);
     }

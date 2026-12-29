@@ -18,6 +18,9 @@ const unique = (list) => [...new Set(list)];
 /** 이 낱말에 걸리는 생활어 사전 항목. '유기견보호'처럼 붙여 쓴 말도 찾는다. */
 const entriesFor = (token) => dictionary.filter(({ words }) => words.some((word) => token.includes(word)));
 
+/** 이 낱말로 찾을 때 함께 찾을 관련 용어 (생활어 사전). 회의록 검색도 함께 쓴다. */
+export const relatedTermsOf = (token) => unique(entriesFor(token).flatMap(({ related }) => related)).filter((term) => term !== token);
+
 /**
  * @param {string|null|undefined} raw
  * @returns {{ text: string, tokens: string[] }|{ text: string, error: 'empty'|'short'|'long' }} tokens가 같으면 결과도 같다
