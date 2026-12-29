@@ -170,7 +170,7 @@ test('소개는 5개 지역을 밝힌 한 줄 소개와 핵심 버튼으로 시�
   const main = document.querySelector('main');
   assert.equal(main.querySelector('h1').textContent, '우리 지역 조례가 바뀌면 알려드립니다');
   for (const region of ['전북', '전주', '경남', '창원', '완주']) assert.ok(main.querySelector('.lead').textContent.includes(region), region);
-  assert.deepEqual(main.querySelectorAll('.cta a').map((a) => [a.textContent, a.pathname]), [['최근 변경 보기', '/recent'], ['조례 검색', '/search']]);
+  assert.deepEqual(main.querySelectorAll('.cta a').map((a) => [a.textContent, a.pathname]), [['최근 변경 보기', '/recent'], ['조례 검색', '/search'], ['텔레그램으로 알림 받기', '/jjOrdiance_bot']]);
   const folded = main.querySelectorAll('details').map((el) => el.textContent).join('');
   const technical = /크론|Worker|SQLite|sendMessage|monitor\(\)|200ms|Durable/;
   assert.match(folded, technical);
