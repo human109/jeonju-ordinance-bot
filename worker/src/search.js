@@ -2,13 +2,20 @@
 import { nameKey } from './bills.js';
 import { ordinanceUrl } from './format.js';
 import { toItems } from './recent.js';
-import { ALL, regionOf } from './regions.js';
+import { ALL, orgKey, regionOf } from './regions.js';
 import dictionary from './searchTerms.json';
 
 export const MIN_QUERY_LENGTH = 2;
 export const MAX_QUERY_LENGTH = 50;
 export const RESULT_LIMIT = 50;
 const HISTORY_LIMIT = 5; // 결과 한 건에 거는 변경 이력 링크 수
+
+/** parseQuery()의 error별 안내 */
+export const QUERY_ERRORS = {
+  empty: '검색어를 입력해 주세요.',
+  short: `검색어를 ${MIN_QUERY_LENGTH}자 이상 입력해 주세요.`,
+  long: `검색어는 ${MAX_QUERY_LENGTH}자까지 입력할 수 있습니다.`,
+};
 
 /** 비교용 문자열. 공백과 가운뎃점 종류의 차이를 없애므로 띄어쓰기 없는 name_key와도 비교할 수 있다. */
 const compact = (text) => nameKey(text).toLowerCase();
@@ -82,6 +89,13 @@ function findMatches(entries, tokens) {
   });
 }
 
+/** 조례명이 검색어와 똑같은지. 앞의 지자체 이름과 끝의 '조례'는 없어도 된다 ('주차장' = '전주시 주차장 조례'). */
+function isExactName({ haystack, org }, tokens) {
+  const orgName = regionOf(org).orgNames.map(orgKey).find((name) => haystack.startsWith(name)) ?? '';
+  const names = [haystack, haystack.slice(orgName.length)];
+  return [tokens.join(''), `${tokens.join('')}조례`].some((wanted) => names.includes(wanted));
+}
+
 /** 결과가 없을 때 권할 말: 사전의 상위어와, 여러 낱말이면 각 낱말. 실제로 결과가 있는 것만 준다. */
 function hintsFor(entries, tokens) {
   const candidates = unique([...tokens.flatMap(entriesFor).flatMap(({ broader }) => broader), ...(tokens.length > 1 ? tokens : [])]);
@@ -99,8 +113,10 @@ export function searchOrdinances(store, entries, { tokens, region = ALL, limit =
   const inRegion = ({ region: name }) => region === ALL || name === region;
   const everywhere = findMatches(entries, tokens);
   const matches = everywhere.filter(({ entry }) => inRegion(entry));
-  const rank = ({ entry, match }) => (preferredRegions.includes(entry.region) ? 0 : 2) + (match === 'title' ? 0 : 1);
-  matches.sort((a, b) => rank(a) - rank(b) || b.entry.promDate.localeCompare(a.entry.promDate)
+  // 이름이 똑같은 조례, 이름에 검색어가 있는 조례, 관련 용어로 맞은 조례 순서
+  const rankOf = ({ entry, match }) => (preferredRegions.includes(entry.region) ? 0 : 3) + (match === 'related' ? 2 : isExactName(entry, tokens) ? 0 : 1);
+  const ranks = new Map(matches.map((found) => [found, rankOf(found)]));
+  matches.sort((a, b) => ranks.get(a) - ranks.get(b) || b.entry.promDate.localeCompare(a.entry.promDate)
     || a.entry.haystack.localeCompare(b.entry.haystack));
 
   const shown = matches.slice(0, limit);

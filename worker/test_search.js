@@ -1,4 +1,4 @@
-// 조례 검색 테스트: 생활어 사전, 제목 컬럼이 비어 있을 때의 동작, /search 페이지와 API, 봇 /search. 가상 자료만 쓴다.
+// 조례 검색 테스트: 생활어 사전, 제목 컬럼이 비어 있을 때의 동작, /search 페이지와 API, 봇 /search. 가상 자료만 쓰고 회의록 자료는 주지 않는다(통합 검색은 test_unified_search.js).
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -185,14 +185,15 @@ test('페이지와 API가 5분 캐시를 함께 쓰고, 띄어쓰기만 다른 �
   t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
   seed(JJ, PARKING);
   const calls = countCalls('searchOrdinances');
-  assert.equal((await get(path('주차장'))).headers.get('cache-control'), 'public, max-age=300');
+  const only = (...args) => `${path(...args)}&type=ordinance`;
+  assert.equal((await get(only('주차장'))).headers.get('cache-control'), 'public, max-age=300');
   t.mock.timers.tick(100_000);
-  assert.equal((await get(`/api${path('  주차장 ')}&x=1`)).headers.get('cache-control'), 'public, max-age=200');
+  assert.equal((await get(`/api${only('  주차장 ')}&x=1`)).headers.get('cache-control'), 'public, max-age=200');
   assert.equal(calls.searchOrdinances, 1);
-  await api('주차장', '전주');
+  await get(`/api${only('주차장', '전주')}`);
   assert.equal(calls.searchOrdinances, 2);
   t.mock.timers.tick(200_000);
-  await api('주차장');
+  await get(`/api${only('주차장')}`);
   assert.equal(calls.searchOrdinances, 3);
 });
 
@@ -386,11 +387,11 @@ test('/recent 위의 검색창은 고른 지역을 유지해 /search로 보내�
 // --- 봇 ---
 test('봇: 구독 지역을 먼저, 5건까지, 웹 전체 보기 링크와 함께 보낸다', async () => {
   seed(JJ, ...Array.from({ length: 6 }, (_, i) => ({ title: `전주시 청년 조례 ${i}`, promDate: '20260601' })));
-  seed(CW, { title: '창원시 청년 조례', orgName: CHANGWON, promDate: '20200101' });
+  seed(CW, { title: '창원시 청년 지원 조례', orgName: CHANGWON, promDate: '20200101' });
   await bot(7, '/subscribe 창원');
   await bot(7, '/search 청년');
   const { text } = sent.at(-1);
-  assert.ok(text.indexOf('창원시 청년 조례') < text.indexOf('전주시 청년 조례'));
+  assert.ok(text.indexOf('창원시 청년 지원 조례') < text.indexOf('전주시 청년 조례'));
   assert.equal(text.match(/^\d+\. /gm).length, 5);
   assert.match(text, /전체 7건/);
   assert.ok(text.includes(`href="https://worker.test${path('청년')}"`));

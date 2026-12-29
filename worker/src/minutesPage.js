@@ -9,11 +9,12 @@ import { KINDS, MEETINGS_PER_PAGE, MINUTES_REGIONS, RESULTS_PER_PAGE } from './m
 import { termPattern } from './minutesText.js';
 import { DETAIL_CSS, FOLD_BUTTON, LIST_CSS, renderMeetings, renderRegionNav, renderShareLink, renderSourceLink, renderWhy } from './recent.js';
 import { ALL } from './regions.js';
-import { QUERY_ERRORS } from './searchPage.js';
+import { QUERY_ERRORS } from './search.js';
+import { MINUTES, minutesHref, renderTypeNav, searchHref } from './searchNav.js';
 import { NOINDEX, breadcrumbLd, minutesLd } from './seo.js';
 import { WHY_NAME, whyLabel } from './why.js';
 
-const MINUTES_CSS = `  mark { background: var(--amend-bg2); color: var(--text); font-weight: 700; border-radius: 3px; padding: 0 2px; }
+export const MINUTES_CSS = `  mark { background: var(--amend-bg2); color: var(--text); font-weight: 700; border-radius: 3px; padding: 0 2px; }
   .snippet { margin: 0 0 8px; overflow-wrap: anywhere; }
   .about { margin: 0 0 6px; color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
   .speech { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -23,10 +24,6 @@ const MINUTES_CSS = `  mark { background: var(--amend-bg2); color: var(--text); 
 const EXAMPLES = ['유기견', '버스노선', '층간소음', '예산 낭비', '통합 반대'];
 const SOURCE_LABEL = '원문 회의록';
 
-const hrefOf = (options) => {
-  const query = new URLSearchParams(Object.entries(options).filter(([key, value]) => value && value !== ALL && !(key === 'page' && value === 1))).toString();
-  return query ? `/minutes?${query}` : '/minutes';
-};
 const linkTo = (href, text, attrs = '') => `<a href="${escapeHtml(href)}"${attrs}>${escapeHtml(text)}</a>`;
 
 /** 찾은 말을 강조한다. 이스케이프는 여기서 한다. */
@@ -41,7 +38,7 @@ export function highlight(text, terms) {
   return html + escapeHtml(text.slice(last));
 }
 
-const meetingName = ({ session, committee, cha }) => `제${session}회 ${committee}${cha ? ` ${cha}` : ''}`;
+export const meetingName = ({ session, committee, cha }) => `제${session}회 ${committee}${cha ? ` ${cha}` : ''}`;
 const COUNCILS = { 전주: '전주시의회', 완주: '완주군의회' };
 const fullName = (meeting) => `${COUNCILS[meeting.region]} ${meetingName(meeting)}`;
 const renderMeta = (meeting, middle = '') => `<p class="meta"><b>${meeting.region}</b>${middle}<span>${escapeHtml(meeting.date)}</span>${
@@ -68,7 +65,7 @@ function renderPager({ hasMore, page, label, hrefFor }) {
 }
 
 const regionNav = (region, hrefFor) => renderRegionNav(region, hrefFor, MINUTES_REGIONS.map((name) => ({ name, label: name })));
-const renderExamples = (region) => `<p class="chips examples">예시 검색어 ${EXAMPLES.map((q) => linkTo(hrefOf({ q, region }), q)).join('')}</p>`;
+const renderExamples = (region) => `<p class="chips examples">예시 검색어 ${EXAMPLES.map((q) => linkTo(minutesHref({ q, region }), q)).join('')}</p>`;
 const renderForm = (q, region) => renderSearchForm({ q, region: region === ALL ? '' : region, action: '/minutes', label: '회의록 검색', example: '유기견, 의원 이름' });
 
 const FOOTER = `<footer>
@@ -97,19 +94,20 @@ export function renderMinutesListPage({ region, page, total, offset, items, hasM
   return pageWith({
     title: `의회 회의록${region === ALL ? '' : ` - ${COUNCILS[region]}`}`,
     description: `${region === ALL ? '전주시의회와 완주군의회' : COUNCILS[region]} 회의에서 다룬 안건과 오간 발언을 최신순으로 보고 검색합니다. 회의마다 안건 목록과 원문 회의록 링크가 있습니다.`,
-    path: page === 1 ? hrefOf({ region }) : undefined, // 다음 쪽은 색인하지 않는다. 회의 주소는 sitemap.xml에 있다
+    path: page === 1 ? minutesHref({ region }) : undefined, // 다음 쪽은 색인하지 않는다. 회의 주소는 sitemap.xml에 있다
     body: `  <h1>회의록</h1>
   <p class="lead">전주시의회와 완주군의회 회의에서 다룬 안건과 오간 발언을 찾아봅니다.</p>
   ${renderForm('', region)}
   ${renderExamples(region)}
-  ${regionNav(region, (name) => hrefOf({ region: name }))}
+  ${regionNav(region, (name) => minutesHref({ region: name }))}
   <p class="lead">회의 ${total}건, 최신순</p>
-  ${list}${renderPager({ hasMore, page, label: `다음 ${MEETINGS_PER_PAGE}건 더 보기`, hrefFor: (next) => hrefOf({ region, page: next }) })}`,
+  ${list}${renderPager({ hasMore, page, label: `다음 ${MEETINGS_PER_PAGE}건 더 보기`, hrefFor: (next) => minutesHref({ region, page: next }) })}`,
   });
 }
 
 // --- 검색 결과 ---
-function renderResult(doc, query) {
+/** 안건이나 발언 결과 카드. 회의록 검색과 통합 검색이 함께 쓴다. */
+export function renderMinutesResult(doc, query) {
   const { id, meeting, isAgenda, title, speaker, agenda, snippet, shownTerms, matchedTerms, result } = doc;
   const search = `?${new URLSearchParams({ q: query })}`;
   const href = escapeHtml(`/minutes/${id}${search}`);
@@ -131,17 +129,17 @@ const sumOf = (counts) => Object.values(counts).reduce((sum, n) => sum + n, 0);
 
 function renderKindNav({ q, region, kind, counts }) {
   const kinds = [[null, `전체 ${sumOf(counts)}`], ...Object.entries(KINDS).map(([key, label]) => [key, `${label} ${counts[key]}`])];
-  return `<nav class="chips" aria-label="결과 종류">${kinds.map(([key, label]) => linkTo(hrefOf({ q, region, kind: key }), label, key === kind ? ' aria-current="page"' : '')).join('')}</nav>`;
+  return `<nav class="chips" aria-label="결과 종류">${kinds.map(([key, label]) => linkTo(minutesHref({ q, region, kind: key }), label, key === kind ? ' aria-current="page"' : '')).join('')}</nav>`;
 }
 
 function renderEmpty({ q, region, kind, page, counts }) {
   const others = sumOf(counts[ALL]);
   const steps = [
-    page > 1 && `<li>${linkTo(hrefOf({ q, region, kind }), '첫 결과로 돌아가기')}</li>`,
-    kind && sumOf(counts[region]) > 0 && `<li>${linkTo(hrefOf({ q, region }), '모든 종류에서 보기')}</li>`,
-    region !== ALL && others > 0 && `<li>${linkTo(hrefOf({ q }), `전주와 완주 모두에서 다시 검색 (${others}건)`)}</li>`,
+    page > 1 && `<li>${linkTo(minutesHref({ q, region, kind }), '첫 결과로 돌아가기')}</li>`,
+    kind && sumOf(counts[region]) > 0 && `<li>${linkTo(minutesHref({ q, region }), '모든 종류에서 보기')}</li>`,
+    region !== ALL && others > 0 && `<li>${linkTo(minutesHref({ q }), `전주와 완주 모두에서 다시 검색 (${others}건)`)}</li>`,
     '<li>더 짧은 말이나 낱말 하나로 바꿔 보세요.</li>',
-    `<li>${linkTo(`/search?${new URLSearchParams({ q })}`, '조례 이름에서 찾기')}</li>`,
+    `<li>${linkTo(searchHref(q), '조례까지 함께 찾기')}</li>`,
   ].filter(Boolean);
   return `<div class="card"><p><b>“${escapeHtml(q)}”에 맞는 ${page > 1 ? '결과가 더 없습니다.' : '안건이나 발언을 찾지 못했습니다.'}</b></p><ul>${steps.join('')}</ul></div>
   ${renderExamples(region)}`;
@@ -152,12 +150,12 @@ function renderResults({ q, region, kind, page, result }) {
   const about = isEstimate && total > 0 ? '약 ' : '';
   const related = relatedTerms.length > 0 ? `\n  <p class="lead">관련 용어(${relatedTerms.map(escapeHtml).join(', ')})로도 찾았고, 검색어가 그대로 나온 것을 먼저 보여줍니다.</p>` : '';
   const list = items.length === 0 && !hasMore ? renderEmpty({ q, region, kind, page, counts }) : `<ol class="changes">
-    ${items.map((doc) => renderResult(doc, q)).join('\n    ')}
+    ${items.map((doc) => renderMinutesResult(doc, q)).join('\n    ')}
   </ol>
   <p class="range">${offset + 1}–${Math.min(offset + RESULTS_PER_PAGE, total)} / ${about}${total}건</p>`;
   return `${renderKindNav({ q, region, kind, counts: counts[region] })}
   <p class="lead">${about}${total}건, 최신 회의부터</p>${related}
-  ${list}${renderPager({ hasMore, page, label: `다음 ${RESULTS_PER_PAGE}건 더 보기`, hrefFor: (next) => hrefOf({ q, region, kind, page: next }) })}`;
+  ${list}${renderPager({ hasMore, page, label: `다음 ${RESULTS_PER_PAGE}건 더 보기`, hrefFor: (next) => minutesHref({ q, region, kind, page: next }) })}`;
 }
 
 /** @param {Object} options error는 parseQuery()의 error, result는 searchMinutes() 결과. 둘 중 하나만 있다. */
@@ -168,7 +166,7 @@ export function renderMinutesSearchPage({ q, region, kind = null, page = 1, erro
     body: `  <p><a href="/minutes">← 회의록 목록</a></p>
   <h1>회의록 검색</h1>
   ${renderForm(q, region)}
-  ${regionNav(region, (name) => hrefOf({ q, region: name, kind }))}
+  ${error ? '' : `${renderTypeNav({ q, region, type: MINUTES })}\n  `}${regionNav(region, (name) => minutesHref({ q, region: name, kind }))}
   ${error ? `<div class="card">${QUERY_ERRORS[error]}</div>\n  ${renderExamples(region)}` : renderResults({ q, region, kind, page, result })}`,
   });
 }
@@ -222,7 +220,7 @@ function renderOrdinance(ordinance, { plenary }, idPrefix) {
   const rows = ordinance ? [
     ordinance.changeId && `<li>${linkTo(`/recent/${ordinance.changeId}`, '이 안건으로 바뀐 내용 보기')}</li>`,
     `<li><a href="${escapeHtml(ordinance.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(ordinance.title)} 원문 (가장 최근 공포본)</a></li>`,
-  ].filter(Boolean) : [`<li>${linkTo(`/search?${new URLSearchParams({ q: plenary.name.slice(0, 50) })}`, `${plenary.name} 검색`)}</li>`];
+  ].filter(Boolean) : [`<li>${linkTo(searchHref(plenary.name.slice(0, 50)), `${plenary.name} 검색`)}</li>`];
   return `
   <section id="${idPrefix}ordinance">
     <h2>관련 조례</h2>

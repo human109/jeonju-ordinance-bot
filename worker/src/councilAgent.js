@@ -1,4 +1,4 @@
-import { Agent } from 'agents';
+import { Agent, getAgentByName } from 'agents';
 import config from './config.js';
 import { runMonitor } from './monitorCore.js';
 import { createSqlStore, ensureMonitorSchema } from './sqlStore.js';
@@ -11,12 +11,15 @@ import { findMembers, allMembers } from './members.js';
 import { listPage, listSitemapChanges, listWhyItems, pageOfWhyItems, toDetail, toItems } from './recent.js';
 import { ALL, REGIONS, resolveRegion } from './regions.js';
 import { ordinanceForBill } from './minutesLinks.js';
-import { searchMinutes } from './minutesSearch.js';
-import { buildEntries, parseQuery, searchOrdinances } from './search.js';
-import { QUERY_ERRORS, searchHref } from './searchPage.js';
+import { meetingName } from './minutesPage.js';
+import { minutesSkipReason, searchMinutes, toTerms } from './minutesSearch.js';
+import { QUERY_ERRORS, buildEntries, parseQuery, searchOrdinances } from './search.js';
+import { searchHref } from './searchNav.js';
 import { speechesFor, totalSpeeches } from './speeches.js';
 
 const BOT_RESULT_LIMIT = 5;
+const BOT_MINUTES_LIMIT = 3;
+const BOT_SNIPPET_LENGTH = 100; // 검색어는 미리보기의 앞쪽 50자 뒤에 나온다 (minutesSearch.js snippetOf())
 
 /**
  * Singleton agent holding all bot state in its SQLite storage.
@@ -181,6 +184,7 @@ export class CouncilAgent extends Agent {
     }
 
     try {
+      const minutes = await this.#minutesLines(query, origin);
       const { total, items, relatedTerms } = this.searchOrdinances({
         tokens: query.tokens, limit: BOT_RESULT_LIMIT, preferredRegions: this.#subscribedRegions(chatId),
       });
@@ -188,10 +192,11 @@ export class CouncilAgent extends Agent {
       const webLink = (label) => (origin ? `<a href="${escapeHtml(origin + searchHref(query.text))}">${label}</a>` : '');
       if (total === 0) {
         await sendTelegramMessage(token, chatId, [
-          `🔍 ${shown}에 맞는 조례가 없습니다. 더 짧거나 넓은 말로 검색해 보세요.`,
-          `검색 범위는 ${REGIONS.map(({ label }) => label).join('·')}의 조례명입니다.`,
-          webLink('웹에서 검색 도움말 보기'),
-        ].filter(Boolean).join('\n'));
+          `🔍 ${shown}에 맞는 조례가 없습니다.${minutes.length > 0 ? '' : ' 더 짧거나 넓은 말로 검색해 보세요.'}`,
+          `조례는 ${REGIONS.map(({ label }) => label).join('·')}의 조례명에서 찾습니다.`,
+          ...minutes,
+          webLink(minutes.length > 0 ? '🌐 웹에서 모두 보기' : '웹에서 검색 도움말 보기'),
+        ].filter(Boolean).join('\n\n'));
         return;
       }
 
@@ -204,12 +209,38 @@ export class CouncilAgent extends Agent {
         `🔍 ${shown} 조례 검색 결과 (전체 ${total}건${total > items.length ? ` 중 ${items.length}건` : ''})`,
         ...lines,
         relatedTerms.length > 0 ? `💡 관련 용어로도 찾았습니다: ${relatedTerms.map(escapeHtml).join(', ')}` : '',
-        webLink(`🌐 웹에서 전체 ${total}건 보기`),
+        ...minutes,
+        webLink('🌐 웹에서 조례와 회의록 모두 보기'),
       ].filter(Boolean).join('\n\n'));
     } catch (searchError) {
       console.error('[Search] failed:', searchError.name); // 메시지에 검색어가 섞일 수 있어 종류만 남긴다
       await sendTelegramMessage(token, chatId, `❌ 검색 처리 도중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.`);
     }
+  }
+
+  /**
+   * 봇 답장에 넣을 회의록 결과. 맞는 것이 없으면 빈 배열. 회의록을 못 읽어도 조례는 답할 수 있게 던지지 않는다.
+   * 검색은 회의록 전용 인스턴스에 맡긴다 (searchMinutes() 참고).
+   */
+  async #minutesLines(query, origin) {
+    const terms = toTerms(query.tokens);
+    if (minutesSkipReason(terms, ALL)) return [];
+    let found;
+    try {
+      found = await (await getAgentByName(this.env.COUNCIL_AGENT, 'minutes')).searchMinutes(terms, {});
+    } catch (error) {
+      console.error('[Search] 회의록 검색 실패:', error.name);
+      return ['🗣 회의록은 지금 찾지 못했습니다. 잠시 후 다시 시도해 주세요.'];
+    }
+    const shown = found.items.slice(0, BOT_MINUTES_LIMIT);
+    if (shown.length === 0) return [];
+    const lines = shown.map(({ id, meeting, isAgenda, title, speaker, snippet }) => {
+      const quote = snippet.length > BOT_SNIPPET_LENGTH ? `${snippet.slice(0, BOT_SNIPPET_LENGTH)}…` : snippet;
+      const link = origin ? ` · <a href="${escapeHtml(`${origin}/minutes/${id}?${new URLSearchParams({ q: query.text })}`)}">${isAgenda ? '안건' : '발언'} 보기</a>` : '';
+      return `• [${escapeHtml(meeting.region)}] ${isAgenda ? `안건 <b>${escapeHtml(title)}</b>` : `<b>${escapeHtml(speaker)}</b>: ${escapeHtml(quote)}`}\n`
+        + `${escapeHtml(meeting.date)} ${escapeHtml(meetingName(meeting))}${link}`;
+    });
+    return [`🗣 의회 회의록 (${found.isEstimate ? '약 ' : ''}${found.total}건${found.total > shown.length ? ` 중 ${shown.length}건` : ''})`, ...lines];
   }
 
   /** 이 채팅이 구독한 지역 이름 (regions.js의 name과 같다). */

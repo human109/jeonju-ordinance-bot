@@ -70,6 +70,12 @@ export async function getMeeting(assets, meetingId) {
 /** 검색어의 낱말을 색인에 맞게 다듬는다. 기호에서 나누고 한 글자는 뺀다. */
 export const toTerms = (tokens) => [...new Set(tokens.flatMap(wordsOf).filter((word) => word.length > 1))];
 
+/** 회의록에서 찾을 수 없는 까닭. 찾을 수 있으면 null. 회의록이 없는 지역이거나, 낱말이 모두 한 글자다. */
+export function minutesSkipReason(terms, region) {
+  if (region !== ALL && !MINUTES_REGIONS.includes(region)) return 'region';
+  return terms.length === 0 ? 'short' : null;
+}
+
 /**
  * 읽을 두 글자 묶음을 정한다. 찾는 말을 먼저 넣고, 파일 수가 남는 만큼만 관련 용어를 넣는다.
  * 아주 긴 말은 묶음을 띄엄띄엄 쓴다. 덜 정확해진 만큼은 본문을 읽을 때 걸러진다.

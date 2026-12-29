@@ -3,14 +3,15 @@ import { CouncilAgent } from './councilAgent.js';
 import { detailCache, listCache, minutesCache, searchCache, sitemapCache } from './cache.js';
 import { renderHomePage } from './guide.js';
 import { renderNotFoundPage } from './layout.js';
-import { getDoc, getMeeting, listMeetings, loadMeetings, toTerms, KINDS, MINUTES_REGIONS } from './minutesSearch.js';
+import { getDoc, getMeeting, listMeetings, loadMeetings, minutesSkipReason, toTerms, KINDS, MINUTES_REGIONS } from './minutesSearch.js';
 import { billMeetingsFor } from './minutesLinks.js';
 import { renderDocPage, renderDocPanel, renderMeetingPage, renderMeetingPanel, renderMinutesListPage, renderMinutesSearchPage, renderMinutesUnavailablePage } from './minutesPage.js';
 import ogImage from './ogImage.js';
 import { parseChangeId, parseCursor, renderChangePage, renderChangePanel, renderRecentPage } from './recent.js';
 import { ALL, REGIONS, resolveRegion } from './regions.js';
-import { RESULT_LIMIT, parseQuery } from './search.js';
-import { QUERY_ERRORS, renderSearchPage } from './searchPage.js';
+import { QUERY_ERRORS, RESULT_LIMIT, parseQuery } from './search.js';
+import { MINUTES, ORDINANCE, minutesTabHref } from './searchNav.js';
+import { MINUTES_IN_ALL, renderSearchPage } from './searchPage.js';
 import { renderLlms, renderRobots, renderSitemap } from './seo.js';
 
 export { CouncilAgent };
@@ -60,6 +61,36 @@ const FILES = {
   },
 };
 
+/** 회의록 검색 한 쪽. 통합 검색과 회의록 탭이 결과를 함께 캐시한다. */
+const findMinutes = (env, terms, { region, kind = null, page = 1 }) => minutesCache.get(JSON.stringify([region, kind, page, terms]),
+  async () => (await getMinutesAgent(env)).searchMinutes(terms, { region, kind, page }));
+
+/** 통합 검색에 넣을 회의록 결과. 찾지 못해도 조례는 보여줄 수 있게 던지지 않고 { unavailable }을 준다. */
+async function findMinutesOrReason(env, tokens, region) {
+  const terms = toTerms(tokens);
+  const unavailable = minutesSkipReason(terms, region);
+  if (unavailable) return { value: { unavailable }, maxAge: Infinity };
+  try {
+    return await findMinutes(env, terms, { region });
+  } catch (error) {
+    console.error('[Search] 회의록 검색 실패:', error.name); // 메시지에 검색어가 섞일 수 있어 종류만 남긴다
+    return { value: { unavailable: 'error' }, maxAge: 0 };
+  }
+}
+
+/** /api/search의 minutes. 앞의 몇 건만 준다. path는 이 사이트의 주소, url은 원문 회의록 */
+function toMinutesApi(result, region) {
+  if (result.unavailable) return result;
+  const { total, isEstimate, counts, relatedTerms, items } = result;
+  return {
+    total, isEstimate, counts: counts[region], relatedTerms,
+    items: items.slice(0, MINUTES_IN_ALL).map(({ id, meeting, isAgenda, title, speaker, snippet, result: decision, matchedTerms }) => ({
+      kind: isAgenda ? 'agenda' : 'speech', region: meeting.region, date: meeting.date, session: meeting.session, committee: meeting.committee,
+      ...(isAgenda ? { title, result: decision } : { speaker, snippet }), matchedTerms, path: `/minutes/${id}`, url: meeting.url,
+    })),
+  };
+}
+
 /**
  * 회의록 탭 (GET /minutes...). 해당하는 회의나 발언이 없으면 null (404)
  *  /minutes?region=전주|완주&page=                    회의 목록
@@ -97,8 +128,7 @@ async function handleMinutes(url, env) {
   const error = q.error ?? (terms.length === 0 ? 'short' : null);
   if (error) return new Response(renderMinutesSearchPage({ q: q.text, region, error }), { headers: htmlType });
   const kind = Object.hasOwn(KINDS, url.searchParams.get('kind') ?? '') ? url.searchParams.get('kind') : null;
-  const { value: result, maxAge } = await minutesCache.get(JSON.stringify([region, kind, page, terms]),
-    async () => (await getMinutesAgent(env)).searchMinutes(terms, { region, kind, page }));
+  const { value: result, maxAge } = await findMinutes(env, terms, { region, kind, page });
   return html(renderMinutesSearchPage({ q: q.text, region, kind, page, result }), maxAge);
 }
 
@@ -149,7 +179,7 @@ export default {
       if (item) return new Response(render(item), { headers: { ...htmlType, ...panelHeaders(url), ...headers } });
     }
 
-    // 조례명 검색 (?q=검색어&region=지역)
+    // 통합 검색 (?q=검색어&region=지역&type=ordinance). type이 없으면 조례와 회의록을 함께 찾고, type=minutes는 회의록 탭으로 보낸다.
     const searchMatch = /^\/(api\/)?search\/?$/.exec(url.pathname);
     if (searchMatch && request.method === 'GET') {
       const [, isApi] = searchMatch;
@@ -159,12 +189,20 @@ export default {
       const regions = REGIONS.map(({ name }) => name);
       if (isApi && !target) return Response.json({ error: 'unknown region', regions }, { status: 400 });
       const { region } = target ?? resolveRegion('');
-      if (error) return new Response(renderSearchPage({ q: text, region, error }), { headers: htmlType });
-      const { value: result, maxAge } = await searchCache.get(JSON.stringify([region, tokens]),
-        async () => (await getAgent(env)).searchOrdinances({ tokens, region }));
-      const headers = cacheControl(maxAge);
-      if (isApi) return Response.json({ query: text, region, regions, limit: RESULT_LIMIT, ...result }, { headers });
-      return new Response(renderSearchPage({ q: text, region, result }), { headers: { ...htmlType, ...headers } });
+      const wanted = url.searchParams.get('type');
+      if (isApi && wanted && wanted !== ORDINANCE) return Response.json({ error: 'unknown type', types: [ORDINANCE] }, { status: 400 });
+      if (wanted === MINUTES) return Response.redirect(`${url.origin}${minutesTabHref(text, region)}`, 302);
+      const type = wanted === ORDINANCE ? ORDINANCE : null;
+      if (error) return new Response(renderSearchPage({ q: text, region, type, error }), { headers: htmlType });
+      const [ordinances, found] = await Promise.all([
+        searchCache.get(JSON.stringify([region, tokens]), async () => (await getAgent(env)).searchOrdinances({ tokens, region })),
+        type ? null : findMinutesOrReason(env, tokens, region),
+      ]);
+      const { value: result } = ordinances;
+      const maxAge = Math.min(ordinances.maxAge, found?.maxAge ?? Infinity);
+      const headers = maxAge > 0 ? cacheControl(maxAge) : {}; // 회의록을 못 읽은 화면은 캐시하지 않는다
+      if (isApi) return Response.json({ query: text, region, regions, limit: RESULT_LIMIT, ...result, ...(found && { minutes: toMinutesApi(found.value, region) }) }, { headers });
+      return new Response(renderSearchPage({ q: text, region, type, result, minutes: found?.value }), { headers: { ...htmlType, ...headers } });
     }
 
     // 회의록 목록, 검색, 안건·발언

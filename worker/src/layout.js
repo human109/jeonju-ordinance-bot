@@ -83,7 +83,7 @@ const BASE_CSS = `  :root {
     :active { transform: none !important; }
   }`;
 
-const MENU = [['/', '소개'], ['/recent', '최근 변경'], ['/search', '조례 검색'], ['/minutes', '회의록']];
+const MENU = [['/', '소개'], ['/recent', '최근 변경'], ['/search', '통합 검색'], ['/minutes', '회의록']];
 
 /**
  * @param {Object} options
@@ -118,10 +118,10 @@ ${script}
 </html>`;
 }
 
-/** 검색창. 기본은 조례명 검색(/search)이다. 글자 수 제한은 search.js와 같아야 한다. region이 있으면 그 지역을 유지한다. */
-export const renderSearchForm = ({ q = '', region = '', action = '/search', label = '조례명 검색', example = '주차장, 유기견' } = {}) => `<form class="search" action="${action}" method="get" role="search">
+/** 검색창. 기본은 통합 검색(/search)이다. 글자 수 제한은 search.js와 같아야 한다. region과 type이 있으면 그 지역과 종류 탭을 유지한다. */
+export const renderSearchForm = ({ q = '', region = '', type = '', action = '/search', label = '조례·회의록 검색', example = '주차장, 유기견' } = {}) => `<form class="search" action="${action}" method="get" role="search">
     <input type="search" name="q" aria-label="${label}" placeholder="${label} (예: ${example})" required minlength="2" maxlength="50" value="${escapeHtml(q)}">${
-  region ? `<input type="hidden" name="region" value="${escapeHtml(region)}">` : ''}
+  region ? `<input type="hidden" name="region" value="${escapeHtml(region)}">` : ''}${type ? `<input type="hidden" name="type" value="${escapeHtml(type)}">` : ''}
     <button type="submit">검색</button>
   </form>`;
 
@@ -142,5 +142,5 @@ export const renderNotFoundPage = () => renderPage({
   title: '페이지를 찾을 수 없습니다',
   body: `  <h1>페이지를 찾을 수 없습니다</h1>
   <p>주소가 잘렸거나 바뀌었을 수 있습니다. 찾던 조례가 있다면 아래에서 다시 찾아보세요.</p>
-  <p class="cta"><a class="button primary" href="/recent">최근 변경 보기</a><a class="button" href="/search">조례 검색</a></p>`,
+  <p class="cta"><a class="button primary" href="/recent">최근 변경 보기</a><a class="button" href="/search">통합 검색</a></p>`,
 });

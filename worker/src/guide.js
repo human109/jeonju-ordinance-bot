@@ -88,13 +88,13 @@ export function renderHomePage({ botName } = {}) {
     body: `  <section class="hero">
   <h1>우리 지역 조례가 바뀌면 알려드립니다</h1>
   <p class="lead">${REGION_NAMES} 5개 지역의 조례를 매시간 확인해, 새로 생기거나 고쳐진 조례와 바뀐 조문을 보여줍니다.</p>
-  <p class="cta"><a class="button primary" href="/recent">최근 변경 보기</a><a class="button" href="/search">조례 검색</a>${botButton}</p>
+  <p class="cta"><a class="button primary" href="/recent">최근 변경 보기</a><a class="button" href="/search">통합 검색</a>${botButton}</p>
   <dl class="stats">${STATS.map(([name, value, unit]) => `<div><dt>${name}</dt><dd><b>${value}</b>${unit}</dd></div>`).join('')}</dl>
   </section>
 
   <section id="about">
   <h2>${SITE_NAME}은 어떤 서비스인가요?</h2>
-  <p>${SITE_DESCRIPTION} 최근 변경 목록과 조례 검색은 웹에서 보고, 새 소식은 텔레그램으로 받습니다.</p>
+  <p>${SITE_DESCRIPTION} 최근 변경 목록과 조례·회의록 검색은 웹에서 보고, 새 소식은 텔레그램으로 받습니다.</p>
   <p>조례 정보와 조문은 법제처 <a href="https://www.law.go.kr/" target="_blank" rel="noopener noreferrer">국가법령정보센터</a>에서, 이유 요약과 발언은 <a href="https://council.jeonju.go.kr/" target="_blank" rel="noopener noreferrer">전주시의회</a> 회의록과 국회도서관 <a href="https://clik.nanet.go.kr/" target="_blank" rel="noopener noreferrer">지방의정포털</a>의 완주군의회 회의록에서 가져옵니다.</p>
   </section>
 
@@ -102,7 +102,7 @@ export function renderHomePage({ botName } = {}) {
   <ul class="features">
     <li><b>무엇이 바뀌었나</b> 바뀐 조문의 전과 후를 비교해 달라진 말을 표시합니다.</li>
     <li><b>왜 만들어졌나, 왜 바뀌었나</b> 전주시 조례 일부는 의회 회의록에서 찾은 이유를 요약해 보여줍니다.</li>
-    <li><b>우리 동네 조례 찾기</b> “유기견”처럼 평소 쓰는 말로도 조례 이름을 찾습니다.</li>
+    <li><b>한 번에 찾기</b> “유기견”처럼 평소 쓰는 말로 조례 이름과 의회 회의록을 함께 찾습니다. <a href="/search">검색하기</a></li>
     <li><b>회의에서 무슨 말이 오갔나</b> 전주시의회와 완주군의회 회의록에서 안건과 발언을 찾습니다. <a href="/minutes">회의록 보기</a></li>
   </ul>
 
@@ -121,7 +121,7 @@ export function renderHomePage({ botName } = {}) {
     ${botButton ? '' : '<p>봇 주소는 아직 이 페이지에 공개하지 않았습니다. 아래는 봇을 이미 쓰는 분을 위한 안내입니다.</p>'}
     <ul>
       <li><code>/subscribe</code> 지역 목록 보기, <code>/subscribe 창원</code> 지역 구독, <code>/unsubscribe 창원</code> 구독 취소</li>
-      <li><code>/search 유기견</code> 5개 지역의 조례명 검색</li>
+      <li><code>/search 유기견</code> 5개 지역의 조례명과 전주·완주 회의록 검색</li>
       <li><code>/의원</code> 전주시의회 의원 정보</li>
     </ul>
     <div class="msg">🔔 <b>[✏️ 개정] 전주시 전체 조례</b>

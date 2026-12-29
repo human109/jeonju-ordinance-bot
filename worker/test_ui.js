@@ -156,12 +156,12 @@ const { DELAY_NOTE, telegramBotUrl } = await import('./src/layout.js');
 const search = (q) => `/search?q=${encodeURIComponent(q)}`;
 const recentPageWith = (options) => renderRecentPage({ region: '전체', total: 0, offset: 0, items: [], nextCursor: null, isFirst: true, ...options });
 
-test('모든 페이지의 상단에 소개, 최근 변경, 조례 검색, 회의록 링크가 있고 지금 페이지를 표시한다', async () => {
+test('모든 페이지의 상단에 소개, 최근 변경, 통합 검색, 회의록 링크가 있고 지금 페이지를 표시한다', async () => {
   seed(PARKING);
-  for (const [path, current] of [['/', '소개'], ['/recent', '최근 변경'], [detailPath(PARKING), '최근 변경'], ['/search', '조례 검색'], [search('주차'), '조례 검색'], ['/nope', null]]) {
+  for (const [path, current] of [['/', '소개'], ['/recent', '최근 변경'], [detailPath(PARKING), '최근 변경'], ['/search', '통합 검색'], [search('주차'), '통합 검색'], ['/nope', null]]) {
     const { document } = openPage(await page(path), get);
     const links = document.querySelectorAll('header a');
-    assert.deepEqual(links.map((a) => [a.textContent, a.pathname]), [['소개', '/'], ['최근 변경', '/recent'], ['조례 검색', '/search'], ['회의록', '/minutes']], path);
+    assert.deepEqual(links.map((a) => [a.textContent, a.pathname]), [['소개', '/'], ['최근 변경', '/recent'], ['통합 검색', '/search'], ['회의록', '/minutes']], path);
     assert.deepEqual(links.filter((a) => a.getAttribute('aria-current')).map((a) => a.textContent), current ? [current] : [], path);
   }
 });
@@ -171,7 +171,7 @@ test('소개는 5개 지역을 밝힌 한 줄 소개와 핵심 버튼으로 시�
   const main = document.querySelector('main');
   assert.equal(main.querySelector('h1').textContent, '우리 지역 조례가 바뀌면 알려드립니다');
   for (const region of ['전북', '전주', '경남', '창원', '완주']) assert.ok(main.querySelector('.lead').textContent.includes(region), region);
-  assert.deepEqual(main.querySelectorAll('.cta a').map((a) => [a.textContent, a.pathname]), [['최근 변경 보기', '/recent'], ['조례 검색', '/search'], ['텔레그램으로 알림 받기', '/jjOrdiance_bot']]);
+  assert.deepEqual(main.querySelectorAll('.cta a').map((a) => [a.textContent, a.pathname]), [['최근 변경 보기', '/recent'], ['통합 검색', '/search'], ['텔레그램으로 알림 받기', '/jjOrdiance_bot']]);
   const folded = main.querySelectorAll('details').map((el) => el.textContent).join('');
   const technical = /크론|Worker|SQLite|sendMessage|monitor\(\)|200ms|Durable/;
   assert.match(folded, technical);
