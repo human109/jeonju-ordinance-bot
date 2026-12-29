@@ -5,7 +5,7 @@
 import { fetchOrdinancePage, fetchOrdinanceDetail } from './lawApi.js';
 import { toSnapshot, diffArticles } from './articleDiff.js';
 import { sendTelegramMessage, sleep } from './telegram.js';
-import { escapeHtml, formatArticleChangesSummary, ordinanceUrl, redactOc } from './format.js';
+import { escapeHtml, formatArticleChangesSummary, formatDate, ordinanceUrl, redactOc } from './format.js';
 
 // 기본값은 Cloudflare Workers Free 플랜(호출당 외부 요청 50개)에 맞춘다. 계산 근거는 ARCHITECTURE.md 3.5 참고.
 const DEFAULT_MAX_REQUESTS = 45;
@@ -226,7 +226,7 @@ function buildMessage(item, itemKey, ordinance, isAmendment, changesSummary) {
     `• <b>조례명</b>: ${escapeHtml(ordinance.title)}\n` +
     `• <b>지자체</b>: ${escapeHtml(ordinance.orgName || itemName)}\n` +
     `• <b>구분</b>: ${escapeHtml(ordinance.type || '자치법규')}\n` +
-    `• <b>공포일자</b>: ${escapeHtml(ordinance.promDate) || '미지정'} (공포번호: ${escapeHtml(ordinance.promNo) || '미지정'})\n\n` +
+    `• <b>공포일자</b>: ${escapeHtml(formatDate(ordinance.promDate)) || '미지정'} (공포번호: ${escapeHtml(ordinance.promNo) || '미지정'})\n\n` +
     `🔗 <a href="${escapeHtml(ordinanceUrl(ordinance.id))}">국가법령정보센터에서 확인하기</a>`;
   return changesSummary ? `${message}\n\n${changesSummary}` : message;
 }

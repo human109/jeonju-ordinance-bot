@@ -1,5 +1,6 @@
 import axios from 'axios';
 import fs from 'fs/promises';
+import { formatDate } from './format.js';
 import { searchOrdinanceList } from './lawApi.js';
 import { sendTelegramMessage } from './telegram.js';
 import { loadState, saveState } from './store.js';
@@ -194,7 +195,7 @@ export async function startTelegramListener(token, oc) {
               const formattedResults = results.map((res, idx) => {
                 const escapedTitle = escapeHtml(res.title);
                 const escapedOrg = escapeHtml(res.orgName || '지자체');
-                return `${idx + 1}. [${escapedOrg}] <b>${escapedTitle}</b> (${res.promDate || '미지정'})\n` +
+                return `${idx + 1}. [${escapedOrg}] <b>${escapedTitle}</b> (${formatDate(res.promDate) || '미지정'})\n` +
                        `🔗 <a href="${res.url}">국가법령정보센터에서 확인하기</a>`;
               }).join('\n\n');
 

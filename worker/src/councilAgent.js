@@ -6,7 +6,7 @@ import { sendTelegramMessage } from './telegram.js';
 import {
   itemKeyOf, legacyAllItemKeys, resolveSubscriptionTarget, formatSubscriptionMenu, INVALID_TARGET_TEXT,
 } from './subscriptions.js';
-import { escapeHtml } from './format.js';
+import { escapeHtml, formatDate } from './format.js';
 import { findMembers, allMembers } from './members.js';
 import { listPage, toDetail, toItems } from './recent.js';
 import { ALL, REGIONS, resolveRegion } from './regions.js';
@@ -193,7 +193,7 @@ export class CouncilAgent extends Agent {
 
       const lines = items.map(({ title, regionLabel, promDate, url, history }, index) => {
         const change = origin && history[0] ? ` · <a href="${escapeHtml(`${origin}/recent/${history[0].id}`)}">최근 변경 내용</a>` : '';
-        return `${index + 1}. [${escapeHtml(regionLabel)}] <b>${escapeHtml(title)}</b> (${escapeHtml(promDate) || '날짜 미지정'})\n`
+        return `${index + 1}. [${escapeHtml(regionLabel)}] <b>${escapeHtml(title)}</b> (${escapeHtml(formatDate(promDate)) || '날짜 미지정'})\n`
           + `🔗 <a href="${escapeHtml(url)}">원문</a>${change}`;
       });
       await sendTelegramMessage(token, chatId, [
