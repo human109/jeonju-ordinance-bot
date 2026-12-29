@@ -2,11 +2,13 @@
 import { breakLines, renderTexts } from './articleText.js';
 import { meetingsFor } from './bills.js';
 import bills from './bills.json';
+import { describeChange } from './describe.js';
 import { EXPAND_SCRIPT } from './expand.js';
 import { articleLabel, escapeHtml, formatArticlePreviewHtml, formatDate } from './format.js';
 import { GLOW_SCRIPT } from './glow.js';
 import { DELAY_NOTE, REGION_NAMES, REGION_NOTE, renderBotButton, renderPage, renderSearchForm } from './layout.js';
 import { ALL, REGIONS, regionOf } from './regions.js';
+import { breadcrumbLd, legislationLd } from './seo.js';
 import { REASON_NOT_FOUND, WHY_NAME, whyFor, whyLabel } from './why.js';
 import whySummaries from './why.json';
 
@@ -48,6 +50,12 @@ export function parseCursor(cursor) {
     return null;
   }
 }
+
+const SITEMAP_LIMIT = 5000; // sitemap 하나의 한도는 50,000개다
+
+/** sitemap.xml에 넣을 상세 페이지, 최신순. lastmod는 기록하거나 조문을 비교한 날 가운데 늦은 날이다. */
+export const listSitemapChanges = (store) => store.listChangeDates(REGIONS.flatMap(({ orgNames }) => orgNames), SITEMAP_LIMIT)
+  .map(({ updatedAt, ...key }) => ({ id: changeIdOf(key), lastmod: /^\d{4}-\d{2}-\d{2}/.exec(updatedAt)?.[0] ?? '' }));
 
 /** 지역별 조례 수. 여러 항목에 걸린 조례는 한 번만 센다. @returns {Object} { [지역 이름|'전체']: 건수 } */
 export function countByRegion(rows) {
@@ -361,16 +369,30 @@ export const renderChangePanel = (item) => `${renderBody(item, { idPrefix: `${it
 
 /** 조례 한 건의 상세 페이지 (GET /recent/:id) */
 export function renderChangePage(item) {
+  const revision = revisionOf(item);
+  const path = `/recent/${item.id}`;
+  const [promulgated, ...rest] = describeChange(item, revision);
+  const summary = [promulgated, ...rest].join(' ');
+  const reason = item.why?.reasonFound ? `${whyLabel(revision)}: ${item.why.proposal[0].text}` : '';
+  const sources = [
+    `조례 정보와 조문: 법제처 국가법령정보센터 ${linkTo(item.url, `「${titleOf(item)}」 원문`)}`,
+    item.meetings?.length > 0 && `심사와 의결: ${item.meetings.map(({ meeting, url }) => linkTo(url, `${escapeHtml(meeting)} 회의록`)).join(', ')}`,
+  ].filter(Boolean);
   return renderPage({
-    title: `${titleOf(item)} - 변경 내용`,
+    title: `${titleOf(item)}${revision && ` ${escapeHtml(revision)}`} (${escapeHtml(item.regionLabel)}, ${dateOf(item)})`,
+    description: [promulgated, reason, ...rest].filter(Boolean).join(' '),
+    path,
+    jsonLd: [legislationLd({ ...item, title: item.title || '(조례명 없음)', revision, meetings: item.meetings ?? [], description: summary, path }),
+      breadcrumbLd([['최근 변경된 조례', '/recent'], [item.title || '(조례명 없음)', path]])],
     section: '/recent',
     isSubpage: true,
     css: DETAIL_CSS,
     body: `  <p><a href="/recent">← 최근 변경된 조례</a></p>
   ${renderMeta(item)}
   <h1>${titleOf(item)}</h1>
+  <p class="summary">${escapeHtml(summary)}</p>
   ${renderBody(item, { sourceUrl: item.url })}
-  <footer><p>데이터 출처: 법제처 국가법령정보 Open API</p></footer>`,
+  <footer><p>출처</p><ul>${sources.map((source) => `<li>${source}</li>`).join('')}</ul></footer>`,
   });
 }
 
@@ -419,6 +441,8 @@ export function renderRecentPage({ region, whyOnly = false, total, offset, items
   const botButton = renderBotButton(botName);
   return renderPage({
     title: `최근 변경된 조례${current ? ` - ${current.label}` : ''}`,
+    description: `${current ? current.orgNames[0] : REGION_NAMES}에서 새로 만들어지거나 개정·폐지된 조례를 공포일 최신순으로 보여줍니다. 바뀐 조문의 전후 비교와 원문 링크를 함께 볼 수 있습니다.`,
+    path: isFirst && !whyOnly ? recentHref(region) : undefined, // 필터와 다음 쪽은 색인하지 않는다. 상세 주소는 sitemap.xml에 있다
     section: '/recent',
     css: LIST_CSS,
     script: EXPAND_SCRIPT + GLOW_SCRIPT,

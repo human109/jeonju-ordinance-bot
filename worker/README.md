@@ -15,6 +15,7 @@ SQLite에 모든 상태를 저장하고, 크론 트리거가 매시 모니터링
 - `src/recent.js` — 최근 변경된 조례 페이지(`/recent`)와 상세(`/recent/:id`)의 항목별 기록 병합, HTML.
 - `src/layout.js` — 모든 페이지의 공통 틀: 색·글꼴, 상단 메뉴, 검색창, 지연 안내 문구, 404 페이지. `src/guide.js`는 소개 페이지(`/`).
 - `src/articleText.js` — 조문 전문의 항·호·목 줄바꿈과 바뀐 말 강조(보여줄 때만 적용, 저장된 본문은 그대로).
+- `src/seo.js` / `src/describe.js` — 검색엔진용 머리말·구조화 데이터·robots.txt·sitemap.xml·llms.txt와 문장형 요약 (`ARCHITECTURE.md` 2.13). 정식 주소는 `src/config.js`의 `SITE_URL`.
 - `src/config.js` — 감시 목록과 `TELEGRAM_BOT_NAME`. 봇 이름(@ 없이)을 넣으면 소개와 최근 변경에 "텔레그램으로 알림 받기" 버튼이 나오고, 비어 있으면 숨긴다.
 - `src/expand.js` — `/recent`, `/search`, `/minutes` 카드를 페이지 이동 없이 펼치고 🔗로 상세 주소를 복사하는 브라우저 스크립트 (`ARCHITECTURE.md` 2.10).
 - `src/regions.js` — `/recent`에 보여줄 지역과 기관명 매핑(화면 전용, 알림 설정과 별개).
@@ -251,6 +252,7 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 | `GET /search` | 없음 | 조례명 검색 페이지 (HTML, 5분 캐시). `?q=`는 2~50자, `?region=`은 `/recent`와 동일 |
 | `GET /minutes` | 없음 | 회의록 목록과 검색 (HTML). `?q=` 2~50자, `?region=전주\|완주`, `?kind=agenda\|speaker\|speech`, `?page=` |
 | `GET /minutes/:id` | 없음 | 회의의 안건 목록(`<회의 id>`), 안건이나 발언 하나(`<회의 id>-<번호>`). `?panel=1`이면 카드 안에 펼칠 조각 |
+| `GET /robots.txt`, `/sitemap.xml`, `/llms.txt`, `/og.png` | 없음 | 검색엔진과 AI 검색, 공유 미리보기용. sitemap은 한 시간 캐시, 자료를 못 읽으면 503 |
 | `GET /api/search` | 없음 | 위 검색의 JSON. 검색어가 짧거나 길거나 모르는 지역이면 400. `total`(전체 건수), `limit`(50), `items`(`title`·`titlePending`·`region`·`regionLabel`·`promDate`·`url`·`match`: `title`/`related`·`history`), `relatedTerms`(함께 찾은 용어), 0건일 때 `totalAllRegions`와 `hints`. `history`는 `/recent/:id`로 이어지는 변경 최대 5건이며 `why`와 `meetings`(건수)는 있을 때만 값이 있다 |
 | `GET /status` | 없음 | 상태 요약 (베이스라인 여부, 마지막 실행, 카운트) |
 | `POST /telegram` | 텔레그램 `secret_token` 헤더 | 웹훅 수신 |

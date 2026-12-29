@@ -3,6 +3,7 @@ import { TELEGRAM_BOT_NAME } from './config.js';
 import { escapeHtml } from './format.js';
 import { GLOW_CSS } from './glow.js';
 import { REGIONS } from './regions.js';
+import { renderHead } from './seo.js';
 
 /** 지역 이름을 나열할 때는 어디서나 이 표기를 쓴다. */
 export const REGION_NAMES = REGIONS.map(({ label }) => label).join('·');
@@ -92,15 +93,16 @@ const MENU = [['/', '소개'], ['/recent', '최근 변경'], ['/search', '조례
  * @param {boolean} [options.isSubpage] 메뉴의 페이지 자체가 아니라 그 아래 페이지인지
  * @param {string} [options.css]
  * @param {string} [options.script] <script> 요소
+ * @param {Object} [options.head] 나머지는 seo.js renderHead()로 간다: description, path, robots, jsonLd. path가 없으면 색인하지 않는 페이지다
  */
-export function renderPage({ title, body, section, isSubpage = false, css = '', script = '' }) {
+export function renderPage({ title, body, section, isSubpage = false, css = '', script = '', ...head }) {
   const links = MENU.map(([href, label]) => `<a href="${href}"${href === section ? ` aria-current="${isSubpage ? 'true' : 'page'}"` : ''}>${label}</a>`);
   return `<!doctype html>
 <html lang="ko">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title}</title>
+${renderHead({ title, ...head })}
 <style>
 ${BASE_CSS}
 ${css}

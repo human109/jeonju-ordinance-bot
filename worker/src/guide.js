@@ -2,6 +2,7 @@
 import { GLOW_SCRIPT } from './glow.js';
 import { DELAY_NOTE, REGION_NAMES, REGION_NOTE, renderBotButton, renderPage } from './layout.js';
 import { REGIONS } from './regions.js';
+import { ORG_NAMES, SITE_DESCRIPTION, SITE_NAME, siteLd } from './seo.js';
 import whySummaries from './why.json';
 
 /** 소개의 숫자 [이름, 값, 단위]. 코드와 데이터에서 확인되는 것만 넣는다. 확인 주기는 wrangler.jsonc의 크론과 같아야 한다 (test_ui.js). */
@@ -78,6 +79,9 @@ export function renderHomePage({ botName } = {}) {
   const botButton = renderBotButton(botName);
   return renderPage({
     title: '조례 알림 - 우리 지역 조례가 바뀌면 알려드립니다',
+    description: `${ORG_NAMES}의 조례를 매시간 확인해, 새로 생기거나 고쳐진 조례와 바뀐 조문, 만들어지고 바뀐 이유를 보여줍니다.`,
+    path: '/',
+    jsonLd: [siteLd(SITE_DESCRIPTION)],
     section: '/',
     css: HOME_CSS,
     script: GLOW_SCRIPT,
@@ -86,6 +90,12 @@ export function renderHomePage({ botName } = {}) {
   <p class="lead">${REGION_NAMES} 5개 지역의 조례를 매시간 확인해, 새로 생기거나 고쳐진 조례와 바뀐 조문을 보여줍니다.</p>
   <p class="cta"><a class="button primary" href="/recent">최근 변경 보기</a><a class="button" href="/search">조례 검색</a>${botButton}</p>
   <dl class="stats">${STATS.map(([name, value, unit]) => `<div><dt>${name}</dt><dd><b>${value}</b>${unit}</dd></div>`).join('')}</dl>
+  </section>
+
+  <section id="about">
+  <h2>${SITE_NAME}은 어떤 서비스인가요?</h2>
+  <p>${SITE_DESCRIPTION} 최근 변경 목록과 조례 검색은 웹에서 보고, 새 소식은 텔레그램으로 받습니다.</p>
+  <p>조례 정보와 조문은 법제처 <a href="https://www.law.go.kr/" target="_blank" rel="noopener noreferrer">국가법령정보센터</a>에서, 이유 요약과 발언은 <a href="https://council.jeonju.go.kr/" target="_blank" rel="noopener noreferrer">전주시의회</a> 회의록과 국회도서관 <a href="https://clik.nanet.go.kr/" target="_blank" rel="noopener noreferrer">지방의정포털</a>의 완주군의회 회의록에서 가져옵니다.</p>
   </section>
 
   <h2>이런 것을 볼 수 있습니다</h2>

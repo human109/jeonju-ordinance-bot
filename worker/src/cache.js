@@ -1,5 +1,5 @@
 // /recent, /search, /minutes 조회 결과의 Worker 메모리 캐시. 웹 조회가 알림 크론과 같은 Durable Object에 몰리지 않게 한다.
-// 이 파일은 /recent, /search, /minutes 계열 경로만 쓴다. /status나 관리자 경로의 응답은 넣지 말 것.
+// 이 파일은 /recent, /search, /minutes 계열 경로와 sitemap.xml만 쓴다. /status나 관리자 경로의 응답은 넣지 말 것.
 
 const TTL_MS = 5 * 60_000;
 
@@ -32,3 +32,4 @@ export const listCache = createCache({ ttlMs: TTL_MS, max: 40 }); // 지역(전�
 export const searchCache = createCache({ ttlMs: TTL_MS, max: 100 }); // 검색어+지역별. 50건이면 약 20KB
 export const minutesCache = createCache({ ttlMs: TTL_MS, max: 100 }); // 회의록 검색어+지역+종류+쪽별. 15건이면 약 10KB
 export const detailCache = createCache({ ttlMs: TTL_MS, max: 30 });
+export const sitemapCache = createCache({ ttlMs: 60 * 60_000, max: 1 }); // 검색엔진만 읽으므로 한 시간 둔다

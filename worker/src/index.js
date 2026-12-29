@@ -1,15 +1,17 @@
 import { getAgentByName } from 'agents';
 import { CouncilAgent } from './councilAgent.js';
-import { detailCache, listCache, minutesCache, searchCache } from './cache.js';
+import { detailCache, listCache, minutesCache, searchCache, sitemapCache } from './cache.js';
 import { renderHomePage } from './guide.js';
 import { renderNotFoundPage } from './layout.js';
-import { getDoc, getMeeting, listMeetings, toTerms, KINDS, MINUTES_REGIONS } from './minutesSearch.js';
+import { getDoc, getMeeting, listMeetings, loadMeetings, toTerms, KINDS, MINUTES_REGIONS } from './minutesSearch.js';
 import { billMeetingsFor } from './minutesLinks.js';
 import { renderDocPage, renderDocPanel, renderMeetingPage, renderMeetingPanel, renderMinutesListPage, renderMinutesSearchPage, renderMinutesUnavailablePage } from './minutesPage.js';
+import ogImage from './ogImage.js';
 import { parseChangeId, parseCursor, renderChangePage, renderChangePanel, renderRecentPage } from './recent.js';
 import { ALL, REGIONS, resolveRegion } from './regions.js';
 import { RESULT_LIMIT, parseQuery } from './search.js';
 import { QUERY_ERRORS, renderSearchPage } from './searchPage.js';
+import { renderLlms, renderRobots, renderSitemap } from './seo.js';
 
 export { CouncilAgent };
 
@@ -36,6 +38,27 @@ function isAdmin(request, env) {
 /** /recent와 /search 계열의 성공 응답에만 붙인다. maxAge는 메모리 캐시의 남은 시간이라 둘을 합쳐도 5분을 넘지 않는다. */
 const cacheControl = (maxAge) => ({ 'cache-control': `public, max-age=${maxAge}` });
 const htmlType = { 'content-type': 'text/html; charset=utf-8' };
+/** 카드 안에 펼칠 조각(?panel=1)은 혼자서는 페이지가 아니므로 색인하지 않는다. */
+const panelHeaders = (url) => (url.searchParams.has('panel') ? { 'x-robots-tag': 'noindex' } : {});
+
+/** 검색엔진과 공유 미리보기용 파일 (seo.js) */
+const FILES = {
+  '/robots.txt': () => new Response(renderRobots(), { headers: { 'content-type': 'text/plain; charset=utf-8', ...cacheControl(3600) } }),
+  '/llms.txt': () => new Response(renderLlms(), { headers: { 'content-type': 'text/plain; charset=utf-8', ...cacheControl(3600) } }),
+  '/og.png': () => new Response(Buffer.from(ogImage, 'base64'), { headers: { 'content-type': 'image/png', ...cacheControl(86400) } }),
+  async '/sitemap.xml'(env) {
+    try {
+      const { value, maxAge } = await sitemapCache.get('sitemap', async () => {
+        const [changes, { meetings }] = await Promise.all([(await getAgent(env)).getSitemapChanges(), loadMeetings(env.ASSETS)]);
+        return renderSitemap({ changes, meetings, minutesRegions: MINUTES_REGIONS });
+      });
+      return new Response(value, { headers: { 'content-type': 'application/xml; charset=utf-8', ...cacheControl(maxAge) } });
+    } catch (error) {
+      console.error('[Sitemap]', error.message); // 일부만 주면 빠진 주소가 없어진 것으로 보인다. 나중에 다시 오게 한다.
+      return new Response('unavailable', { status: 503 });
+    }
+  },
+};
 
 /**
  * 회의록 탭 (GET /minutes...). 해당하는 회의나 발언이 없으면 null (404)
@@ -44,7 +67,7 @@ const htmlType = { 'content-type': 'text/html; charset=utf-8' };
  *  /minutes/<회의 id>, /minutes/<회의 id>-<번호>        회의의 안건 목록, 안건이나 발언 하나 (?panel=1이면 카드 안에 펼칠 내용)
  */
 async function handleMinutes(url, env) {
-  const html = (body, maxAge = 300) => new Response(body, { headers: { ...htmlType, ...cacheControl(maxAge) } });
+  const html = (body, maxAge = 300) => new Response(body, { headers: { ...htmlType, ...panelHeaders(url), ...cacheControl(maxAge) } });
   const q = parseQuery(url.searchParams.get('q'));
   const terms = q.error ? [] : toTerms(q.tokens);
   const isPanel = url.searchParams.has('panel');
@@ -88,6 +111,8 @@ export default {
       return new Response(renderHomePage(), { headers: htmlType });
     }
 
+    if (request.method === 'GET' && Object.hasOwn(FILES, url.pathname)) return FILES[url.pathname](env);
+
     // 설명 페이지의 예전 주소. 이미 공유된 링크가 깨지지 않게 한다.
     if ((url.pathname === '/how' || url.pathname === '/how/') && request.method === 'GET') {
       return Response.redirect(`${url.origin}/`, 301);
@@ -121,7 +146,7 @@ export default {
       const headers = cacheControl(maxAge);
       if (detailMatch[1]) return item ? Response.json(item, { headers }) : Response.json({ error: 'not found' }, { status: 404 });
       const render = url.searchParams.has('panel') ? renderChangePanel : renderChangePage;
-      if (item) return new Response(render(item), { headers: { ...htmlType, ...headers } });
+      if (item) return new Response(render(item), { headers: { ...htmlType, ...panelHeaders(url), ...headers } });
     }
 
     // 조례명 검색 (?q=검색어&region=지역)

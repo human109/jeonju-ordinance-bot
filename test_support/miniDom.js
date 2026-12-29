@@ -55,13 +55,13 @@ class El {
 
 function parseInto(root, html) {
   let node = root;
-  const token = /<!doctype[^>]*>|<(script|style)>([^]*?)<\/\1>|<\/([a-z0-9]+)>|<([a-z0-9]+)((?:\s+[\w-]+(?:="[^"]*")?)*)\s*(\/?)>|([^<]+)/gy;
+  const token = /<!doctype[^>]*>|<(script|style)( type="application\/ld\+json")?>([^]*?)<\/\1>|<\/([a-z0-9]+)>|<([a-z0-9]+)((?:\s+[\w-]+(?:="[^"]*")?)*)\s*(\/?)>|([^<]+)/gy;
   while (token.lastIndex < html.length) {
     const at = token.lastIndex;
     const m = token.exec(html);
     if (!m) throw new Error(`HTML을 읽지 못함: ${html.slice(at, at + 80)}`);
-    const [, raw, code, close, open, attrs, selfClosing, text] = m;
-    if (raw) node.appendChild(new El(raw)).children.push(code);
+    const [, raw, isData, code, close, open, attrs, selfClosing, text] = m;
+    if (raw) node.appendChild(new El(raw, isData ? { type: 'application/ld+json' } : {})).children.push(code);
     else if (close) {
       if (node.tag !== close) throw new Error(`닫는 태그가 맞지 않음: <${node.tag}> … </${close}>`);
       node = node.parent;
@@ -95,6 +95,7 @@ export function openPage(html, fetch, globals = {}) {
   document.getElementById = (id) => document.querySelectorAll('[id]').find((el) => el.id === id) ?? null;
   document.addEventListener = (type, listener) => { listeners[type].push(listener); };
   for (const script of document.querySelectorAll('script')) {
+    if (script.getAttribute('type')) continue; // JSON-LD는 자료라 실행하지 않는다
     vm.runInNewContext(script.textContent, { document, fetch, AbortController, setTimeout, clearTimeout, navigator: {}, ...globals });
   }
   return {

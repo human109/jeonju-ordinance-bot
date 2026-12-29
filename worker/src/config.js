@@ -9,6 +9,9 @@
 // 비어 있으면 버튼을 숨긴다. 봇을 일반에 공개하기로 정한 뒤에 채울 것.
 export const TELEGRAM_BOT_NAME = 'jjOrdiance_bot';
 
+// 이 서비스의 정식 주소(끝의 / 없이). canonical, 공유 카드, sitemap.xml에 쓴다. 다른 도메인으로 옮기면 바꿀 것.
+export const SITE_URL = 'https://jeonju-ordinance-agent.human109.workers.dev';
+
 export default {
   watchList: [
     {

@@ -79,6 +79,8 @@ export function renderSearchPage({ q, region, error, result }) {
   const notice = error && error !== 'empty' ? `<div class="card">${QUERY_ERRORS[error]}</div>` : '';
   return renderPage({
     title: `${q ? `${escapeHtml(q)} - ` : ''}조례 검색`,
+    description: `${REGION_NAMES}의 조례를 이름으로 찾습니다. “유기견”처럼 평소 쓰는 말로도 찾고, 조례마다 최근 변경 이력과 원문 링크를 보여줍니다.`,
+    path: q ? undefined : '/search', // 검색 결과는 색인하지 않는다
     section: '/search',
     css: LIST_CSS,
     script: EXPAND_SCRIPT + GLOW_SCRIPT,

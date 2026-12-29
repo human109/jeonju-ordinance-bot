@@ -217,6 +217,16 @@ export function createSqlStore(sql) {
                    ON d.ordinance_key = c.ordinance_key AND d.prom_key = c.prom_key
                  ORDER BY picked.prom_date DESC, picked.ordinance_key DESC, picked.prom_key DESC`.map(toChangeRow);
     },
+    /** 기관명이 orgNames 중 하나인 조례·공포 건과 마지막으로 내용이 바뀐 때, 공포일 최신순 (sitemap.xml 전용). */
+    listChangeDates(orgNames, limit) {
+      return sql`SELECT c.ordinance_key, c.prom_key, MAX(c.detected_at, COALESCE(MAX(d.compared_at), '')) AS updated_at FROM (
+                   SELECT ordinance_key, prom_key, MAX(prom_date) AS prom_date, MAX(detected_at) AS detected_at FROM ordinance_changes
+                   WHERE REPLACE(org_name, ' ', '') IN (SELECT REPLACE(value, ' ', '') FROM json_each(${JSON.stringify(orgNames)}))
+                   GROUP BY ordinance_key, prom_key ORDER BY prom_date DESC, ordinance_key DESC, prom_key DESC LIMIT ${limit}) c
+                 LEFT JOIN change_comparisons d ON d.ordinance_key = c.ordinance_key AND d.prom_key = c.prom_key
+                 GROUP BY c.ordinance_key, c.prom_key ORDER BY c.prom_date DESC, c.ordinance_key DESC, c.prom_key DESC`
+        .map((r) => ({ ordinanceKey: r.ordinance_key, promKey: r.prom_key, updatedAt: r.updated_at }));
+    },
     /** listChanges()와 같은 조건과 순서에서 커서가 가리키는 건까지의 건수. 앞쪽 기록만 읽는다. */
     countChangesThrough(orgNames, [promDate, ordinanceKey, promKey]) {
       return sql`SELECT COUNT(*) AS n FROM (

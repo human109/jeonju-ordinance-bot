@@ -1,4 +1,5 @@
 // 회의록 탭 화면 (GET /minutes 계열). 자료를 읽고 찾는 일은 minutesSearch.js.
+import { describeMeeting, koreanDate } from './describe.js';
 import { EXPAND_SCRIPT } from './expand.js';
 import { escapeHtml } from './format.js';
 import { GLOW_SCRIPT } from './glow.js';
@@ -9,6 +10,7 @@ import { termPattern } from './minutesText.js';
 import { DETAIL_CSS, FOLD_BUTTON, LIST_CSS, renderMeetings, renderRegionNav, renderShareLink, renderSourceLink, renderWhy } from './recent.js';
 import { ALL } from './regions.js';
 import { QUERY_ERRORS } from './searchPage.js';
+import { NOINDEX, breadcrumbLd, minutesLd } from './seo.js';
 import { WHY_NAME, whyLabel } from './why.js';
 
 const MINUTES_CSS = `  mark { background: var(--amend-bg2); color: var(--text); font-weight: 700; border-radius: 3px; padding: 0 2px; }
@@ -40,6 +42,8 @@ export function highlight(text, terms) {
 }
 
 const meetingName = ({ session, committee, cha }) => `제${session}회 ${committee}${cha ? ` ${cha}` : ''}`;
+const COUNCILS = { 전주: '전주시의회', 완주: '완주군의회' };
+const fullName = (meeting) => `${COUNCILS[meeting.region]} ${meetingName(meeting)}`;
 const renderMeta = (meeting, middle = '') => `<p class="meta"><b>${meeting.region}</b>${middle}<span>${escapeHtml(meeting.date)}</span>${
   meeting.isDraft ? '<span>임시회의록</span>' : ''}</p>`;
 
@@ -81,8 +85,8 @@ const FOOTER = `<footer>
     <p>데이터 출처: 전주시의회 회의록, 국회도서관 지방의정포털(완주군의회)</p>
   </footer>`;
 
-const pageWith = ({ title, body }) => renderPage({
-  title, section: '/minutes', css: `${LIST_CSS}\n${MINUTES_CSS}`, script: EXPAND_SCRIPT + GLOW_SCRIPT, body: `${body}\n  ${FOOTER}`,
+const pageWith = ({ body, ...page }) => renderPage({
+  ...page, section: '/minutes', css: `${LIST_CSS}\n${MINUTES_CSS}`, script: EXPAND_SCRIPT + GLOW_SCRIPT, body: `${body}\n  ${FOOTER}`,
 });
 
 /** @param {Object} options total·offset·items·hasMore는 listMeetings() 결과 */
@@ -91,7 +95,9 @@ export function renderMinutesListPage({ region, page, total, offset, items, hasM
     ? `<ol class="changes">\n    ${items.map(renderMeetingCard).join('\n    ')}\n  </ol>
   <p class="range">${offset + 1}–${offset + items.length} / 전체 ${total}건</p>` : '<div class="card">더 보여줄 회의록이 없습니다.</div>';
   return pageWith({
-    title: `회의록${region === ALL ? '' : ` - ${region}`}`,
+    title: `의회 회의록${region === ALL ? '' : ` - ${COUNCILS[region]}`}`,
+    description: `${region === ALL ? '전주시의회와 완주군의회' : COUNCILS[region]} 회의에서 다룬 안건과 오간 발언을 최신순으로 보고 검색합니다. 회의마다 안건 목록과 원문 회의록 링크가 있습니다.`,
+    path: page === 1 ? hrefOf({ region }) : undefined, // 다음 쪽은 색인하지 않는다. 회의 주소는 sitemap.xml에 있다
     body: `  <h1>회의록</h1>
   <p class="lead">전주시의회와 완주군의회 회의에서 다룬 안건과 오간 발언을 찾아봅니다.</p>
   ${renderForm('', region)}
@@ -158,6 +164,7 @@ function renderResults({ q, region, kind, page, result }) {
 export function renderMinutesSearchPage({ q, region, kind = null, page = 1, error, result }) {
   return pageWith({
     title: `${escapeHtml(q)} - 회의록 검색`,
+    description: '전주시의회와 완주군의회 회의록에서 안건 제목, 발언자, 발언 내용을 찾습니다.',
     body: `  <p><a href="/minutes">← 회의록 목록</a></p>
   <h1>회의록 검색</h1>
   ${renderForm(q, region)}
@@ -183,17 +190,32 @@ function renderMeetingBody({ agenda, speechCount }) {
 export const renderMeetingPanel = (found) => `${renderMeetingBody(found)}\n  ${FOLD_BUTTON}`;
 
 const renderSourceButton = ({ url }) => `<p class="cta"><a class="button" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${SOURCE_LABEL} 보기</a></p>`;
-const detailPage = ({ title, body }) => renderPage({
-  title, section: '/minutes', isSubpage: true, css: `${DETAIL_CSS}\n${MINUTES_CSS}`, body: `  <p><a href="/minutes">← 회의록 목록</a></p>\n  ${body}\n  ${FOOTER}`,
+const detailPage = ({ body, ...page }) => renderPage({
+  ...page, section: '/minutes', isSubpage: true, css: `${DETAIL_CSS}\n${MINUTES_CSS}`, body: `  <p><a href="/minutes">← 회의록 목록</a></p>\n  ${body}\n  ${FOOTER}`,
 });
 
-export const renderMeetingPage = (found) => detailPage({
-  title: `${escapeHtml(meetingName(found.meeting))} - 회의록`,
-  body: `${renderMeta(found.meeting)}
-  <h1>${escapeHtml(meetingName(found.meeting))}</h1>
-  ${renderMeetingBody(found)}
-  ${renderSourceButton(found.meeting)}`,
+/** @param {string[]} [agenda] 안건명 */
+const meetingLd = (meeting, agenda) => minutesLd({
+  name: fullName(meeting), council: COUNCILS[meeting.region], date: meeting.date, url: meeting.url, path: `/minutes/${meeting.id}`, agenda,
 });
+
+export function renderMeetingPage(found) {
+  const { meeting } = found;
+  const path = `/minutes/${meeting.id}`;
+  const agenda = found.agenda.map(({ title }) => title);
+  const summary = describeMeeting({ name: fullName(meeting), date: meeting.date, agenda });
+  return detailPage({
+    title: `${escapeHtml(fullName(meeting))} 회의록 (${escapeHtml(meeting.date)})`,
+    description: summary,
+    path,
+    jsonLd: [meetingLd(meeting, agenda), breadcrumbLd([['회의록', '/minutes'], [fullName(meeting), path]])],
+    body: `${renderMeta(meeting)}
+  <h1>${escapeHtml(meetingName(meeting))}</h1>
+  <p class="summary">${escapeHtml(summary)}</p>
+  ${renderMeetingBody(found)}
+  ${renderSourceButton(meeting)}`,
+  });
+}
 
 // --- 안건·발언 하나 ---
 function renderOrdinance(ordinance, { plenary }, idPrefix) {
@@ -230,8 +252,19 @@ export function renderDocPage(doc, options) {
   const heading = isAgenda ? title : speaker;
   const near = isAgenda ? '' : `<p class="pager">${n > meeting.agendaCount ? `<a class="more" href="/minutes/${meeting.id}-${n - 1}">← 앞 발언</a>` : ''}${
     hasNext ? `<a class="more" href="/minutes/${meeting.id}-${n + 1}">다음 발언 →</a>` : ''}</p>`;
+  const { links } = options;
+  const path = `/minutes/${id}`;
+  const about = isAgenda
+    ? [`${fullName(meeting)} 회의(${koreanDate(meeting.date)})의 안건 「${title}」입니다.`, doc.result && `의결 결과는 ${doc.result}입니다.`,
+      links?.why?.reasonFound && `${whyLabel(links.plenary.action)}: ${links.why.proposal[0].text}`].filter(Boolean).join(' ')
+    : `${fullName(meeting)} 회의(${koreanDate(meeting.date)})의 ${speaker} 발언: ${doc.text}`;
+  // 조례와 이어지지 않은 안건은 제목뿐이고 발언은 수십만 건의 토막이라 색인하지 않는다. 발언은 앞뒤 링크도 따라가지 않게 한다.
+  const isIndexed = isAgenda && Boolean(links);
   return detailPage({
-    title: `${escapeHtml(heading)} - ${escapeHtml(meetingName(meeting))}`,
+    title: `${escapeHtml(heading)} - ${escapeHtml(fullName(meeting))}`,
+    description: about,
+    ...(isIndexed ? { path, jsonLd: [meetingLd(meeting), breadcrumbLd([['회의록', '/minutes'], [fullName(meeting), `/minutes/${meeting.id}`], [title, path]])] }
+      : { robots: isAgenda ? NOINDEX : 'noindex, nofollow' }),
     body: `${renderMeta(meeting, `<span class="tag ${isAgenda ? 'new' : 'plain'}">${isAgenda ? '안건' : '발언'}</span>`)}
   <h1>${escapeHtml(heading)}</h1>
   <p class="lead"><a href="/minutes/${id.split('-')[0]}">${escapeHtml(meetingName(meeting))}</a></p>

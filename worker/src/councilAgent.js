@@ -8,7 +8,7 @@ import {
 } from './subscriptions.js';
 import { escapeHtml, formatDate } from './format.js';
 import { findMembers, allMembers } from './members.js';
-import { listPage, listWhyItems, pageOfWhyItems, toDetail, toItems } from './recent.js';
+import { listPage, listSitemapChanges, listWhyItems, pageOfWhyItems, toDetail, toItems } from './recent.js';
 import { ALL, REGIONS, resolveRegion } from './regions.js';
 import { ordinanceForBill } from './minutesLinks.js';
 import { searchMinutes } from './minutesSearch.js';
@@ -376,6 +376,12 @@ export class CouncilAgent extends Agent {
     if (!whyOnly) return listPage(store, options);
     this.#whyItems ??= listWhyItems(store);
     return pageOfWhyItems(this.#whyItems, options);
+  }
+
+  /** sitemap.xml에 넣을 상세 페이지 목록. */
+  getSitemapChanges() {
+    this.#ensureSchema();
+    return listSitemapChanges(createSqlStore(this.#sql));
   }
 
   /** 변경 한 건의 상세와 조문 비교. 기록이 없거나 /recent에 보여줄 지역이 아니면 null. */
