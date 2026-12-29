@@ -12,7 +12,10 @@ SQLite에 모든 상태를 저장하고, 크론 트리거가 매시 모니터링
   상태 이관), `getStatus()`.
 - `src/monitorCore.js`, `src/articleDiff.js`, `src/format.js`, `src/subscriptions.js` — 로컬판과 내용이 같은 공용 모듈(함께 수정할 것).
 - `src/sqlStore.js` — `monitorCore.js`용 SQLite 저장소.
-- `src/recent.js` — 최근 변경된 조례 페이지(`/recent`)와 상세(`/recent/:id`)의 항목별 기록 병합, HTML. 색·글꼴은 `src/guide.js`와 공유.
+- `src/recent.js` — 최근 변경된 조례 페이지(`/recent`)와 상세(`/recent/:id`)의 항목별 기록 병합, HTML.
+- `src/layout.js` — 모든 페이지의 공통 틀: 색·글꼴, 상단 메뉴, 검색창, 지연 안내 문구, 404 페이지. `src/guide.js`는 소개 페이지(`/`).
+- `src/articleText.js` — 조문 전문의 항·호·목 줄바꿈과 바뀐 말 강조(보여줄 때만 적용, 저장된 본문은 그대로).
+- `src/config.js` — 감시 목록과 `TELEGRAM_BOT_NAME`. 봇 이름(@ 없이)을 넣으면 소개와 최근 변경에 "텔레그램으로 알림 받기" 버튼이 나오고, 비어 있으면 숨긴다.
 - `src/expand.js` — `/recent`, `/search` 카드를 페이지 이동 없이 펼치고 🔗로 상세 주소를 복사하는 브라우저 스크립트 (`ARCHITECTURE.md` 2.10).
 - `src/regions.js` — `/recent`에 보여줄 지역과 기관명 매핑(화면 전용, 알림 설정과 별개).
 - `src/cache.js` — `/recent`, `/search` 계열의 5분 메모리 캐시.
@@ -153,8 +156,8 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
    "왜 바뀌었나"·"관련 회의" 표시는 펼치면서 그 구역으로 가야 한다.
 2. 🔗를 누르면 이동하지 않고 "링크 복사됨"이 잠깐 보이는지, 붙여 넣은 주소(`https://…/recent/<id>`)를 새 탭에서 열면 같은 내용이
    나오는지 본다. 텔레그램·카카오톡 안의 브라우저에서도 눌러 보고, 복사가 안 되면 카드에 주소가 나와야 한다.
-3. `/search?q=주차장`에서 변경 이력이 있는 결과는 상세가, 없는 결과는 기본 정보만 펼쳐지는지, 두 카드의 모양이 `/recent`와 같고 📄가 카드마다 하나인지 본다.
-   📄를 누르면 카드가 펼쳐지지 않고 국가법령정보센터 원문이 새 탭으로 열려야 하고, PC에서 마우스를 올리면 "원문 보기"가 보여야 한다.
+3. `/search?q=주차장`에서 변경 이력이 있는 결과는 상세가, 없는 결과는 "기록된 변경 이력 없음"이 적혀 있고 조례명이 원문을 새 탭으로 여는지, 📄가 카드마다 하나인지 본다.
+   📄를 누르면 카드가 펼쳐지지 않고 국가법령정보센터 원문이 새 탭으로 열려야 한다.
 4. 목록을 연 뒤 비행기 모드로 아직 펼치지 않은 카드를 눌러 실패 안내와 상세 페이지 링크가 나오는지 본다.
 5. 브라우저의 JavaScript를 끄고 조례명과 🔗를 누르면 상세 페이지로 이동하는지 본다.
 
@@ -231,9 +234,9 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 
 | 경로 | 인증 | 설명 |
 |---|---|---|
-| `GET /` | 없음 | 알림 동작 원리 설명 페이지 (HTML) |
+| `GET /` | 없음 | 소개 페이지 (HTML). 동작 원리와 기술 설명은 접혀 있다 |
 | `GET /how`, `GET /how/` | 없음 | `/`로 리다이렉트 (301, 예전 주소 호환) |
-| `GET /recent` | 없음 | 최근 변경된 조례 목록 (HTML, 공포일자 최신순 30건씩, 5분 캐시). `?region=전북\|전주\|경남\|창원\|완주`, 없으면 전체. `?cursor=`는 다음 페이지 위치(잘못된 값이면 첫 페이지). 전북·경남은 도 자체 조례만 |
+| `GET /recent` | 없음 | 최근 변경된 조례 목록 (HTML, 공포일자 최신순 30건씩, 5분 캐시). `?region=전북\|전주\|경남\|창원\|완주`, 없으면 전체. `?why=1`이면 "왜 바뀌었나"가 있는 조례만. `?cursor=`는 다음 페이지 위치(잘못된 값이면 첫 페이지). 전북·경남은 도 자체 조례만 |
 | `GET /api/recent` | 없음 | 위 목록의 JSON. `region`·`cursor` 동일, 모르는 지역이나 잘못된 `cursor`는 400. `total`은 그 지역의 전체 건수, `nextCursor`는 다음 페이지용이며 마지막이면 `null`. `kind`: `new`(신규 감지) / `amended`(개정 감지) / `recent`(최근 공포, `detectedAt`은 `null`). 지역은 `orgName`으로 정하며 `regions`(원소 하나)와 화면 문구 `regionLabel`로 준다. 항목마다 상세 조회용 `id`와 `comparison: { status, articleCount }`가 있고 조문 전문은 없다. `meetings`는 관련 회의 배열(`meeting`·`date`·`billTitle`·`proposer`·`result`·`url`)로, 전주 외 지역이나 확실하지 않은 경우 빈 배열. `why`는 회의록 요약 `{ reasonFound, proposal, review }`로 문장마다 `text`와 `sources`(`speaker`·`meeting`·`date`·`url`)가 있고, 요약이 없으면 `null` |
 | `GET /api/recent/:id` | 없음 | 변경 한 건의 상세 JSON. `comparison.articles`에 조문별 `type`·`preview`·`before`·`after`. `status` 값은 `ARCHITECTURE.md` 2.5 참고. 없는 `id`는 404 |
 | `GET /recent/:id` | 없음 | 위 상세의 HTML (바뀐 조문, 원문 링크, 요약, 관련 회의). 공유용 주소. `?panel=1`이면 목록 카드 안에 펼칠 HTML 조각만 준다 |

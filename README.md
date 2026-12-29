@@ -142,7 +142,7 @@ node scripts/reviewWhy.mjs      # "왜 바뀌었나" 요약의 근거를 대조�
 
 ## Cloudflare Workers 버전
 
-`worker/`에 같은 기능을 Durable Object(SQLite) + 크론 트리거 + 텔레그램 웹훅으로 옮긴 버전이 있습니다. 설치, 시크릿 설정, 배포 방법은 [worker/README.md](worker/README.md)를 참고하세요. 배포된 Worker의 [첫 페이지(`/`)](https://jeonju-ordinance-agent.human109.workers.dev/)에서 알림 발송 원리를, `/recent` 페이지에서 최근 변경된 조례를 지역별로 확인할 수 있습니다.
+`worker/`에 같은 기능을 Durable Object(SQLite) + 크론 트리거 + 텔레그램 웹훅으로 옮긴 버전이 있습니다. 설치, 시크릿 설정, 배포 방법은 [worker/README.md](worker/README.md)를 참고하세요. 배포된 Worker의 [첫 페이지(`/`)](https://jeonju-ordinance-agent.human109.workers.dev/)에서 서비스 소개와 알림 발송 원리를, `/recent` 페이지에서 최근 변경된 조례를 지역별로 확인할 수 있습니다.
 
 ## 테스트
 
