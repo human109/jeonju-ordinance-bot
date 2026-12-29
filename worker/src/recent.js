@@ -4,6 +4,7 @@ import { meetingsFor } from './bills.js';
 import bills from './bills.json';
 import { EXPAND_SCRIPT } from './expand.js';
 import { articleLabel, escapeHtml, formatArticlePreviewHtml, formatDate } from './format.js';
+import { GLOW_SCRIPT } from './glow.js';
 import { DELAY_NOTE, REGION_NAMES, REGION_NOTE, renderBotButton, renderPage, renderSearchForm } from './layout.js';
 import { ALL, REGIONS, regionOf } from './regions.js';
 import { REASON_NOT_FOUND, whyFor } from './why.js';
@@ -197,8 +198,9 @@ ${BODY_CSS}
     margin: 0; padding: 10px 18px; border-radius: 8px; background: var(--text); color: var(--card); font-size: .95rem; pointer-events: none;
   }
   .toast:empty { opacity: 0; }
-  .actions .badge { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 14px; border-radius: 99px; background: var(--accent-bg); text-decoration: none; }
-  .actions .badge.why { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .actions .badge { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 14px; border-radius: 99px; background: linear-gradient(135deg, var(--accent-bg), var(--accent-bg2)); text-decoration: none; }
+  .actions .badge.why { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: var(--on-accent); font-weight: 700; }
+  .actions .badge.why::before { content: "✦"; content: "✦" / ""; margin-right: 6px; }
   .note { color: var(--muted); }
   .history { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; margin: 0; color: var(--muted); font-size: .9rem; }
   .history a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; touch-action: manipulation; }
@@ -419,7 +421,7 @@ export function renderRecentPage({ region, whyOnly = false, total, offset, items
     title: `최근 변경된 조례${current ? ` - ${current.label}` : ''}`,
     section: '/recent',
     css: LIST_CSS,
-    script: EXPAND_SCRIPT,
+    script: EXPAND_SCRIPT + GLOW_SCRIPT,
     body: `  <h1>최근 변경된 조례</h1>
   <p class="lead">${REGION_NAMES}에서 새로 만들어지거나 고쳐진 조례를 공포일 최신순으로 ${PAGE_SIZE}건씩 보여줍니다.</p>
   <p class="lead">“왜 바뀌었나” 요약과 관련 회의는 전주시 조례 일부부터 제공합니다.</p>${botButton && `\n  <p>${botButton}</p>`}

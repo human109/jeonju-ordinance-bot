@@ -1,6 +1,7 @@
 // 화면 표시 테스트 (2026-12-29 UI 검수 지적): 조문 번호, 미리보기, 전문 줄바꿈과 강조, 공통 상단, 소개, 404, 필터, 접근성.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 
 registerHooks({
@@ -185,7 +186,7 @@ test('봇 이름이 비어 있거나 잘못되면 텔레그램 버튼을 숨기�
   assert.equal(telegramBotUrl('@Example_bot'), 'https://t.me/Example_bot');
   for (const render of [renderHomePage, recentPageWith]) {
     assert.doesNotMatch(render({ botName: '' }), /https:\/\/t\.me|텔레그램으로 알림 받기/);
-    assert.match(render({ botName: 'Example_bot' }), /<a class="button" href="https:\/\/t\.me\/Example_bot"[^>]*>텔레그램으로 알림 받기<\/a>/);
+    assert.match(render({ botName: 'Example_bot' }), /<a class="button shimmer" href="https:\/\/t\.me\/Example_bot"[^>]*>텔레그램으로 알림 받기<\/a>/);
   }
 });
 
@@ -225,7 +226,8 @@ test('밝은 화면과 어두운 화면 모두 글자는 4.5:1, 검색창 테두
   const html = await page('/recent');
   const [light, dark] = html.split('prefers-color-scheme: dark').slice(0, 2).map((css) => cssColors(css.split('* {')[0]));
   for (const [name, colors] of [['밝은 화면', light], ['어두운 화면', { ...light, ...dark }]]) {
-    for (const [text, back] of [['new', 'new-bg'], ['amend', 'amend-bg'], ['del', 'del-bg'], ['accent', 'accent-bg'], ['accent', 'card'], ['accent', 'bg'],
+    for (const [text, back] of [['new', 'new-bg2'], ['amend', 'amend-bg2'], ['accent', 'accent-bg2'], ['on-accent', 'accent2'], ['accent2', 'card'], ['accent2', 'line'],
+      ['muted', 'accent-bg'], ['text', 'accent-bg'], ['accent', 'line'], ['muted', 'line'], ['text', 'line'], ['new', 'new-bg'], ['amend', 'amend-bg'], ['del', 'del-bg'], ['accent', 'accent-bg'], ['accent', 'card'], ['accent', 'bg'],
       ['on-accent', 'accent'], ['muted', 'code-bg'], ['muted', 'bg'], ['muted', 'card'], ['text', 'card']]) {
       assert.ok(contrast(colors[text], colors[back]) >= 4.5, `${name} ${text}/${back}: ${contrast(colors[text], colors[back])}`);
     }
@@ -241,6 +243,46 @@ test('키보드 초점 윤곽선이 있고, 누르는 곳의 높이가 44px 이�
     const rule = html.split('\n').join(' ').split('}').find((part) => part.split('{')[0].split(',').some((one) => one.trim() === selector) && /min-height: 44px/.test(part));
     assert.ok(rule, selector);
   }
+});
+
+// --- 화면 효과 ---
+test('소개의 숫자는 실제 지역 수, 요약 수, 확인 주기와 같다', async () => {
+  const { document } = openPage(await page('/'), get);
+  const { REGIONS } = await import('./src/regions.js');
+  const summaries = (await import('./src/why.json')).default;
+  assert.deepEqual(document.querySelectorAll('.stats div').map((el) => [el.querySelector('dt').textContent, el.querySelector('dd').textContent]),
+    [['살펴보는 지역', `${REGIONS.length}곳`], ['전주시의회 회의록 요약', `${summaries.length}건`], ['새 조례 확인', '1시간마다']]);
+  assert.match(readFileSync(new URL('./wrangler.jsonc', import.meta.url), 'utf8'), /"crons": \["0 \* \* \* \*"\]/);
+});
+
+test('움직임 줄이기 설정이면 효과를 끄고, 저절로 움직이는 효과는 끝이 있고, 외부 자원을 받지 않는다', async () => {
+  seed(PARKING);
+  for (const path of ['/', '/recent', '/search', detailPath(PARKING)]) {
+    const css = /<style>([^]*?)<\/style>/.exec(await page(path))[1];
+    assert.match(css, /prefers-reduced-motion: reduce\) \{\s*\*, \*::before, \*::after \{ animation: none !important; transition: none !important; \}/, path);
+    assert.doesNotMatch(css, /infinite|@import|url\(/, path);
+  }
+});
+
+test('카드의 빛은 마우스를 쓰는 기기에서만 마우스 위치를 따라간다', async () => {
+  seed(PARKING);
+  const html = await page('/recent');
+  const move = (matches) => {
+    const asked = [];
+    const { document } = openPage(html, get, { matchMedia: (query) => { asked.push(query); return { matches }; }, requestAnimationFrame: (run) => { frames.push(run); } });
+    const frames = [];
+    const card = document.querySelector('.change');
+    const style = {};
+    card.style = { setProperty: (name, value) => { style[name] = value; } };
+    card.getBoundingClientRect = () => ({ left: 10, top: 20 });
+    for (const clientX of [50, 60]) document.dispatch('pointermove', card.querySelector('h2 a'), { clientX, clientY: 70 });
+    assert.ok(frames.length <= 1, '한 화면에 한 번만 계산한다');
+    frames.forEach((run) => run());
+    assert.match(asked.join(), /hover: hover[^]*pointer: fine[^]*prefers-reduced-motion: no-preference/);
+    return style;
+  };
+  assert.deepEqual(move(true), { '--x': '50px', '--y': '50px' });
+  assert.deepEqual(move(false), {});
 });
 
 // --- 목록 카드 ---

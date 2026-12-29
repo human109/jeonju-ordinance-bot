@@ -1,7 +1,45 @@
 // 소개 페이지 (GET /). 이용자가 할 수 있는 일을 먼저 보여주고, 동작 원리와 기술 설명은 접어 둔다.
+import { GLOW_SCRIPT } from './glow.js';
 import { DELAY_NOTE, REGION_NAMES, REGION_NOTE, renderBotButton, renderPage } from './layout.js';
+import { REGIONS } from './regions.js';
+import whySummaries from './why.json';
 
-const HOME_CSS = `  ol.steps { list-style: none; padding: 0; margin: 0; counter-reset: s; }
+/** 소개의 숫자 [이름, 값, 단위]. 코드와 데이터에서 확인되는 것만 넣는다. 확인 주기는 wrangler.jsonc의 크론과 같아야 한다 (test_ui.js). */
+const STATS = [
+  ['살펴보는 지역', REGIONS.length, '곳'],
+  ['전주시의회 회의록 요약', whySummaries.length, '건'],
+  ['새 조례 확인', 1, '시간마다'],
+];
+
+const HOME_CSS = `  .hero {
+    position: relative; isolation: isolate; overflow: hidden; margin-bottom: 40px; padding: clamp(28px, 7vw, 52px) clamp(18px, 5vw, 40px);
+    background: var(--card); border: 1px solid var(--line); border-radius: 20px;
+  }
+  .hero::before {
+    content: ""; position: absolute; z-index: -1; inset: 0; background: radial-gradient(circle, var(--line) 1.5px, transparent 2px) 0 0 / 20px 20px;
+    -webkit-mask-image: radial-gradient(ellipse at 85% 0, #000, transparent 75%); mask-image: radial-gradient(ellipse at 85% 0, #000, transparent 75%);
+  }
+  .hero > * { animation: blur-fade .5s ease-out both; }
+  .hero > :nth-child(2) { animation-delay: .08s; }
+  .hero > :nth-child(3) { animation-delay: .16s; }
+  .hero > :nth-child(4) { animation-delay: .24s; }
+  .hero h1 {
+    font-size: clamp(1.8rem, 6.5vw, 2.6rem); line-height: 1.3; letter-spacing: -.02em; word-break: keep-all; text-wrap: balance;
+    background: linear-gradient(90deg, var(--accent), var(--accent2), var(--accent)) 0 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+    animation: blur-fade .5s ease-out both, gradient 4s ease-in-out;
+  }
+  @keyframes blur-fade { from { opacity: 0; transform: translateY(8px); filter: blur(6px); } }
+  @keyframes gradient { from { background-position: 200% 0; } }
+  @media (forced-colors: active) { .hero h1 { background: none; color: CanvasText; } }
+  .stats { display: flex; flex-wrap: wrap; gap: 12px 32px; margin: 28px 0 0; }
+  .stats div { display: flex; flex-direction: column-reverse; }
+  .stats dt { color: var(--muted); font-size: .88rem; }
+  .stats dd { margin: 0; font-weight: 600; }
+  .stats b { font-size: 1.8rem; line-height: 1.3; font-variant-numeric: tabular-nums; }
+  .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; list-style: none; margin: 0; padding: 0; }
+  .features li { padding: 18px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; color: var(--muted); font-size: .94rem; word-break: keep-all; }
+  .features b { display: block; margin-bottom: 4px; color: var(--text); font-size: 1.05rem; }
+  ol.steps { list-style: none; padding: 0; margin: 0; counter-reset: s; }
   ol.steps li {
     counter-increment: s; position: relative;
     background: var(--card); border: 1px solid var(--line); border-radius: 12px;
@@ -42,15 +80,19 @@ export function renderHomePage({ botName } = {}) {
     title: '조례 알림 - 우리 지역 조례가 바뀌면 알려드립니다',
     section: '/',
     css: HOME_CSS,
-    body: `  <h1>우리 지역 조례가 바뀌면 알려드립니다</h1>
+    script: GLOW_SCRIPT,
+    body: `  <section class="hero">
+  <h1>우리 지역 조례가 바뀌면 알려드립니다</h1>
   <p class="lead">${REGION_NAMES} 5개 지역의 조례를 매시간 확인해, 새로 생기거나 고쳐진 조례와 바뀐 조문을 보여줍니다.</p>
   <p class="cta"><a class="button primary" href="/recent">최근 변경 보기</a><a class="button" href="/search">조례 검색</a>${botButton}</p>
+  <dl class="stats">${STATS.map(([name, value, unit]) => `<div><dt>${name}</dt><dd><b>${value}</b>${unit}</dd></div>`).join('')}</dl>
+  </section>
 
   <h2>이런 것을 볼 수 있습니다</h2>
-  <ul>
-    <li><b>무엇이 바뀌었나</b>: 바뀐 조문의 전과 후를 비교해 달라진 말을 표시합니다.</li>
-    <li><b>왜 바뀌었나</b>: 전주시 조례 일부는 의회 회의록에서 찾은 이유를 요약해 보여줍니다.</li>
-    <li><b>우리 동네 조례 찾기</b>: “유기견”처럼 평소 쓰는 말로도 조례 이름을 찾습니다.</li>
+  <ul class="features">
+    <li><b>무엇이 바뀌었나</b> 바뀐 조문의 전과 후를 비교해 달라진 말을 표시합니다.</li>
+    <li><b>왜 바뀌었나</b> 전주시 조례 일부는 의회 회의록에서 찾은 이유를 요약해 보여줍니다.</li>
+    <li><b>우리 동네 조례 찾기</b> “유기견”처럼 평소 쓰는 말로도 조례 이름을 찾습니다.</li>
   </ul>
 
   <h2>자주 묻는 질문</h2>

@@ -1,6 +1,7 @@
 // 조례 검색 페이지 (GET /search). 검색 자체는 search.js.
 import { EXPAND_SCRIPT } from './expand.js';
 import { escapeHtml } from './format.js';
+import { GLOW_SCRIPT } from './glow.js';
 import { DELAY_NOTE, REGION_NAMES, REGION_NOTE, renderPage, renderSearchForm } from './layout.js';
 import { LIST_CSS, dateOf, renderBadges, renderCard, renderRegionNav } from './recent.js';
 import { ALL, REGIONS } from './regions.js';
@@ -80,7 +81,7 @@ export function renderSearchPage({ q, region, error, result }) {
     title: `${q ? `${escapeHtml(q)} - ` : ''}조례 검색`,
     section: '/search',
     css: LIST_CSS,
-    script: EXPAND_SCRIPT,
+    script: EXPAND_SCRIPT + GLOW_SCRIPT,
     body: `  <h1>조례 검색</h1>
   ${renderSearchForm({ q, region: region === ALL ? '' : region })}
   <p class="lead">${REGION_NAMES}의 조례명에서 찾습니다. 조례 본문은 찾지 않습니다.</p>

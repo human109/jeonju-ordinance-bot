@@ -82,7 +82,7 @@ function parseInto(root, html) {
 export function openPage(html, fetch, globals = {}) {
   const document = new El('#document');
   parseInto(document, html);
-  const listeners = { click: [], keydown: [] };
+  const listeners = { click: [], keydown: [], pointermove: [] };
   const dispatch = (type, target, init) => {
     let prevented = false;
     const event = { target, button: 0, ...init, preventDefault() { prevented = true; } };

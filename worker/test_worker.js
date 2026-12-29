@@ -19,6 +19,7 @@ const { createSqlStore, ensureMonitorSchema } = await import('./src/sqlStore.js'
 const { renderChangePage } = await import('./src/recent.js');
 const { detailCache, listCache } = await import('./src/cache.js');
 const { EXPAND_SCRIPT } = await import('./src/expand.js');
+const { GLOW_SCRIPT } = await import('./src/glow.js');
 
 const deployedWatchList = config.watchList;
 /** 완주를 추가하고 전주를 sborg로 바꾸기 전의 배포 설정 (전주는 조례명 검색). */
@@ -647,7 +648,7 @@ test('/recent: 모르는 지역은 페이지에서는 전체를 보여주고 API
   seedChanges({ [JJ]: [{ title: 'A', promDate: '20260101' }] });
   const html = await page(`/recent${at('"><script>alert(1)</script>')}`);
   assert.match(html, /aria-current="page">전체<\/a>/);
-  assert.doesNotMatch(html.replace(EXPAND_SCRIPT, ''), /<script/);
+  assert.doesNotMatch(html.replace(EXPAND_SCRIPT + GLOW_SCRIPT, ''), /<script/);
   const res = await get(`/api/recent${at('부산')}`);
   assert.equal(res.status, 400);
   assert.deepEqual((await res.json()).regions, ['전북', '전주', '경남', '창원', '완주']);
@@ -671,7 +672,7 @@ test('/recent: 조례명, 구분, 공포번호를 이스케이프하고 http(s)�
   ] });
   const { items } = await api('/api/recent');
   for (const path of ['/recent', ...items.flatMap((i) => [`/recent/${i.id}`, `/recent/${i.id}?panel=1`])]) {
-    const html = (await page(path)).replace(EXPAND_SCRIPT, '');
+    const html = (await page(path)).replace(EXPAND_SCRIPT + GLOW_SCRIPT, '');
     if (path === '/recent' || path.endsWith(items[0].id)) assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt; &amp; &quot;조례&quot;/);
     assert.doesNotMatch(html, /<img|<script|<i>|<u>|javascript:/);
   }

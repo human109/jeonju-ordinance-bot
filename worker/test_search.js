@@ -18,6 +18,7 @@ const { nameKeyOf } = await import('./src/monitorCore.js');
 const { changeIdOf } = await import('./src/recent.js');
 const { detailCache, listCache, searchCache } = await import('./src/cache.js');
 const { EXPAND_SCRIPT } = await import('./src/expand.js');
+const { GLOW_SCRIPT } = await import('./src/glow.js');
 const { openPage } = await import('../test_support/miniDom.js');
 const terms = JSON.parse(await fs.readFile(new URL('./src/searchTerms.json', import.meta.url), 'utf-8'));
 
@@ -364,7 +365,7 @@ test('검색어와 조례명을 이스케이프한다', async () => {
   const evil = '"><img src=x onerror=alert(1)>';
   seed(JJ, { title: `전주시 ${evil} 조례` });
   for (const html of [await page(path(evil)), await page(path(`${evil}없음`)), await page(path('조례'))]) {
-    assert.doesNotMatch(html.replace(EXPAND_SCRIPT, ''), /<img|"><img|<script/);
+    assert.doesNotMatch(html.replace(EXPAND_SCRIPT + GLOW_SCRIPT, ''), /<img|"><img|<script/);
   }
 });
 
