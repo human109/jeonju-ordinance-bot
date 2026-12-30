@@ -28,10 +28,10 @@ export function readDecisions(body) {
   for (const line of body.split('\n')) {
     const numbers = agendaNumbers(line);
     const only = numbers.length === 1 ? numbers[0] : null;
-    if (/(가결|부결|채택|보류|제안하기로 의결)\s*되었음을 선포/.test(line)) {
+    if (/(가결|부결|채택|보류|제안하기로 의결)\s*(되었|됐)음을 선포/.test(line)) {
       const no = only ?? asked;
       // 수정안만 부결된 경우에는 원안 표결이 이어지므로 아직 결과가 아니다.
-      if (no !== null && /([가부]결|제안하기로 의결)\s*되었음을 선포/.test(line) && !/수정안/.test(line)) results.set(no, toResult(line));
+      if (no !== null && /([가부]결|제안하기로 의결)\s*(되었|됐)음을 선포/.test(line) && !/수정안/.test(line)) results.set(no, toResult(line));
       asked = null;
     } else if (numbers.length > 0 && /대하여/.test(line)) {
       asked = only;
@@ -45,7 +45,6 @@ export function readDecisions(body) {
 /** 회의록 한 건의 번호 붙은 안건을 모두 뽑는다 (조례가 아닌 안건 포함). */
 export function extractAgenda(markdown) {
   const meta = Object.fromEntries([...markdown.split('\n---\n')[0].matchAll(/^(\w+): (.*)$/gm)].map((m) => [m[1], m[2].trim()]));
-  if (meta.status) return []; // 임시회의록은 내용과 주소가 바뀔 수 있어, 정식본이 나온 뒤에 조례와 잇는다
   const section = /^## (?:부의된|심사된) 안건\n([^]*?)\n---\n([^]*)/m.exec(markdown);
   if (!section) return [];
   const { results, newNames } = readDecisions(section[2]);
@@ -57,6 +56,7 @@ export function extractAgenda(markdown) {
       meeting: `제${meta.session}회 전주시의회 ${meta.committee} ${meta.cha}`, date: meta.date, url: meta.sourceUrl,
       no, title, proposer: /^\(([^()]*)\)/.exec(notes)?.[1] ?? '', result: results.get(no) ?? null,
       ...(newNames.has(no) ? { newName: newNames.get(no) } : {}),
+      ...(meta.status ? { isDraft: true } : {}), // 임시회의록. 정식본이 나오면 내용과 주소가 바뀔 수 있다
     };
   });
 }

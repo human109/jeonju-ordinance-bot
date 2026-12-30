@@ -25,7 +25,16 @@ export const nameKey = (name) => name.normalize('NFC')
   .replace(/[ㆍ・･‧∙•⋅]/g, '·')
   .replace(/（/g, '(').replace(/）/g, ')');
 
-const isPassed = (bill) => /가결$/.test(bill.result ?? '');
+/**
+ * 회의록 원문 주소에서 회의록 id(minutes/ 파일명 끝)를 얻는다. 정식본은 hfile, 임시회의록은 의회 뷰어 번호(JJ…)나 CLIK 문서 번호다.
+ * @returns {string|null}
+ */
+export function minutesIdOf(url) {
+  const viewer = /\/viewer\/minutes\/(\d+)\.do/.exec(url)?.[1];
+  return viewer ? `JJ${viewer}` : /hfile=(\w+)\.html/.exec(url)?.[1] ?? /DOCID=(\w+)/.exec(url)?.[1] ?? null;
+}
+
+const isPassed = (bill) =>/가결$/.test(bill.result ?? '');
 const daysBetween = (date, promDate) => (Date.parse(promDate.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3')) - Date.parse(date)) / 86400000;
 
 /**
@@ -52,7 +61,9 @@ function withReviews(plenary, bills) {
     && (isPassed(bill) || bill.result === '위원회안 제안') && bill.session === plenary.session
     && bill.action === plenary.action && nameKey(bill.name) === nameKey(plenary.name) && bill.date <= plenary.date);
   return [...reviews.sort((a, b) => a.date.localeCompare(b.date)), plenary]
-    .map(({ meeting, date, title: billTitle, proposer, result, url }) => ({ meeting, date, billTitle, proposer, result, url }));
+    .map(({ meeting, date, title: billTitle, proposer, result, url, isDraft }) => ({
+      meeting, date, billTitle, proposer, result, url, ...(isDraft ? { isDraft } : {}),
+    }));
 }
 
 /**

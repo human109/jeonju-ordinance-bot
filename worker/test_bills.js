@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { extractAgenda, extractAll } from '../scripts/extractBills.mjs';
-import { meetingsFor, nameKey, parseBillTitle } from './src/bills.js';
+import { meetingsFor, minutesIdOf, nameKey, parseBillTitle } from './src/bills.js';
 
 const bundled = JSON.parse(await fs.readFile(new URL('./src/bills.json', import.meta.url), 'utf-8'));
 
@@ -91,6 +91,7 @@ test('의결 결과는 의장이 물은 안건의 선포에서 읽는다', () =>
   assert.deepEqual(resultsOf(2, ask(1) + PASSED + ask(2) + PASSED), ['가결', '가결']);
   assert.deepEqual(resultsOf(1, '의사일정 제1항 가 조례안은 수정가결 되었음을 선포합니다.'), ['수정가결']);
   assert.deepEqual(resultsOf(1, '의사일정 제1항 가 조례안은 원안과 같이 가결되었음을 선포합니다.'), ['원안가결']);
+  assert.deepEqual(resultsOf(1, `${ask(1)}다른 의견이 없으므로 가결됐음을 선포합니다.`), ['가결']);
 });
 
 test('위원회가 스스로 안건을 제안하기로 한 의결도 읽고, 본회의에서 가결되면 함께 연결한다', () => {
@@ -137,6 +138,19 @@ test('본회의에서 가결된 안건과 같은 회기의 위원회 심사를 �
     { meeting: '제435회 전주시의회 본회의 제2차', date: '2026-10-26', billTitle: '전주시 주차장 조례 일부개정조례안', proposer: '신유정 의원 대표발의', result: '가결', url: 'https://council.jeonju.go.kr/p' },
   ]);
   assert.equal(meetingsFor(item({ orgName: '전주시' }), [bill()]).length, 1);
+});
+
+test('임시회의록에서 온 회의에만 isDraft를 붙인다', () => {
+  assert.deepEqual(meetingsFor(item(), [bill({ isDraft: true }), review()]).map((m) => m.isDraft), [undefined, true]);
+});
+
+test('회의록 id는 정식본, 의회 임시본, CLIK 임시본의 주소에서 얻는다', () => {
+  assert.deepEqual([
+    'https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=13A0110435002.html&daesu=13',
+    'https://council.jeonju.go.kr/council/viewer/minutes/5718.do',
+    'https://clik.nanet.go.kr/minutes/viewer.do?collection=minutes&DOCID=CLIKC1',
+    'https://council.jeonju.go.kr/p',
+  ].map(minutesIdOf), ['13A0110435002', 'JJ5718', 'CLIKC1', null]);
 });
 
 test('조례명, 지역, 개정 구분이 하나라도 다르거나 모르면 연결하지 않는다', () => {
@@ -188,7 +202,8 @@ test('실제 자료: 가결 조례는 자기 안건에만 연결되고, 부결�
       if (linked.length === 0) unlinked.push(`${b.date} ${b.title}`);
       else assert.deepEqual(own, [`${b.date} ${b.title}`]);
       // 제431회까지는 위원회 심사 없이 부의됐거나 위원회 안건명이 다른 조례가 있다.
-      if (b.session >= 432) assert.equal(linked.length, 2, `${b.title}: 위원회 심사까지 연결`);
+      // 임시회의록만 있는 회기는 위원회 심사 회의록이 아직 없을 수 있다.
+      if (b.session >= 432 && !b.isDraft) assert.equal(linked.length, 2, `${b.title}: 위원회 심사까지 연결`);
     }
   }
   assert.deepEqual(unlinked, ['2023-07-07 전주시의회 지방공무원 복무 조례 일부개정조례안']);
@@ -196,7 +211,7 @@ test('실제 자료: 가결 조례는 자기 안건에만 연결되고, 부결�
 });
 
 test('bills.json에는 안건 정보만 있고 회의록 본문은 없다', () => {
-  const allowed = new Set(['session', 'committee', 'meeting', 'date', 'url', 'no', 'title', 'proposer', 'result', 'name', 'action', 'newName']);
+  const allowed = new Set(['session', 'committee', 'meeting', 'date', 'url', 'no', 'title', 'proposer', 'result', 'name', 'action', 'newName', 'isDraft']);
   for (const b of bundled) {
     assert.ok(Object.keys(b).every((key) => allowed.has(key)));
     assert.ok(Object.values(b).every((value) => String(value).length < 200));

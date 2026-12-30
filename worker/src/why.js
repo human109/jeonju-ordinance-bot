@@ -1,5 +1,7 @@
 // "왜 만들어졌나·바뀌었나" 요약(why.json, 회의록을 읽고 미리 써서 커밋한다)을 관련 회의에 잇는다. LLM이나 외부 요청은 쓰지 않는다 (ARCHITECTURE.md 2.7).
 
+import { minutesIdOf } from './bills.js';
+
 /** 여러 구분을 함께 가리킬 때(필터, 안내)의 이름 */
 export const WHY_NAME = '“왜 만들어졌나·바뀌었나”';
 
@@ -18,13 +20,13 @@ export const REASON_NOT_FOUND = '회의록에서 이유를 확인하지 못함';
  * 검수용 자료(quote, reviewNote)는 뺀다.
  * @param {Object[]} meetings bills.js meetingsFor() 결과. 마지막이 본회의다.
  * @param {Object[]} summaries why.json
- * @returns {{ reasonFound: boolean, proposal: Object[], review: Object[] }|null}
+ * @returns {{ reasonFound: boolean, isDraft?: true, proposal: Object[], review: Object[] }|null} isDraft는 임시회의록을 근거로 쓴 요약
  */
 export function whyFor(meetings, summaries) {
   const plenary = meetings.at(-1);
   const summary = plenary && summaries.find(({ date, title }) => date === plenary.date && title === plenary.billTitle);
   if (!summary) return null;
-  const meetingOf = ({ hfile }) => meetings.find(({ url }) => url.includes(`hfile=${hfile}.html`));
+  const meetingOf = ({ hfile }) => meetings.find(({ url }) => minutesIdOf(url) === hfile);
   if ([...summary.proposal, ...summary.review].some(({ evidence }) => evidence.length === 0 || !evidence.every(meetingOf))) return null;
 
   const toLine = ({ text, evidence }) => {
@@ -34,5 +36,8 @@ export function whyFor(meetings, summaries) {
     }));
     return { text, sources: [...sources.values()] };
   };
-  return { reasonFound: summary.proposal.length > 0, proposal: summary.proposal.map(toLine), review: summary.review.map(toLine) };
+  return {
+    reasonFound: summary.proposal.length > 0, ...(summary.isDraft ? { isDraft: true } : {}),
+    proposal: summary.proposal.map(toLine), review: summary.review.map(toLine),
+  };
 }

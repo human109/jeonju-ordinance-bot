@@ -14,7 +14,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { meetingsFor } from '../worker/src/bills.js';
+import { meetingsFor, minutesIdOf } from '../worker/src/bills.js';
 import { agendaSection, checkSummaries, missingSummaries } from './reviewWhy.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -52,9 +52,11 @@ function readable(section, firstLine) {
   return rows.join('\n');
 }
 
-const [summaries, skipped, bills] = await Promise.all([
+const [summaries, savedSkips, bills] = await Promise.all([
   readJson(WHY), readJson(SKIPPED, []), readJson(path.join(ROOT, 'worker/src/bills.json')),
 ]);
+// 임시회의록만 보고 건너뛴 안건은 정식본으로 바뀌면 다시 쓸 대상이 된다.
+const skipped = savedSkips.filter((s) => !s.isDraft || bills.some((b) => b.isDraft && keyOf(b) === keyOf(s)));
 const files = (await fs.readdir(path.join(ROOT, 'minutes'), { recursive: true })).filter((file) => file.endsWith('.md'));
 const texts = new Map();
 async function minutesOf(hfile) {
@@ -69,12 +71,12 @@ async function minutesOf(hfile) {
 async function sectionsOf(bill) {
   const promDate = new Date(Date.parse(bill.date) + 86400000).toISOString().slice(0, 10).replaceAll('-', '');
   const meetings = meetingsFor({ title: bill.newName ?? bill.name, orgName: '전주시', revision: bill.action, promDate }, bills);
-  return Promise.all(meetings.map(async ({ url, billTitle, meeting, result }) => {
-    const hfile = /hfile=(\w+)\.html/.exec(url)[1];
+  return Promise.all(meetings.map(async ({ url, billTitle, meeting, result, isDraft }) => {
+    const hfile = minutesIdOf(url);
     const { no } = bills.find((b) => b.url === url && b.title === billTitle);
     const markdown = await minutesOf(hfile);
     const section = agendaSection(markdown, no);
-    return { hfile, no, meeting, result, section, firstLine: markdown.slice(0, markdown.indexOf(section)).split('\n').length };
+    return { hfile, no, meeting, result, isDraft, section, firstLine: markdown.slice(0, markdown.indexOf(section)).split('\n').length };
   }));
 }
 
@@ -127,8 +129,9 @@ async function add(file) {
     const [head, ...rows] = block.trim().split('\n');
     const bill = known.get(head.trim().split(' ')[0]);
     if (!bill) { errors.push(`대상 안건이 아님 - ${head}`); continue; }
-    const summary = { date: bill.date, title: bill.title, proposal: [], review: [] };
     const sections = await sectionsOf(bill);
+    const base = { date: bill.date, title: bill.title, ...(bill.isDraft || sections.some((s) => s.isDraft) ? { isDraft: true } : {}) };
+    const summary = { ...base, proposal: [], review: [] };
     let reason;
     let current;
     for (const row of rows.map((r) => r.trim()).filter(Boolean)) {
@@ -139,7 +142,7 @@ async function add(file) {
       else if (mark === 'S') reason = body;
       else errors.push(`${head}: 알 수 없는 줄 - ${row}`);
     }
-    if (reason) newlySkipped.push({ date: bill.date, title: bill.title, reason });
+    if (reason) newlySkipped.push({ ...base, reason });
     else if (summary.proposal.length === 0 && !(summary.review.length && summary.reviewNote)) errors.push(`${head}: 제안 이유 없음 (비워 두려면 N에, 건너뛰려면 S에 이유를 적는다)`);
     else added.push(summary);
   }
@@ -168,6 +171,7 @@ async function progress() {
   });
   count(summaries, 0); count(skipped, 1); count(left, 2);
   const table = [...rows].sort(([a], [b]) => b - a).map(([session, cells]) => `| 제${session}회 | ${cells.join(' | ')} |`);
+  const drafts = [['완료', summaries], ['건너뜀', skipped]].flatMap(([state, items]) => items.filter((s) => s.isDraft).map((s) => `- [${state}] ${keyOf(s)} (제${sessionOf(s)}회)`));
   await fs.writeFile(PROGRESS, `# "왜 바뀌었나" 요약 진행 현황
 
 > \`node scripts/whyBatch.mjs\`가 만든 파일입니다. 직접 고치지 마세요.
@@ -191,6 +195,13 @@ ${table.join('\n')}
 ## 건너뛴 안건
 
 ${skipped.map((s) => `- ${keyOf(s)} (제${sessionOf(s)}회): ${s.reason}`).join('\n') || '- 없음'}
+
+## 임시회의록 근거 (정식본이 나오면 다시 확인)
+
+정식본을 받고 \`node scripts/extractBills.mjs\`를 실행하면 \`reviewWhy.mjs\`와 \`npm test\`가 아래 "완료" 안건을 오류로 알립니다.
+그 안건은 \`why.json\`에서 지우고 정식본과 위원회 회의록으로 다시 씁니다. "건너뜀" 안건은 저절로 "남음"으로 돌아옵니다.
+
+${drafts.join('\n') || '- 없음'}
 `);
 }
 

@@ -253,8 +253,8 @@ test('임시본은 출처와 함께 표시해 저장하고, 정식본이 저장�
   assert.doesNotMatch(text, /^region:/m);
   const parsed = parseMinutes(text);
   assert.deepEqual([parsed.region, parsed.isDraft, parsed.agenda.length, parsed.speeches.length], ['전주', true, 1, 1]);
-  assert.deepEqual(extractAgenda(text), [], '임시본은 조례와 잇지 않는다');
-  assert.equal(extractAgenda(text.replace(/^status:.*\n/m, '')).length, 1);
+  assert.deepEqual(extractAgenda(text).map((a) => a.isDraft), [true], '임시본 안건은 표시해 둔다');
+  assert.deepEqual(extractAgenda(text.replace(/^status:.*\n/m, '')).map((a) => 'isDraft' in a), [false]);
 
   const get = async (url) => (url.includes('simple1') ? TREE : url.includes('393002') ? PAGE.replace('07월 04일(월)', '07월 05일(화)') : PAGE);
   const result = await collectSession({ session: 393, daesu: 12, get, root });

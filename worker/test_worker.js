@@ -823,6 +823,10 @@ test('/recent: 요약 값을 이스케이프하고, 이유를 못 찾았으면 �
   assert.equal(html.split('<main>')[1].split('&lt;img src=x onerror=alert(1)&gt;&quot;').length - 1, 8);
   assert.doesNotMatch(html, /<img|<script(?! type="application\/ld\+json">| async src="https:\/\/www\.googletagmanager\.com|>globalThis\.dataLayer)|javascript:/);
   assert.match(render({ reasonFound: false, proposal: [], review: [] }), /회의록에서 이유를 확인하지 못함/);
+  assert.doesNotMatch(html, /임시회의록/);
+  assert.match(render({ reasonFound: true, isDraft: true, proposal: [line], review: [line] }), /<b>임시회의록<\/b>을 근거로 썼습니다/);
+  const meeting = { meeting: '본회의', date: '2026-12-07', proposer: '전주시장 제출', result: '가결', url: 'https://council.jeonju.go.kr/council/viewer/minutes/5718.do' };
+  assert.match(renderChangePage({ ...item(null), meetings: [{ ...meeting, isDraft: true }] }), /가결 · 임시회의록<\/li>/);
 });
 
 // --- 조문 비교 상세 (/api/recent/:id, /recent/:id) ---

@@ -286,8 +286,8 @@ export function renderItem(item) {
 
 export function renderMeetings(meetings, idPrefix) {
   if (!meetings?.length) return '';
-  const rows = meetings.map(({ meeting, date, proposer, result, url }) => `<li>${linkTo(url, escapeHtml(meeting))} · ${
-    [date, proposer, result].filter(Boolean).map(escapeHtml).join(' · ')}</li>`);
+  const rows = meetings.map(({ meeting, date, proposer, result, url, isDraft }) => `<li>${linkTo(url, escapeHtml(meeting))} · ${
+    [date, proposer, result, isDraft && '임시회의록'].filter(Boolean).map(escapeHtml).join(' · ')}</li>`);
   return `
   <section id="${idPrefix}meetings">
     <h2>관련 회의</h2>
@@ -306,7 +306,8 @@ export function renderWhy(why, revision, idPrefix) {
     <h2>${whyLabel(revision)}</h2>
     <div class="card">
       <h3>제안 이유 (제안자 설명)</h3>${why.reasonFound ? list(why.proposal) : `<p>${REASON_NOT_FOUND}</p>`}${
-  why.review.length > 0 ? `<h3>심사 과정</h3>${list(why.review)}` : ''}
+  why.review.length > 0 ? `<h3>심사 과정</h3>${list(why.review)}` : ''}${
+  why.isDraft ? '\n      <p><b>임시회의록</b>을 근거로 썼습니다. 의회가 최종 교정하기 전이라 내용이 바뀔 수 있습니다.</p>' : ''}
       <p><small>AI가 회의록을 읽고 요약했습니다. 정확한 내용은 회의록 원문에서 확인하세요.</small></p>
     </div>
   </section>`;

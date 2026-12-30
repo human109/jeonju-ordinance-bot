@@ -75,6 +75,28 @@ test('일괄 상정한 안건은 바로 앞 번호의 구간에서 찾고, 발�
   assert.equal(isSpokenBy(agendaSection(minutes.C1, 2), '국장 김가', '이어지는 설명입니다'), true);
 });
 
+test('임시회의록처럼 일괄 상정한 안건의 제목이 모두 잇달아 있으면, 본문이 있는 마지막 제목의 구간까지 찾는다', () => {
+  const batch = '### 1. 앞 안건\n\n**○의장 최나**\n\n앞 안건 발언입니다.\n\n---\n\n### 2. 나 조례\n\n### 3. 다 조례\n\n### 4. 라 조례\n\n**○위원장대리 박다**\n\n원안가결 하였습니다.\n\n---\n\n### 5. 뒤 안건\n\n**○의장 최나**\n\n뒤 안건 발언입니다.';
+  for (const no of [2, 3, 4]) {
+    assert.equal(isSpokenBy(agendaSection(batch, no), '위원장대리 박다', '원안가결 하였습니다'), true, `${no}번`);
+    assert.doesNotMatch(agendaSection(batch, no), /앞 안건|뒤 안건/);
+  }
+  assert.doesNotMatch(agendaSection(batch, 1), /나 조례|원안가결/);
+});
+
+test('임시회의록 근거는 표시가 있어야 하고, 정식본으로 바뀌면 다시 확인하라고 알리며 화면에서 뺀다', () => {
+  const viewer = 'https://council.jeonju.go.kr/council/viewer/minutes/5718.do';
+  const quoted = Array(3).fill(line('JJ5718', '위원장대리 박다', '원안가결 하였습니다'));
+  const draft = { ...summary(), isDraft: true, proposal: quoted.slice(0, 1), review: quoted.slice(1) };
+  const errorsOf = (item, plenary) => checkSummaries([item], [plenary], () => minutes.P1).join();
+  assert.equal(errorsOf(draft, bill({ url: viewer, isDraft: true })), '');
+  assert.match(errorsOf({ ...draft, isDraft: undefined }, bill({ url: viewer, isDraft: true })), /isDraft/);
+  assert.match(errorsOf(draft, bill()), /정식본으로 바뀌었으면 요약을 다시 확인/);
+  const linked = { meeting: '본회의 제2차', date: '2026-10-26', billTitle: TITLE, url: viewer, isDraft: true };
+  assert.equal(whyFor([linked], [draft]).isDraft, true);
+  assert.equal(whyFor([{ ...linked, url: url('P1'), isDraft: undefined }], [draft]), null);
+});
+
 // --- 표시 규칙 ---
 const meetings = [
   { meeting: '행정위원회 제1차', date: '2026-10-22', billTitle: TITLE, url: url('C1') },
