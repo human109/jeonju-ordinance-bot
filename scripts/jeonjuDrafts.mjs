@@ -3,7 +3,9 @@
 // scrapeMinutes.mjs가 정식본을 받은 뒤에 부른다. 정식본은 어떤 경우에도 고치거나 지우지 않는다 (ARCHITECTURE.md 2.12).
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { MINUTES, collectMeetings, line, safe } from './minutesCommon.mjs';
+import { parseMinutes } from './buildMinutesIndex.mjs';
 import { JEONJU, fetchMeetings, renderMarkdown, viewerUrl } from './scrapeWanjuMinutes.mjs';
 
 const BASE = 'https://council.jeonju.go.kr';
@@ -83,12 +85,23 @@ function readDir(dir) {
   });
 }
 
+/** 임시본을 지우면 그 번호로 공유된 주소가 어느 회의였는지 알 수 없으므로, 정식본의 id와 임시본의 안건명을 남긴다 (worker/src/goneDrafts.js). */
+const REPLACED = path.join(path.dirname(fileURLToPath(import.meta.url)), '../worker/src/replacedMinutes.json');
+function recordReplaced(file, dir, { name, id }, to) {
+  const records = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf-8')) : {};
+  const { agenda } = parseMinutes(fs.readFileSync(path.join(dir, name), 'utf-8'));
+  records[id] = { to, agenda: agenda.map(({ title }) => title) };
+  fs.writeFileSync(file, `${JSON.stringify(records, null, 1)}\n`);
+}
+
 /** 정식본이 저장된 회의의 임시본을 지운다. 회의명·차수·날짜가 모두 같고 임시 표시가 있는 파일만 지운다. */
-function replaceDrafts(dir) {
+function replaceDrafts(dir, replacedFile) {
   const files = readDir(dir);
-  const official = new Set(files.filter((f) => !f.isDraft).map((f) => f.key));
+  const official = new Map(files.filter((f) => !f.isDraft).map((f) => [f.key, f.id]));
   const [replaced, kept] = [true, false].map((isReplaced) => files.filter((f) => f.isDraft && official.has(f.key) === isReplaced));
-  for (const { name } of replaced) {
+  for (const draft of replaced) {
+    const { name } = draft;
+    recordReplaced(replacedFile, dir, draft, official.get(draft.key));
     fs.unlinkSync(path.join(dir, name));
     console.error(`  - 정식본으로 교체: ${name}`);
   }
@@ -98,7 +111,8 @@ function replaceDrafts(dir) {
 /** 임시본을 정식본으로 교체하고, 정식본이 없는 회의의 임시본을 받아 정식본 수집 결과(result)에 더한다. */
 export async function collectDrafts({ session, daesu, result, drafts, get, render, root = MINUTES }) {
   const dir = path.join(root, `제${daesu}대`, `제${session}회`);
-  const { official, kept: held } = replaceDrafts(dir);
+  const replacedFile = root === MINUTES ? REPLACED : path.join(root, 'replacedMinutes.json'); // 테스트가 저장소의 파일을 고치지 않게 한다
+  const { official, kept: held } = replaceDrafts(dir, replacedFile);
   // 다른 출처에서 이미 받아 둔 임시본이 있으면 같은 회의를 또 받지 않는다.
   const isNeeded = (m) => {
     const key = meetingKey([safe(m.committee), m.cha, m.date].filter(Boolean).join('_'), m.id);
@@ -109,7 +123,7 @@ export async function collectDrafts({ session, daesu, result, drafts, get, rende
     : await collectMeetings({ dir, meetings: wanted, get, urlOf: (m) => m.url ?? viewerUrl(m), render });
   // 본문을 읽고서야 개회식으로 밝혀진 임시본이 정식본과 겹칠 수 있어 다시 본다.
   // 목록에서 사라졌어도 정식본이 없으면 보관 중인 임시본은 그대로 두고 센다.
-  const kept = replaceDrafts(dir).kept.length;
+  const kept = replaceDrafts(dir, replacedFile).kept.length;
   return {
     ...result, found: result.found + kept + failures.length, saved: result.saved + kept,
     ...(kept > 0 ? { drafts: kept } : {}), failures: [...result.failures, ...failures],

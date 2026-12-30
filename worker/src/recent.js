@@ -7,9 +7,10 @@ import { EXPAND_SCRIPT } from './expand.js';
 import { articleLabel, escapeHtml, formatArticlePreviewHtml, formatDate } from './format.js';
 import { GLOW_SCRIPT } from './glow.js';
 import { DELAY_NOTE, REGION_NAMES, REGION_NOTE, renderBotButton, renderPage, renderSearchForm } from './layout.js';
+import anchors from './minutesAnchors.json';
 import { ALL, REGIONS, regionOf } from './regions.js';
 import { breadcrumbLd, legislationLd } from './seo.js';
-import { REASON_NOT_FOUND, WHY_NAME, whyFor, whyLabel } from './why.js';
+import { REASON_NOT_FOUND, WHY_NAME, whyFor, whyLabel, withPaths } from './why.js';
 import whySummaries from './why.json';
 
 export const PAGE_SIZE = 30;
@@ -124,12 +125,12 @@ export function toItems(rows) {
       .sort((a, b) => a.detectedAt.localeCompare(b.detectedAt))[0];
     const { title, orgName, kind, revision, promDate, promNo, url, comparisonStatus, articleCount } = detected ?? group[0];
     const { name, label } = regionOf(orgName);
-    const meetings = meetingsFor({ title, orgName, revision, promDate }, bills);
+    const meetings = withPaths(meetingsFor({ title, orgName, revision, promDate }, bills), anchors);
     return {
       id: changeIdOf(group[0]), title, orgName, regions: [name], regionLabel: label,
       kind, revision, promDate, promNo, url, detectedAt: detected?.detectedAt ?? null,
       comparison: detected ? { status: comparisonStatus ?? 'not_recorded', articleCount } : null,
-      meetings, why: whyFor(meetings, whySummaries),
+      meetings, why: whyFor(meetings, whySummaries, anchors),
     };
   });
 }
@@ -178,6 +179,15 @@ const BODY_CSS = `  .card h3 { font-size: 1rem; margin: 0 0 8px; }
   ins { background: var(--new-bg); color: var(--new); font-weight: 700; text-decoration: none; }
   .preview { background: var(--code-bg); border-radius: 8px; padding: 8px 12px; }`;
 
+/** 🔗를 눌렀을 때의 알림과, 복사하지 못한 때 보여주는 주소 (expand.js) */
+export const COPY_CSS = `  .manual { margin: 8px 0 0; font-size: .9rem; overflow-wrap: anywhere; }
+  .manual a { display: block; padding: 10px 0; }
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); box-sizing: border-box; width: max-content; max-width: calc(100% - 32px);
+    margin: 0; padding: 10px 18px; border-radius: 8px; background: var(--text); color: var(--card); font-size: .95rem; pointer-events: none;
+  }
+  .toast:empty { opacity: 0; }`;
+
 // 카드에서 누르는 곳은 높이를 44px 안팎으로 두고 서로 띄운다. 카드의 빈 곳은 눌러도 아무 일이 없다.
 export const LIST_CSS = `${COMMON_CSS}
 ${BODY_CSS}
@@ -199,13 +209,7 @@ ${BODY_CSS}
     display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; padding: 0 12px;
     border: 1px solid var(--line); border-radius: 8px; text-decoration: none;
   }
-  .manual { margin: 8px 0 0; font-size: .9rem; overflow-wrap: anywhere; }
-  .manual a { display: block; padding: 10px 0; }
-  .toast {
-    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); box-sizing: border-box; width: max-content; max-width: calc(100% - 32px);
-    margin: 0; padding: 10px 18px; border-radius: 8px; background: var(--text); color: var(--card); font-size: .95rem; pointer-events: none;
-  }
-  .toast:empty { opacity: 0; }
+${COPY_CSS}
   .actions .badge { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 14px; border-radius: 99px; background: linear-gradient(135deg, var(--accent-bg), var(--accent-bg2)); text-decoration: none; }
   .actions .badge.why { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: var(--on-accent); font-weight: 700; }
   .actions .badge.why::before { content: "✦"; content: "✦" / ""; margin-right: 6px; }
@@ -236,8 +240,13 @@ export const renderBadges = ({ id, articleCount = 0, why, revision = '', meeting
   meetingCount > 0 && ['meetings', `관련 회의 ${meetingCount}건`],
 ].filter(Boolean).map(([anchor, label]) => `<a class="badge ${anchor}" href="/recent/${id}#${anchor}">${label}</a>`).join('');
 
-/** 누르면 상세 페이지 주소를 복사하는 🔗. 스크립트가 없으면 상세 페이지로 가는 링크라서, "링크 복사"라는 글자와 버튼 역할은 expand.js가 붙인다. */
-export const renderShareLink = (href) => `<a class="share" href="${href}" aria-label="상세 페이지">🔗 <span>상세 페이지</span></a>`;
+/** 누르면 그 주소를 복사하는 🔗. 스크립트가 없으면 그 주소로 가는 링크라서, "링크 복사"라는 글자와 버튼 역할은 expand.js가 붙인다.
+ * @param {string} href
+ * @param {string} [label]
+ * @param {string} [of] 한 화면에 🔗가 여럿일 때 무엇의 주소인지. 화면 낭독기가 읽는 이름 앞에 붙는다
+ */
+export const renderShareLink = (href, label = '상세 페이지', of = '') => `<a class="share" href="${href}" aria-label="${of ? `${escapeHtml(of)} ` : ''}${label}"${
+  of ? ` data-of="${escapeHtml(of)}"` : ''}><span aria-hidden="true">🔗</span> <span class="label">${label}</span></a>`;
 
 /** 원문을 새 탭으로 여는 📄. */
 export const renderSourceLink = (url, label = '원문 보기') => (isWebUrl(url)
@@ -284,18 +293,25 @@ export function renderItem(item) {
   return renderCard(item, { href: `/recent/${id}`, shareId: id, badges });
 }
 
+/** 이 사이트의 논의 위치로 가는 링크. 주소를 모르면 원문 회의록을 새 탭으로 연다. */
+const talkLink = (path, url, html) => (path ? `<a href="${escapeHtml(path)}">${html}</a>` : linkTo(url, html));
+
 export function renderMeetings(meetings, idPrefix) {
   if (!meetings?.length) return '';
-  const rows = meetings.map(({ meeting, date, proposer, result, url, isDraft }) => `<li>${linkTo(url, escapeHtml(meeting))} · ${
-    [date, proposer, result, isDraft && '임시회의록'].filter(Boolean).map(escapeHtml).join(' · ')}</li>`);
+  const rows = meetings.map(({ meeting, date, proposer, result, url, path, isDraft }) => `<li>${talkLink(path, url, escapeHtml(meeting))} · ${
+    [...[date, proposer, result].filter(Boolean).map(escapeHtml), ...(isDraft ? ['<b>임시회의록</b>'] : [])].join(' · ')}${
+    path && isWebUrl(url) ? ` · ${linkTo(url, '원문 회의록')}` : ''}</li>`);
   return `
   <section id="${idPrefix}meetings">
     <h2>관련 회의</h2>
-    <div class="card"><ul>${rows.join('')}</ul></div>
+    <div class="card"><ul>${rows.join('')}</ul>${
+  meetings.some(({ isDraft }) => isDraft) ? '\n      <p><b>임시회의록</b>은 의회가 최종 교정하기 전이라 내용이 바뀔 수 있습니다.</p>' : ''}</div>
   </section>`;
 }
 
-const renderSource = ({ speaker, meeting, date, url }) => `${escapeHtml(speaker)}, ${linkTo(url, escapeHtml(meeting))}, ${escapeHtml(date)}`;
+/** 근거 하나: 발언자, 회의(누르면 그 발언), 날짜. 같은 사람의 다른 발언도 근거면 그 발언들을 뒤에 잇는다. */
+const renderSource = ({ speaker, meeting, date, url, paths = [] }) => `${escapeHtml(speaker)}, ${talkLink(paths[0], url, escapeHtml(meeting))}, ${escapeHtml(date)}${
+  paths.slice(1).map((path, i) => `, ${talkLink(path, url, `발언 ${i + 2}`)}`).join('')}`;
 
 /** 이유 요약("왜 만들어졌나", "왜 바뀌었나"). 제안자의 주장과 심사 과정을 나누고 문장마다 발언자와 회의를 밝힌다. */
 export function renderWhy(why, revision, idPrefix) {
@@ -308,7 +324,7 @@ export function renderWhy(why, revision, idPrefix) {
       <h3>제안 이유 (제안자 설명)</h3>${why.reasonFound ? list(why.proposal) : `<p>${REASON_NOT_FOUND}</p>`}${
   why.review.length > 0 ? `<h3>심사 과정</h3>${list(why.review)}` : ''}${
   why.isDraft ? '\n      <p><b>임시회의록</b>을 근거로 썼습니다. 의회가 최종 교정하기 전이라 내용이 바뀔 수 있습니다.</p>' : ''}
-      <p><small>AI가 회의록을 읽고 요약했습니다. 정확한 내용은 회의록 원문에서 확인하세요.</small></p>
+      <p><small>AI가 회의록을 읽고 요약했습니다. 회의 이름을 누르면 근거가 된 발언으로 갑니다. 정확한 내용은 회의록 원문에서 확인하세요.</small></p>
     </div>
   </section>`;
 }

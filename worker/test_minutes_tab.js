@@ -12,11 +12,11 @@ registerHooks({
   },
 });
 
-const { buildIndex, parseMinutes, readAllMinutes } = await import('../scripts/buildMinutesIndex.mjs');
+const { buildIndex, parseMinutes, readAllMinutes, talksOf } = await import('../scripts/buildMinutesIndex.mjs');
 const { default: worker, CouncilAgent } = await import('./src/index.js');
 const { minutesCache } = await import('./src/cache.js');
 const { MAX_INDEX_FILES, RESULTS_PER_PAGE, searchMinutes, toTerms } = await import('./src/minutesSearch.js');
-const { DATA_PATH, gramsOf, termPattern } = await import('./src/minutesText.js');
+const { DATA_PATH, MAX_TALK_CHUNKS, gramsOf, termPattern } = await import('./src/minutesText.js');
 const { parseQuery } = await import('./src/search.js');
 const { createSqlStore } = await import('./src/sqlStore.js');
 const { nameKeyOf } = await import('./src/monitorCore.js');
@@ -338,6 +338,143 @@ test('제정 안건은 회의록 탭의 검색, 회의, 안건 화면에서 모�
   const html = renderMinutesSearchPage({ q: title.slice(0, 50), region: '전체', result });
   assert.match(html, /#why">왜 만들어졌나<\/a>/);
   assert.match(html, /“왜 만들어졌나·바뀌었나” 요약/);
+});
+
+// --- 논의 링크 ---
+test('안건 화면에 논의가 발언마다 앵커와 함께 나오고, 요약의 근거 링크를 누르면 칠한 인용이 있는 그 발언으로 간다', async () => {
+  const document = await open(parkingPath());
+  assert.ok(document.querySelectorAll('#talk .said').length > 0);
+  const links = document.querySelectorAll('#why a');
+  assert.ok(links.length >= 3);
+  for (const link of links) {
+    const target = (await open(link.pathname)).getElementById(link.hash.slice(1));
+    assert.ok(target?.querySelector('mark'), link.href);
+  }
+  for (const link of document.querySelectorAll('#meetings a').filter((a) => !a.getAttribute('target'))) {
+    assert.equal(link.hash, '#talk');
+    assert.ok((await open(link.pathname)).querySelector('#talk'), link.href);
+  }
+  const panel = await page(`${parkingPath()}?panel=1`);
+  assert.doesNotMatch(panel, /class="card said"/, '카드 안에는 논의 전문을 넣지 않는다');
+  assert.ok(panel.includes(`href="${parkingPath()}#talk"`));
+});
+
+test('논의의 🔗는 논의 구역과 발언의 주소를 복사하고, 복사할 수 없으면 주소를 보여준다', async () => {
+  const path = parkingPath();
+  const copied = [];
+  const { document, click } = openPage(await page(path), get, { navigator: { clipboard: { writeText: async (text) => { copied.push(text); } } } });
+  const said = document.querySelector('.said');
+  assert.equal(said.querySelector('.share').textContent, '🔗 링크 복사');
+  assert.equal(said.querySelector('h3 .share'), null, '제목에는 발언자만 둔다');
+  assert.equal(said.querySelector('.share').getAttribute('aria-label'), `1번째 발언, ${said.querySelector('h3').textContent}, 링크 복사`);
+  assert.equal(document.querySelector('.copy .share').getAttribute('aria-label'), '이 안건 링크 복사');
+  assert.equal(said.querySelector('.share span').getAttribute('aria-hidden'), 'true');
+  const names = document.querySelectorAll('#talk .share').map((share) => share.getAttribute('aria-label'));
+  assert.equal(new Set(names).size, names.length, '이름이 서로 달라야 한다');
+  await click(document.querySelector('.copy .share'));
+  await click(said.querySelector('.share'));
+  assert.deepEqual(copied, [`https://worker.test${path}#talk`, `https://worker.test${path}#${said.id}`]);
+
+  const denied = openPage(await page(path), get);
+  const first = denied.document.querySelector('.said');
+  await denied.click(first.querySelector('.share'));
+  assert.equal(first.querySelector('.manual a').textContent, `https://worker.test${path}#${first.id}`);
+});
+
+test('일괄 상정한 안건은 앞 안건의 논의를 쓰되, 그 안건을 부르지 않았으면 논의를 붙이지 않는다', () => {
+  const item = (no, title) => ({ no, title });
+  const speech = (agenda, text) => ({ speaker: '의장 김가', agenda, text });
+  const agenda = [item(1, '전주시 가 조례안'), item(2, '전주시 나 조례안'), item(3, '전주시 다 조례안')];
+  assert.deepEqual(talksOf({ agenda, speeches: [speech([], '개의합니다.'), speech([0], '제1항과 제2항 전주시 나 조례안을 상정합니다.'), speech([], '쉽니다.'), speech([0], '가결.')] }),
+    [[[4, 4], [6, 6]], [[4, 4], [6, 6]], []]);
+});
+
+test('아주 긴 논의는 정해진 조각까지만 읽고, 이어지는 발언으로 가는 링크를 둔다', async () => {
+  const long = `${'가나다라 '.repeat(2000)}\n`;
+  const speeches = Array.from({ length: 20 }, (_, i) => `**○위원 ${i}**\n\n${long}`).join('\n');
+  const markdown = MARKDOWN.replace(/### 1\. [^]*$/, `### 1. 완주군 가 조례안(군수제출)\n\n${speeches}`);
+  const stored = new Map();
+  buildIndex([markdown], (name, data) => stored.set(`${DATA_PATH}/${name}`, Buffer.from(data)));
+  env.ASSETS = newAssets(stored);
+  read = [];
+  const document = await open('/minutes/X1-0');
+  assert.ok(read.length <= MAX_TALK_CHUNKS + 2, String(read.length));
+  const shown = document.querySelectorAll('.said');
+  assert.ok(shown.length > 0 && shown.length < 20);
+  assert.equal(document.querySelector('.more').pathname, `/minutes/X1-${Number(shown.at(-1).id.slice(1)) + 1}`);
+});
+
+/** 안건 하나에 짧은 발언이 count건 있는 회의만 담은 자료를 쓴다. */
+function useTalk(count, front = (md) => md) {
+  const speeches = Array.from({ length: count }, (_, i) => `**○위원 ${i}**\n\n발언 ${i}\n`).join('\n');
+  const stored = new Map();
+  buildIndex([front(MARKDOWN.replace(/### 1\. [^]*$/, `### 1. 완주군 가 조례안(군수제출)\n\n${speeches}`))], (name, data) => stored.set(`${DATA_PATH}/${name}`, Buffer.from(data)));
+  env.ASSETS = newAssets(stored);
+}
+
+test('긴 논의는 30건씩 접고 돌아가는 링크를 두며, 접힌 발언의 주소로 들어오면 그 묶음만 펼친다', async () => {
+  useTalk(65);
+  const html = await page('/minutes/X1-0');
+  const document = openPage(html, get).document;
+  const groups = document.querySelectorAll('#talk details');
+  assert.deepEqual(groups.map((group) => group.querySelector('summary').textContent), ['31–60번째 발언 보기', '61–65번째 발언 보기']);
+  const said = document.querySelectorAll('.said');
+  assert.deepEqual([said.length, said.filter((one) => one.closest('details')).length], [65, 35]);
+  assert.ok(groups.every((group) => group.getAttribute('open') === null && group.querySelector('.more').hash === '#talk'));
+  assert.equal(document.querySelectorAll('#talk .more').at(-1).hash, '#top');
+
+  const hash = `#${said[40].id}`;
+  const linked = openPage(html, get, { location: { hash } }).document;
+  assert.deepEqual(linked.querySelectorAll('#talk details').map((group) => group.getAttribute('open')), ['', null]);
+  assert.equal(linked.getElementById(hash.slice(1)).scrolled, 1);
+
+  useTalk(30);
+  assert.equal((await open('/minutes/X1-0')).querySelectorAll('#talk details').length, 0);
+});
+
+test('임시회의록의 논의는 논의 구역과 발언마다 임시 표시가 있고, 정식본에는 없다', async () => {
+  useTalk(2, (md) => md.replace('region: 완주군\n', '').replace('docId: X1', 'docId: JJ1\nstatus: 임시회의록'));
+  const draft = await open('/minutes/JJ1-0');
+  assert.match(draft.querySelector('#talk').textContent, /임시회의록의 발언입니다/);
+  assert.deepEqual(draft.querySelectorAll('.said .tag').map((tag) => tag.textContent), ['임시회의록', '임시회의록']);
+  useTalk(2);
+  assert.doesNotMatch((await open('/minutes/X1-0')).querySelector('#talk').textContent, /임시회의록/);
+});
+
+test('정식본으로 바뀐 임시회의록 주소는 정식본의 같은 안건으로 보내고, 모르는 임시회의록은 안내한다', async () => {
+  const { respondGoneDraft } = await import('./src/goneDrafts.js');
+  const { id, agenda } = parsed.find(({ url }) => url === PARKING.url);
+  const records = { JJ1: { to: id, agenda: ['없어진 안건', PARKING.title] } };
+  const locationOf = async (n) => (await respondGoneDraft(new URL('https://worker.test/minutes/JJ1'), assets, 'JJ1', n, records)).headers.get('location');
+  const same = `/minutes/${id}-${agenda.findIndex(({ title }) => title === PARKING.title)}?replaced=1#replaced`;
+  assert.equal(await locationOf('1'), `https://worker.test${same}`);
+  for (const n of [undefined, '0', '57']) assert.equal(await locationOf(n), `https://worker.test/minutes/${id}?replaced=1#replaced`, `번호 ${n}: 옛 #s번호를 이어받지 않게 #을 붙인다`);
+
+  const note = /임시회의록이 정식 회의록으로 바뀌었습니다/;
+  for (const path of [same.split('#')[0], `/minutes/${id}?replaced=1`]) assert.match((await open(path)).getElementById('replaced').textContent, note, path);
+  for (const path of [same.split('?')[0], `/minutes/${id}`]) assert.doesNotMatch(await page(path), note, path);
+
+  const panel = await respondGoneDraft(new URL('https://worker.test/minutes/JJ1-1?panel=1'), assets, 'JJ1', '1', records);
+  assert.equal(panel.status, 200, 'expand.js는 성공한 응답만 카드에 보여준다');
+  assert.equal(panel.headers.get('x-robots-tag'), 'noindex');
+  const panelHtml = await panel.text();
+  assert.match(panelHtml, note);
+  assert.ok(panelHtml.includes(`href="${same}"`));
+
+  for (const path of ['/minutes/JJ999999', '/minutes/JJ999999-3']) {
+    const res = await get(path);
+    assert.equal(res.status, 404);
+    const { document } = openPage(await res.text(), get);
+    assert.equal(document.querySelector('h1').textContent, '임시회의록이 내려갔습니다');
+    assert.equal(document.querySelector('main a').pathname, '/minutes');
+    assert.match(document.querySelector('.card').textContent, /법적 효력이 없고/);
+    assert.match(document.querySelector('footer').textContent, /유의사항/);
+    const unknown = await get(`${path}?panel=1`);
+    assert.equal(unknown.status, 200);
+    assert.match(await unknown.text(), /임시회의록이 내려갔습니다[^]*회의록 목록 보기/);
+  }
+  assert.doesNotMatch(await page('/minutes/nope'), /임시회의록이 내려갔습니다/);
+  assert.equal((await get('/minutes/nope?panel=1')).status, 404);
 });
 
 test('조례 기록이 없거나 읽지 못해도 요약과 회의록은 보여준다', async () => {

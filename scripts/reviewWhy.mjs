@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { meetingsFor, minutesIdOf } from '../worker/src/bills.js';
 import { REASON_NOT_FOUND } from '../worker/src/why.js';
+import { writeAnchors } from './linkWhy.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MINUTES = path.join(ROOT, 'minutes');
@@ -143,6 +144,7 @@ async function main() {
   }
   await fs.writeFile(REVIEW_FILE, renderReview(summaries, bills));
   console.log(`요약 ${summaries.length}건 확인, ${path.relative(ROOT, REVIEW_FILE)} 갱신`);
+  await writeAnchors(); // 요약이 바뀌면 근거 링크도 다시 찾는다
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

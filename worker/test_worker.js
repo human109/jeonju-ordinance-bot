@@ -752,7 +752,7 @@ test('/recent: 전주 조례에 관련 회의를 보여주고 외부 요청은 �
   const html = await page(`/recent/${item.id}`);
   assert.match(html, /<h2>관련 회의<\/h2>/);
   assert.match(html, /href="https:\/\/council\.jeonju\.go\.kr\/CLRecords\/Retrieval2\/index\.php\?hfile=13A0110435002\.html&amp;daesu=13"/);
-  assert.match(html, /제435회 전주시의회 본회의 제2차<\/a>[^<]*2026-10-26[^<]*신유정 의원 대표발의/);
+  assert.match(html, /<a href="\/minutes\/13A0110435002-\d+#talk">제435회 전주시의회 본회의 제2차<\/a>[^<]*2026-10-26[^<]*신유정 의원 대표발의[^<]*<a href="https:[^>]*>원문 회의록<\/a>/);
   assert.equal(world.requests(), 0);
 });
 
@@ -791,10 +791,12 @@ test('/recent: 연결된 전주 조례에 제안 이유와 심사 과정을 출�
   const [item] = (await api('/api/recent')).items;
   assert.equal(item.why.reasonFound, true);
   assert.match(item.why.proposal[0].text, /핀테크육성지구/);
-  assert.deepEqual(item.why.proposal[0].sources, [{
+  const [{ paths, ...source }, ...others] = item.why.proposal[0].sources;
+  assert.deepEqual([source, others], [{
     speaker: '신유정 의원', meeting: '제435회 전주시의회 도시건설위원회 제1차', date: '2026-10-22',
     url: 'https://council.jeonju.go.kr/CLRecords/Retrieval2/index.php?hfile=13C1500435001.html&daesu=13',
-  }]);
+  }, []]);
+  assert.match(paths[0], /^\/minutes\/13C1500435001-\d+#s\d+$/);
   assert.match(item.why.review.at(-1).text, /원안가결/);
   assert.deepEqual((await api(`/api/recent/${item.id}`)).why, item.why);
   assert.doesNotMatch(JSON.stringify(item), /"quote"|reviewNote/);
@@ -802,7 +804,7 @@ test('/recent: 연결된 전주 조례에 제안 이유와 심사 과정을 출�
   assert.match(html, /<h2>왜 바뀌었나<\/h2>/);
   assert.match(html, /제안 이유 \(제안자 설명\)<\/h3><ul><li>신유정 의원은/);
   assert.match(html, /<h3>심사 과정<\/h3>/);
-  assert.match(html, /신유정 의원, <a href="https:\/\/council[^"]*hfile=13C1500435001\.html&amp;daesu=13"[^>]*>제435회 전주시의회 도시건설위원회 제1차<\/a>, 2026-10-22/);
+  assert.ok(html.includes(`신유정 의원, <a href="${paths[0]}">제435회 전주시의회 도시건설위원회 제1차</a>, 2026-10-22`));
   assert.equal(world.requests(), 0);
 });
 
@@ -826,7 +828,10 @@ test('/recent: 요약 값을 이스케이프하고, 이유를 못 찾았으면 �
   assert.doesNotMatch(html, /임시회의록/);
   assert.match(render({ reasonFound: true, isDraft: true, proposal: [line], review: [line] }), /<b>임시회의록<\/b>을 근거로 썼습니다/);
   const meeting = { meeting: '본회의', date: '2026-12-07', proposer: '전주시장 제출', result: '가결', url: 'https://council.jeonju.go.kr/council/viewer/minutes/5718.do' };
-  assert.match(renderChangePage({ ...item(null), meetings: [{ ...meeting, isDraft: true }] }), /가결 · 임시회의록<\/li>/);
+  const draft = renderChangePage({ ...item(null), meetings: [{ ...meeting, isDraft: true }] });
+  assert.match(draft, /가결 · <b>임시회의록<\/b><\/li>/);
+  assert.match(draft, /<b>임시회의록<\/b>은 의회가 최종 교정하기 전이라 내용이 바뀔 수 있습니다/);
+  assert.doesNotMatch(renderChangePage({ ...item(null), meetings: [meeting] }), /임시회의록/);
 });
 
 // --- 조문 비교 상세 (/api/recent/:id, /recent/:id) ---

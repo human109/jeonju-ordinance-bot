@@ -96,7 +96,7 @@ export function openPage(html, fetch, globals = {}) {
   document.addEventListener = (type, listener) => { listeners[type].push(listener); };
   for (const script of document.querySelectorAll('script')) {
     if (script.getAttribute('type')) continue; // JSON-LD는 자료라 실행하지 않는다
-    vm.runInNewContext(script.textContent, { document, fetch, AbortController, setTimeout, clearTimeout, navigator: {}, ...globals });
+    vm.runInNewContext(script.textContent, { document, fetch, AbortController, setTimeout, clearTimeout, navigator: {}, location: { hash: '' }, addEventListener() {}, ...globals });
   }
   return {
     document,

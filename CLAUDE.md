@@ -12,7 +12,7 @@ A Node.js bot (ES modules) that polls the 법제처(Ministry of Government Legis
 npm install                # install deps
 npm run once                # run one monitoring pass and exit (safe to use for manual testing)
 npm start                  # run continuously: cron scheduler + Telegram listener together
-npm run minutes:build       # rebuild bills.json and the /minutes tab data from minutes/ (no network)
+npm run minutes:build       # rebuild bills.json, minutesAnchors.json and the /minutes tab data from minutes/ (no network)
 npm run chatid              # print Telegram chat_id(s) seen in recent bot updates (for .env setup)
 node test_diff.js            # ad-hoc integration script for the diff/notification logic (mocks axios, not a real test runner)
 node test_search.js           # ad-hoc integration script for the /search listener flow (mocks axios)
@@ -108,7 +108,7 @@ node scripts/scrapeJeonbukMinutes.mjs [--from-daesu=12] [--raw=<dir>] [회기...
 - Each output file has YAML frontmatter (daesu/session/committee/cha/date/hfile/sourceUrl) for downstream tooling to key off of, followed by the 의사일정/부의된(심사된) 안건 lists and the full transcript body.
 - Appendix *attachments themselves* (PDF/HWP behind `prg.downloadappendix.php`) are not downloaded — only their titles and direct URLs are recorded in the Markdown.
 - `scripts/extractBills.mjs` derives `worker/src/bills.json` (ordinance agenda metadata only, never transcript text) from `minutes/`; rerun it after adding minutes (`test_bills.js` fails when it is stale). `worker/src/bills.js` links bills to promulgated Jeonju ordinances for `/recent` by rule, at read time; when unsure it must return no link. See ARCHITECTURE.md 2.6.
-- `worker/src/why.json` holds pre-written "왜 바뀌었나" summaries (proposer's claims in `proposal`, committee discussion in `review`), shown by `worker/src/why.js` (always name them with `whyLabel(revision)`: 제정 "왜 만들어졌나", 폐지 "왜 폐지됐나", otherwise "왜 바뀌었나"; `WHY_NAME` when speaking of all of them). The Worker must never call an LLM. Every sentence needs a verbatim quote with its speaker; never fill gaps by guessing (leave `proposal` empty instead). After editing, run `node scripts/reviewWhy.mjs`, which checks quotes and regenerates `WHY_REVIEW.md` (never edit that by hand). Procedure for new minutes: ARCHITECTURE.md 2.7.
+- `worker/src/why.json` holds pre-written "왜 바뀌었나" summaries (proposer's claims in `proposal`, committee discussion in `review`), shown by `worker/src/why.js` (always name them with `whyLabel(revision)`: 제정 "왜 만들어졌나", 폐지 "왜 폐지됐나", otherwise "왜 바뀌었나"; `WHY_NAME` when speaking of all of them). The Worker must never call an LLM. Every sentence needs a verbatim quote with its speaker; never fill gaps by guessing (leave `proposal` empty instead). After editing, run `node scripts/reviewWhy.mjs`, which checks quotes and regenerates `WHY_REVIEW.md` (never edit that by hand). It also regenerates `worker/src/minutesAnchors.json` (`scripts/linkWhy.mjs`): every quote links to `/minutes/<id>-<agenda>#s<speech>` and every related meeting to `#talk`; never edit that file by hand, `npm test` fails when it is stale or a quote has no link. `worker/src/replacedMinutes.json` is written by `replaceDrafts()` so old draft URLs redirect (`worker/src/goneDrafts.js`); commit it with the minutes. Procedure for new minutes: ARCHITECTURE.md 2.7.
 - Re-run manually per session as new 회기 are held; there's no scheduler wired up for this (unlike the ordinance bot's cron).
 
 ## Reference docs in this repo

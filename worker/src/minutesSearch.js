@@ -1,6 +1,6 @@
 // 회의록 목록과 검색. 자료는 번들이 아니라 정적 자산(scripts/buildMinutesIndex.mjs가 만든다)에서 필요한 조각만 읽는다 (ARCHITECTURE.md 2.12).
 // 외부 서버와 Durable Object는 쓰지 않는다. Free 플랜의 CPU 10ms와 요청당 하위 요청 50개에 맞춰 읽는 파일 수를 제한한다.
-import { DATA_PATH, FIELDS, LOOSE_LENGTH, shardOf, termPattern, wordsOf } from './minutesText.js';
+import { DATA_PATH, FIELDS, LOOSE_LENGTH, chunkAtOf, shardOf, talkWindow, termPattern, wordsOf } from './minutesText.js';
 import { ALL, MINUTES_REGIONS } from './regions.js';
 import { relatedTermsOf } from './search.js';
 
@@ -41,7 +41,6 @@ function toDoc(meeting, n, chunk, chunkAt) {
   return { id: `${meeting.id}-${n}`, meeting, n, ...entry, isAgenda: entry.speaker === undefined, agenda };
 }
 
-const chunkAtOf = ({ chunkStarts }, n) => chunkStarts.findLastIndex((start) => start <= n);
 const readChunk = async (assets, meeting, at) => (await readAsset(assets, `text/${meeting.id}-${at}.json`)).json();
 
 /** 발언이나 안건 하나. 없으면 null */
@@ -52,6 +51,22 @@ export async function getDoc(assets, meetingId, n) {
   const chunkAt = chunkAtOf(meetings[at], n);
   const hasNext = meetings[at].start + n + 1 < (meetings[at + 1]?.start ?? docCount);
   return { ...toDoc(meetings[at], n, await readChunk(assets, meetings[at], chunkAt), chunkAt), hasNext };
+}
+
+/**
+ * 안건 하나를 논의한 발언들. 아주 긴 논의는 앞부분만 준다.
+ * @param {Object} doc getDoc()의 안건
+ * @returns {Promise<{ speeches: Object[], next: number|null }>} next는 보여주지 못한 첫 발언의 번호
+ */
+export async function getTalk(assets, { meeting, talk = [] }) {
+  const { shown, next } = talkWindow(meeting, talk);
+  const chunkAts = [...new Set(shown.map((n) => chunkAtOf(meeting, n)))];
+  const chunks = new Map(await Promise.all(chunkAts.map(async (at) => [at, await readChunk(assets, meeting, at)])));
+  const speeches = shown.map((n) => {
+    const at = chunkAtOf(meeting, n);
+    return toDoc(meeting, n, chunks.get(at), at);
+  });
+  return { speeches, next };
 }
 
 /** 회의 하나와 그 안건들. 없으면 null */

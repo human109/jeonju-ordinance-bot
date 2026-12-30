@@ -66,7 +66,9 @@ export const EXPAND_SCRIPT = `<script>
     const box = document.createElement('p');
     box.className = 'manual';
     box.appendChild(link);
-    card.insertBefore(box, card.querySelector('.panel'));
+    const panel = card.querySelector('.panel');
+    if (panel) card.insertBefore(box, panel);
+    else card.appendChild(box);
   };
 
   const copy = async (share) => {
@@ -74,15 +76,16 @@ export const EXPAND_SCRIPT = `<script>
       await navigator.clipboard.writeText(share.href); // 누른 직후에 불러야 한다. 앞에 await를 두면 Safari가 거부한다
       notify('링크 복사됨', 2000);
     } catch {
-      showUrl(share.closest('.change'), share.href);
-      notify('복사하지 못했습니다. 카드에 나온 주소를 길게 눌러 복사해 주세요.', 5000);
+      showUrl(share.closest('.change, .said, .copy'), share.href); // .said와 .copy는 안건 화면의 논의 (minutesPage.js)
+      notify('복사하지 못했습니다. 화면에 나온 주소를 길게 눌러 복사해 주세요.', 5000);
     }
   };
 
   for (const share of document.querySelectorAll('.share')) {
     share.setAttribute('role', 'button');
-    share.setAttribute('aria-label', '링크 복사');
-    share.querySelector('span').textContent = '링크 복사';
+    const of = share.getAttribute('data-of'); // 무엇의 주소인지 (recent.js renderShareLink)
+    share.setAttribute('aria-label', (of ? of + ' ' : '') + '링크 복사');
+    share.querySelector('.label').textContent = '링크 복사';
   }
 
   document.querySelectorAll('.change h2 a').forEach((title, i) => {
@@ -124,5 +127,20 @@ export const EXPAND_SCRIPT = `<script>
     event.preventDefault();
     event.target.click();
   });
+})();
+</script>`;
+
+/** 접어 둔 발언의 주소(#s번호)로 들어오면 그 묶음을 펼친다. 스스로 펼치지 않는 브라우저가 있다. 백틱과 역슬래시는 쓰지 말 것. */
+export const REVEAL_SCRIPT = `<script>
+(() => {
+  const reveal = () => {
+    const target = document.getElementById(location.hash.slice(1));
+    const group = target?.closest('details');
+    if (!group) return;
+    group.setAttribute('open', '');
+    target.scrollIntoView();
+  };
+  reveal();
+  addEventListener('hashchange', reveal);
 })();
 </script>`;

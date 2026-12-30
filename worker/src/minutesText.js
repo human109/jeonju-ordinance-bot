@@ -10,6 +10,31 @@ export const FIELDS = { text: '', speaker: '@', agenda: '#' };
 /** 이 길이부터는 '공공자전거'로 '공공 자전거'도 찾는다. 더 짧으면 '다시 장'에서 '시장'을 찾는 일이 생긴다. */
 export const LOOSE_LENGTH = 4;
 
+/** 안건 화면 하나에 보여줄 논의가 걸친 본문 조각 수. 조각은 약 24KB이고, 조각마다 하위 요청이 하나 든다. */
+export const MAX_TALK_CHUNKS = 8;
+
+/** 회의 안 번호 n이 든 본문 조각의 순서 */
+export const chunkAtOf = ({ chunkStarts }, n) => chunkStarts.findLastIndex((start) => start <= n);
+
+/**
+ * 안건 화면에 보여줄 발언 번호. 화면(minutesSearch.js)과 근거 링크를 만드는 scripts/linkWhy.mjs가 같은 값을 써야 앵커가 맞는다.
+ * @param {{ chunkStarts: number[] }} meeting
+ * @param {number[][]} talk 그 안건의 논의 구간들. [첫 번호, 끝 번호]
+ * @returns {{ shown: number[], next: number|null }} next는 길어서 보여주지 못한 첫 발언
+ */
+export function talkWindow(meeting, talk) {
+  const chunks = new Set();
+  const shown = [];
+  for (const [from, to] of talk) {
+    for (let n = from; n <= to; n++) {
+      chunks.add(chunkAtOf(meeting, n));
+      if (chunks.size > MAX_TALK_CHUNKS) return { shown, next: n };
+      shown.push(n);
+    }
+  }
+  return { shown, next: null };
+}
+
 const WORD = /[\p{L}\p{N}]+/gu;
 const normalize = (text) => text.normalize('NFC').toLowerCase();
 

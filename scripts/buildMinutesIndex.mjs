@@ -149,6 +149,53 @@ export function parseMinutes(markdown) {
   };
 }
 
+/**
+ * 안건마다 논의한 구간들. 번호는 회의 안 번호(발언 주소의 번호)이고, 안건으로 되돌아온 회의는 구간이 여럿이다.
+ * 일괄 상정한 안건은 정식본에 첫 안건의 제목만 있으므로 바로 앞 번호의 구간을 쓴다. 그 구간(또는 바로 앞 발언)에서 안건명을
+ * 실제로 부르지 않았으면 다루지 않은 안건일 수 있어 빈 목록을 준다.
+ * @param {Object} meeting parseMinutes() 결과
+ * @returns {number[][][]} agenda와 같은 순서. [[첫 번호, 끝 번호], ...]
+ */
+export function talksOf({ agenda, speeches }) {
+  const own = agenda.map(() => []);
+  speeches.forEach((speech, i) => { for (const at of speech.agenda) own[at].push(i); });
+  const batchOf = ({ no, title }) => {
+    const before = agenda.flatMap((item, at) => (no !== null && item.no !== null && item.no < no && own[at].length > 0 ? [at] : []));
+    const nearest = Math.max(...before.map((at) => agenda[at].no));
+    const found = before.filter((at) => agenda[at].no === nearest);
+    if (found.length !== 1) return [];
+    const said = own[found[0]];
+    const name = bareName(title);
+    return name && [said[0] - 1, ...said].some((i) => bareName(speeches[i]?.text ?? '').includes(name)) ? said : [];
+  };
+  return agenda.map((item, at) => {
+    const runs = [];
+    for (const i of own[at].length > 0 ? own[at] : batchOf(item)) {
+      const n = agenda.length + i;
+      if (runs.at(-1)?.[1] === n - 1) runs.at(-1)[1] = n; else runs.push([n, n]);
+    }
+    return runs;
+  });
+}
+
+/**
+ * 회의 하나의 안건과 발언을 순서대로 본문 조각에 나눠 담는다. 안건에는 논의 구간(talk)을 붙인다.
+ * @returns {{ start: number, agenda: Object, docs: Object[], size: number }[]} start는 첫 문서의 회의 안 번호, agenda는 조각에 나온 { 안건 위치: 안건명 }
+ */
+export function chunksOf({ agenda, speeches }) {
+  const talks = talksOf({ agenda, speeches });
+  const chunks = [];
+  [...agenda.map((item, at) => ({ ...item, talk: talks[at] })), ...speeches].forEach((entry, n) => {
+    const size = Buffer.byteLength(JSON.stringify(entry));
+    if (chunks.length === 0 || chunks.at(-1).size + size > CHUNK_BYTES) chunks.push({ start: n, agenda: {}, docs: [], size: 0 });
+    const chunk = chunks.at(-1);
+    for (const at of entry.agenda ?? []) chunk.agenda[at] = agenda[at].title;
+    chunk.docs.push(entry);
+    chunk.size += size;
+  });
+  return chunks;
+}
+
 /** 문서 번호 목록을 앞 번호와의 차이로 줄여 쌓는다 (가변 길이 정수). */
 class Posting {
   bytes = new Uint8Array(8);
@@ -205,31 +252,16 @@ export function buildIndex(markdowns, write) {
   let speechCount = 0;
   const table = meetings.map(({ agenda, speeches, ...meeting }) => {
     const start = doc;
-    const chunkStarts = []; // 조각마다 첫 문서의 회의 안 번호
-    let chunk = null;
-    const flush = () => {
-      if (chunk) write(`text/${meeting.id}-${chunkStarts.length - 1}.json`, JSON.stringify({ agenda: chunk.agenda, docs: chunk.docs }));
-      files += chunk ? 1 : 0;
-      chunk = null;
-    };
-    const add = (entry, agendaAt) => {
-      const size = Buffer.byteLength(JSON.stringify(entry));
-      if (chunk && chunk.size + size > CHUNK_BYTES) flush();
-      if (!chunk) { chunk = { agenda: {}, docs: [], size: 0 }; chunkStarts.push(doc - start); }
-      for (const at of agendaAt) chunk.agenda[at] = agenda[at].title;
-      chunk.docs.push(entry);
-      chunk.size += size;
-      doc++;
-    };
-    for (const item of agenda) { index(doc, FIELDS.agenda, item.title); add(item, []); }
-    for (const speech of speeches) {
-      index(doc, FIELDS.speaker, speech.speaker);
-      index(doc, FIELDS.text, speech.text);
-      add(speech, speech.agenda);
+    const chunks = chunksOf({ agenda, speeches });
+    chunks.forEach((chunk, i) => write(`text/${meeting.id}-${i}.json`, JSON.stringify({ agenda: chunk.agenda, docs: chunk.docs })));
+    files += chunks.length;
+    for (const { title } of agenda) index(doc++, FIELDS.agenda, title);
+    for (const { speaker, text } of speeches) {
+      index(doc, FIELDS.speaker, speaker);
+      index(doc++, FIELDS.text, text);
     }
-    flush();
     speechCount += speeches.length;
-    return { ...meeting, start, agendaCount: agenda.length, chunkStarts };
+    return { ...meeting, start, agendaCount: agenda.length, chunkStarts: chunks.map((chunk) => chunk.start) };
   });
   write('meetings.json', JSON.stringify({ docCount: doc, meetings: table }));
   shards.forEach((shard, i) => write(`index/${i}.bin`, encodeShard([...shard])));

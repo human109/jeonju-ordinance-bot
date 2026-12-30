@@ -3,24 +3,28 @@
 import { meetingsOfBill, nameKey } from './bills.js';
 import bills from './bills.json';
 import { ordinanceUrl } from './format.js';
+import anchors from './minutesAnchors.json';
 import { toItems } from './recent.js';
-import { whyFor } from './why.js';
+import { quotesIn, whyFor, withPaths } from './why.js';
 import whySummaries from './why.json';
 
 /**
  * 안건, 또는 안건 하나만 다루는 발언에 이어진 심사·의결 회의와 요약.
  * @param {Object} doc minutesSearch.js의 문서
- * @returns {{ plenary: Object, meetings: Object[], why: Object|null }|null} 본회의에서 가결된 전주시 조례 안건이 아니면 null
+ * @returns {{ plenary: Object, meetings: Object[], why: Object|null, quotes: string[] }|null} 본회의에서 가결된 전주시 조례 안건이 아니면 null. quotes는 요약이 근거로 삼은 이 회의의 말
  */
 export function billMeetingsFor({ meeting, isAgenda, title, agenda }) {
   const name = isAgenda ? title : agenda.length === 1 ? agenda[0].title : null;
   const found = name ? bills.filter((bill) => bill.url === meeting.url && bill.title === name) : [];
   if (found.length !== 1) return null;
-  const meetings = meetingsOfBill(found[0], bills);
+  const meetings = withPaths(meetingsOfBill(found[0], bills), anchors);
   if (meetings.length === 0) return null;
   const { date, billTitle } = meetings.at(-1);
   const { name: billName, newName, action } = bills.find((bill) => bill.committee === '본회의' && bill.date === date && bill.title === billTitle);
-  return { plenary: { date, billTitle, name: newName ?? billName, action }, meetings, why: whyFor(meetings, whySummaries) };
+  return {
+    plenary: { date, billTitle, name: newName ?? billName, action }, meetings,
+    why: whyFor(meetings, whySummaries, anchors), quotes: quotesIn(meetings, whySummaries, meeting.id),
+  };
 }
 
 /**

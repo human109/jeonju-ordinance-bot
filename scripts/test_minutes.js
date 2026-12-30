@@ -188,6 +188,8 @@ test('감사 임시본은 이름이 다른 감사 정식본으로 교체하고, 
   official('의회운영위원회_제1차_2026-11-23_13H1150436001.md');
   assert.equal((await run(refuse)).drafts, 2);
   assert.ok(!fs.existsSync(path.join(dir, '의회운영위원회행정사무감사_제1차_2026-11-23_JJ1.md')));
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, 'replacedMinutes.json'), 'utf-8')), { JJ1: { to: '13H1150436001', agenda: ['전주시 가 조례안'] } },
+    '없어진 임시본의 주소를 정식본으로 잇도록 적어 둔다');
   assert.equal(fs.readFileSync(path.join(dir, '의회운영위원회_제1차_2026-11-23_JJ2.md'), 'utf-8'), kept, '일반 회의의 임시본은 그대로');
 
   official('의회운영위원회_제1차_2026-11-23_13C1150436001.md');

@@ -368,7 +368,7 @@ test('복사할 수 없으면 카드에 상세 페이지 주소를 링크로 한
 
 test('🔗는 스크립트가 없으면 상세 페이지 링크이고, 있으면 스페이스로도 눌리는 복사 버튼이다', async () => {
   seed(JJ, linked);
-  assert.ok((await page('/recent')).includes(`<a class="share" href="${detailPath(linked)}" aria-label="상세 페이지">🔗 <span>상세 페이지</span></a>`));
+  assert.ok((await page('/recent')).includes(`<a class="share" href="${detailPath(linked)}" aria-label="상세 페이지"><span aria-hidden="true">🔗</span> <span class="label">상세 페이지</span></a>`));
   const { copied, navigator } = withClipboard();
   const { press, card, title } = await openList('/recent', get, { navigator });
   const share = card.querySelector('.share');

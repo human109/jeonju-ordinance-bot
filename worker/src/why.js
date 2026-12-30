@@ -14,26 +14,60 @@ export const whyLabel = (revision) => (/제정$/.test(revision) ? '왜 만들어
 
 export const REASON_NOT_FOUND = '회의록에서 이유를 확인하지 못함';
 
+const NO_ANCHORS = { agenda: {}, quotes: {} };
+const pathTo = (anchor) => (anchor ? `/minutes/${anchor}` : null);
+
+/** 요약 한 건을 가리키는 값. minutesAnchors.json의 quotes가 이 값으로 나뉜다. */
+export const whyKey = ({ date, title }) => `${date} ${title}`;
+
+/** 요약의 근거 인용 전부. 순서가 minutesAnchors.json의 주소 순서와 같다. */
+export const evidenceOf = ({ proposal, review }) => [...proposal, ...review].flatMap(({ evidence }) => evidence);
+
+const summaryOf = (plenary, summaries) => summaries.find(({ date, title }) => date === plenary.date && title === plenary.billTitle);
+
+/**
+ * 관련 회의마다 이 사이트의 안건 논의 주소(path)를 붙인다. 모르면 붙이지 않고, 화면은 원문 주소를 쓴다.
+ * @param {Object[]} meetings bills.js meetingsFor() 결과
+ * @param {Object} anchors minutesAnchors.json
+ */
+export const withPaths = (meetings, anchors) => meetings.map((meeting) => {
+  const path = pathTo(anchors.agenda[minutesIdOf(meeting.url)]?.[meeting.billTitle]);
+  return path ? { ...meeting, path } : meeting;
+});
+
+/** 요약이 근거로 삼은 그 회의의 인용문들. 회의록 화면에서 강조할 때만 쓴다. */
+export function quotesIn(meetings, summaries, meetingId) {
+  const summary = meetings.length > 0 && summaryOf(meetings.at(-1), summaries);
+  return summary ? evidenceOf(summary).filter(({ hfile }) => hfile === meetingId).map(({ quote }) => quote) : [];
+}
+
 /**
  * 연결된 관련 회의의 본회의 안건(날짜와 안건명)에 맞는 요약을 준다.
  * 근거 회의가 관련 회의에 없으면 출처를 보여줄 수 없으므로 요약 전체를 내보내지 않는다.
  * 검수용 자료(quote, reviewNote)는 뺀다.
  * @param {Object[]} meetings bills.js meetingsFor() 결과. 마지막이 본회의다.
  * @param {Object[]} summaries why.json
+ * @param {Object} [anchors] minutesAnchors.json. 출처의 paths는 근거 발언마다의 이 사이트 주소이고, 모르면 빈 목록이다
  * @returns {{ reasonFound: boolean, isDraft?: true, proposal: Object[], review: Object[] }|null} isDraft는 임시회의록을 근거로 쓴 요약
  */
-export function whyFor(meetings, summaries) {
+export function whyFor(meetings, summaries, anchors = NO_ANCHORS) {
   const plenary = meetings.at(-1);
-  const summary = plenary && summaries.find(({ date, title }) => date === plenary.date && title === plenary.billTitle);
+  const summary = plenary && summaryOf(plenary, summaries);
   if (!summary) return null;
   const meetingOf = ({ hfile }) => meetings.find(({ url }) => minutesIdOf(url) === hfile);
   if ([...summary.proposal, ...summary.review].some(({ evidence }) => evidence.length === 0 || !evidence.every(meetingOf))) return null;
 
+  const paths = new Map(evidenceOf(summary).map((row, i) => [row, pathTo(anchors.quotes[whyKey(summary)]?.[i])]));
   const toLine = ({ text, evidence }) => {
-    const sources = new Map(evidence.map((row) => {
+    const sources = new Map();
+    for (const row of evidence) {
       const { meeting, date, url } = meetingOf(row);
-      return [`${row.hfile} ${row.speaker}`, { speaker: row.speaker, meeting, date, url }];
-    }));
+      const key = `${row.hfile} ${row.speaker}`;
+      if (!sources.has(key)) sources.set(key, { speaker: row.speaker, meeting, date, url, paths: [] });
+      const known = sources.get(key).paths;
+      const path = paths.get(row);
+      if (path && !known.includes(path)) known.push(path);
+    }
     return { text, sources: [...sources.values()] };
   };
   return {

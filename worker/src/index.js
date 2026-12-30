@@ -2,9 +2,10 @@ import { getAgentByName } from 'agents';
 import { CouncilAgent } from './councilAgent.js';
 import { detailCache, listCache, minutesCache, searchCache, sitemapCache } from './cache.js';
 import { renderAboutPage } from './guide.js';
+import { respondGoneDraft } from './goneDrafts.js';
 import { renderHomePage } from './home.js';
 import { renderNotFoundPage } from './layout.js';
-import { getDoc, getMeeting, listMeetings, loadMeetings, minutesSkipReason, toTerms, KINDS } from './minutesSearch.js';
+import { getDoc, getMeeting, getTalk, listMeetings, loadMeetings, minutesSkipReason, toTerms, KINDS } from './minutesSearch.js';
 import { billMeetingsFor } from './minutesLinks.js';
 import { renderDocPage, renderDocPanel, renderMeetingPage, renderMeetingPanel, renderMinutesListPage, renderMinutesSearchPage, renderMinutesUnavailablePage } from './minutesPage.js';
 import ogImage from './ogImage.js';
@@ -101,29 +102,32 @@ function toMinutesApi(result, region) {
  *  /minutes?region=전북|전주|완주&page=               회의 목록
  *  /minutes?q=검색어&region=&kind=agenda|speaker|speech&page=  검색
  *  /minutes/<회의 id>, /minutes/<회의 id>-<번호>        회의의 안건 목록, 안건이나 발언 하나 (?panel=1이면 카드 안에 펼칠 내용)
+ *  안건 화면의 #talk은 논의 구역, #s<번호>는 그 발언(발언 주소와 같은 번호)이다.
  */
 async function handleMinutes(url, env) {
   const html = (body, maxAge = 300) => new Response(body, { headers: { ...htmlType, ...panelHeaders(url), ...cacheControl(maxAge) } });
   const q = parseQuery(url.searchParams.get('q'));
   const terms = q.error ? [] : toTerms(q.tokens);
   const isPanel = url.searchParams.has('panel');
+  const isReplaced = !isPanel && url.searchParams.has('replaced'); // 없어진 임시회의록 주소에서 옮겨 왔다 (goneDrafts.js)
 
   const [, id, n] = /^\/minutes(?:\/(\w+?)(?:-(\d{1,6}))?)?\/?$/.exec(url.pathname);
   if (id && n === undefined) {
     const found = await getMeeting(env.ASSETS, id);
-    return found && html((isPanel ? renderMeetingPanel : renderMeetingPage)(found));
+    return found ? html((isPanel ? renderMeetingPanel : renderMeetingPage)(found, { isReplaced })) : respondGoneDraft(url, env.ASSETS, id);
   }
   if (id) {
     const doc = await getDoc(env.ASSETS, id, Number(n));
-    if (!doc) return null;
+    if (!doc) return respondGoneDraft(url, env.ASSETS, id, n);
     const links = billMeetingsFor(doc);
+    const talk = doc.isAgenda && !isPanel ? await getTalk(env.ASSETS, doc) : null;
     let ordinance = null;
     if (links) {
       // 조례 기록을 못 읽어도 회의록은 보여준다.
       ordinance = await (async () => (await getAgent(env)).findOrdinanceForBill(links.plenary))()
         .catch((error) => { console.error('[Minutes] 조례 연결 실패:', error.message); return null; });
     }
-    return html((isPanel ? renderDocPanel : renderDocPage)(doc, { terms, query: q.error ? '' : q.text, links, ordinance }));
+    return html((isPanel ? renderDocPanel : renderDocPage)(doc, { terms, query: q.error ? '' : q.text, links, ordinance, talk, isReplaced }));
   }
 
   const wanted = url.searchParams.get('region');
