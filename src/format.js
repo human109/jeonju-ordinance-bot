@@ -39,6 +39,33 @@ export function redactOc(text, oc) {
 }
 
 /**
+ * 사용자에게 보여줄 조문 번호. 법제처의 조문번호는 앞 네 자리가 조, 뒤 두 자리가 가지번호다 (000602 → 제6조의2).
+ * @param {string} no
+ * @returns {string} 여섯 자리가 아니면 받은 번호를 그대로 쓴다
+ */
+export function articleLabel(no) {
+  const match = /^(\d{4})(\d{2})$/.exec(no);
+  if (!match) return `제${no}조`;
+  const [article, branch] = [Number(match[1]), Number(match[2])];
+  return `제${article}조${branch ? `의${branch}` : ''}`;
+}
+
+/** 사용자에게 보여줄 날짜 (20260701 → 2026-07-01). 여덟 자리 숫자가 아니면 그대로 준다. */
+export const formatDate = (date) => (date ?? '').replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
+
+/** 예전에 저장한 미리보기는 표시 중간에서 잘려 있을 수 있다. 열린 표시는 닫고, 반만 남은 기호는 뺀다. */
+function closeMarkers(preview) {
+  if (!preview.endsWith('…')) return preview;
+  const body = preview.slice(0, -1);
+  const at = Math.max(body.lastIndexOf('{+'), body.lastIndexOf('[-'));
+  const sign = body[at + 1];
+  const close = sign === '+' ? '+}' : '-]';
+  if (at < 0 || body.includes(close, at + 2)) return `${body.replace(/[{[]$/, '')}…`;
+  const inner = body.endsWith(sign) ? body.slice(at + 2, -1) : body.slice(at + 2);
+  return `${body.slice(0, at)}${inner && `${body.slice(at, at + 2)}${inner}${close}`}…`;
+}
+
+/**
  * Convert an articleDiff preview string (using {+added+} / [-removed-] markers)
  * into Telegram-safe HTML, escaping the surrounding text while rendering the
  * markers as <b>/<s> tags.
@@ -47,7 +74,8 @@ export function redactOc(text, oc) {
  */
 export function formatArticlePreviewHtml(preview) {
   if (!preview) return '';
-  const markerRegex = /\{\+(.*?)\+\}|\[-(.*?)-\]/g;
+  preview = closeMarkers(preview);
+  const markerRegex = /\{\+([^]*?)\+\}|\[-([^]*?)-\]/g;
   let result = '';
   let lastIndex = 0;
   let match;
@@ -76,9 +104,9 @@ export function formatArticleChangesSummary(changes) {
   const lines = shown.map((c) => {
     const titlePart = c.title ? ` ${escapeHtml(c.title)}` : '';
     if (c.type === '개정') {
-      return `• 제${escapeHtml(c.no)}조${titlePart} [개정]: ${formatArticlePreviewHtml(c.preview)}`;
+      return `• ${escapeHtml(articleLabel(c.no))}${titlePart} [개정]: ${formatArticlePreviewHtml(c.preview)}`;
     }
-    return `• 제${escapeHtml(c.no)}조${titlePart} [${c.type}]`;
+    return `• ${escapeHtml(articleLabel(c.no))}${titlePart} [${c.type}]`;
   });
 
   let block = `📝 <b>변경된 조문 (${changes.length}건)</b>\n${lines.join('\n')}`;

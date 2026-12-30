@@ -3,30 +3,24 @@
 // 완주군의회 회의록 서버(council.wanju.go.kr:8081)는 수집 환경에서 접속되지 않아, 같은 회의록을 공개하는
 // 국회도서관 지방의정포털(CLIK, clik.nanet.go.kr)에서 받는다. 의회가 CLIK에 등록하기 전인 최근 회기는 목록에 없다.
 // 이미 받은 문서(파일명 끝 _<DOCID>.md)는 건너뛰고 기존 파일은 덮어쓰지 않는다. 진행 상황은 minutes/수집현황.md.
-import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MINUTES, createGet, parseSessions, recordStatus } from './minutesCommon.mjs';
+import { MINUTES, collectMeetings, createGet, line, parseSessions, recordStatus, weekdayOf } from './minutesCommon.mjs';
 
 const BASE = 'https://clik.nanet.go.kr';
-const WANJU = '063009'; // CLIK 의회 코드
-const WEEKDAYS = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
-
-// 원본에는 세미콜론이 빠진 &middot도 나온다.
-const ENTITIES = { nbsp: ' ', middot: '·', hellip: '…', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', rarr: '→', sim: '∼', lt: '<', gt: '>', quot: '"', apos: "'" };
-const decode = (s) => s
-  .replace(/&(nbsp|middot|hellip|[lr][sd]quo|rarr|sim|lt|gt|quot|apos);?/g, (_, name) => ENTITIES[name]).replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, '&');
-/** 태그를 떼고 한 줄로 만든다. */
-const line = (s) => decode(s.replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim();
+/** CLIK의 의회 코드와 이름. region은 회의록 머리말에 적는 값이고, 전주시 회의록에는 적지 않는다. */
+const WANJU = { code: '063009', name: '완주군의회', region: '완주군' };
+export const JEONJU = { code: '063013', name: '전주시의회' };
+export const viewerUrl = ({ id }) => `${BASE}/minutes/viewer.do?collection=minutes&DOCID=${id}`;
 
 // ---- 1. 회의 목록 ----
 /** 검색 결과 한 쪽. 같은 결과가 페이지 안에 여러 번 실려 있어 문서번호로 중복을 없앤다. */
-export function parseList(html) {
+export function parseList(html, council = WANJU) {
   const total = Number(/id="totCnt" value="(\d+)"/.exec(html)?.[1]);
   const meetings = new Map();
-  for (const [, daesu, session, cha, committee, date, id] of html.matchAll(
-    /지방의회 회의록┼[^┼"]*완주군의회 제(\d+)대 (\d+)회 제(\d*)차 ([^┼"]*)┼[^┼"]*┼(\d{4}-\d{2}-\d{2})┼[^┼"]*┼(CLIK\w+)┼/g,
-  )) {
+  for (const [, daesu, session, cha, committee, date, id] of html.matchAll(new RegExp(
+    String.raw`지방의회 회의록┼[^┼"]*${council.name} 제(\d+)대 (\d+)회 제(\d*)차 ([^┼"]*)┼[^┼"]*┼(\d{4}-\d{2}-\d{2})┼[^┼"]*┼(CLIK\w+)┼`, 'g',
+  ))) {
     // 확정 전 회의록은 회의명 뒤에 "\\n[임시]"가 붙어 있다.
     const provisional = committee.includes('[임시');
     meetings.set(id, {
@@ -37,23 +31,25 @@ export function parseList(html) {
   return { total, meetings: [...meetings.values()] };
 }
 
-/** 최신순 목록을 minDaesu보다 오래된 회의가 나올 때까지 넘긴다. */
-export async function fetchMeetings({ minDaesu, get }) {
+/** 최신순 목록을 minDaesu나 since(날짜)보다 오래된 회의가 나올 때까지 넘긴다. */
+export async function fetchMeetings({ minDaesu = 0, since = '', get, council = WANJU }) {
+  const isWanted = (m) => m.daesu >= minDaesu && m.date >= since;
   const found = new Map();
   for (let page = 1; ; page++) {
     const query = new URLSearchParams({
       searchGubun: 'pi', searchSelect: 'Y', collection: 'minutes', page, pageIndex: page, sort: 'MTG_DE/DESC', pageSize: 10,
-      piSearch: `PQ@@MULTI_RASMBLY_ID@@${WANJU}`,
+      piSearch: `PQ@@MULTI_RASMBLY_ID@@${council.code}`,
     });
-    const { total, meetings } = parseList(await get(`${BASE}/potal/search/searchList.do?${query}`));
+    const { total, meetings } = parseList(await get(`${BASE}/potal/search/searchList.do?${query}`), council);
     if (!(total > 0) || meetings.length === 0) throw new Error(`회의 목록 ${page}쪽을 읽지 못함`);
-    for (const m of meetings) if (m.daesu >= minDaesu) found.set(m.id, m);
-    if (meetings.some((m) => m.daesu < minDaesu) || page * 10 >= total) return [...found.values()];
+    for (const m of meetings) if (isWanted(m)) found.set(m.id, m);
+    if (meetings.some((m) => !isWanted(m)) || page * 10 >= total) return [...found.values()];
   }
 }
 
 // ---- 2. 본문 -> Markdown ----
-const textOf = (html, id) => line(new RegExp(`id='${id}'>([^]*?)</`).exec(html)?.[1] ?? '');
+// 전주시의회 사이트는 같은 마크업의 class에 줄 번호(lineNo-12)를 덧붙인다.
+const textOf = (html, id) => line(new RegExp(`id='${id}'[^>]*>([^]*?)</`).exec(html)?.[1] ?? '');
 
 /** 의사일정, 부의된 안건 목록. 첫 줄이 제목이다. */
 function agendaSection(html, id) {
@@ -66,9 +62,9 @@ function agendaSection(html, id) {
 function bodyToMarkdown(html) {
   const text = html
     .replace(/<a href='#' class='go-to-top'[^]*?<\/a>/g, '')
-    .replace(/<strong class='item-in-contents'[^>]*>([^]*?)<\/strong>/g, (_, t) => `\n### ${line(t)}\n`)
+    .replace(/<strong class='item-in-contents[^>]*>([^]*?)<\/strong>/g, (_, t) => `\n### ${line(t)}\n`)
     .replace(/<strong>(\s*○[^]*?)<\/strong>/g, (_, t) => `\n**${line(t)}**\n`)
-    .replace(/<p class='taged-line tag-R'>([^]*?)<\/p>/g, (_, t) => `\n*${line(t)}*\n`)
+    .replace(/<p class='taged-line tag-R\b[^>]*>([^]*?)<\/p>/g, (_, t) => `\n*${line(t)}*\n`)
     .replace(/<\/t[dh]>\s*<t[dh][^>]*>/g, ' | ')
     .replace(/<hr\s*\/?>/g, '\n---\n')
     .replace(/<br\s*\/?>|<\/(?:p|div|tr|table|li)>/g, '\n');
@@ -83,7 +79,9 @@ function footerToMarkdown(html) {
     const group = groups.at(-1);
     if (!group) continue;
     const members = [...inner.matchAll(/<span class='attend-member'>([^]*?)<\/span>/g)].map((m) => line(m[1])).filter(Boolean);
-    if (members.length === 0) group.items.push(line(inner));
+    const cells = [...inner.matchAll(/<span class='(?:attend|signature)-split'>([^]*?)<\/span>/g)].map((m) => line(m[1]));
+    const isPair = cells.length === 2 && cells.every((cell) => cell && !cell.includes(':')); // 직함과 이름을 두 칸에 나눠 적은 것
+    if (members.length === 0) group.items.push(isPair ? cells.join(': ') : line(inner));
     for (const member of members) (member.includes(':') ? group.items : group.names).push(member);
   }
   return groups.map(({ title, names, items }) => [
@@ -91,9 +89,10 @@ function footerToMarkdown(html) {
   ].filter(Boolean).join('\n\n')).join('\n\n');
 }
 
-export function renderMarkdown(source, meeting) {
+/** 전주시의회 사이트의 임시회의록도 같은 뷰어라 이것으로 읽는다. 그때는 sourceUrl과 source(출처 이름)를 준다. */
+export function renderMarkdown(rawHtml, meeting, { region, sourceUrl = viewerUrl, source = '국회도서관 지방의정포털(CLIK)' } = WANJU) {
   // 회의록은 원래 한 줄짜리 HTML이고, 긴 문서에는 태그나 낱말 한가운데에 뜻 없는 줄바꿈이 끼어 있다.
-  const html = source.replace(/\r?\n/g, '');
+  const html = rawHtml.replace(/\r?\n/g, '');
   const start = html.indexOf("<div id='minutes-body'>");
   if (start < 0) throw new Error('회의록 본문이 없는 응답');
   const popup = html.slice(start).search(/<!-- 레이어|<div class="pop_profile"/);
@@ -107,48 +106,29 @@ export function renderMarkdown(source, meeting) {
   const docType = textOf(html, 'minutes-title-line');
   const agenda = [agendaSection(html, 'agenda-block'), agendaSection(html, 'item-block')].filter(Boolean);
   const front = [
-    '---', 'region: 완주군', `daesu: ${meeting.daesu}`, `session: ${meeting.session}`, `committee: ${committee}`, `cha: ${cha}`,
-    `date: ${meeting.date}`, `weekday: ${WEEKDAYS[new Date(`${meeting.date}T00:00:00Z`).getUTCDay()]}`, `docType: ${docType}`,
+    '---', ...(region ? [`region: ${region}`] : []),`daesu: ${meeting.daesu}`, `session: ${meeting.session}`, `committee: ${committee}`, `cha: ${cha}`,
+    `date: ${meeting.date}`, `weekday: ${weekdayOf(meeting.date)}`, `docType: ${docType}`,
     `office: ${textOf(html, 'office-line')}`, `docId: ${meeting.id}`,
-    `sourceUrl: ${BASE}/minutes/viewer.do?collection=minutes&DOCID=${meeting.id}`, 'source: 국회도서관 지방의정포털(CLIK)',
+    `sourceUrl: ${sourceUrl(meeting)}`, `source: ${source}`,
     ...(meeting.provisional ? ['status: 임시회의록'] : []),
     `scrapedAt: ${new Date().toISOString()}`, '---',
   ].join('\n');
   const value = (id) => textOf(html, id).replace(/^[^:]*:\s*/, '');
   const text = [
-    front, `# ${/class='session-line'>([^]*?)<\//.exec(html) ? line(/class='session-line'>([^]*?)<\//.exec(html)[1]) : ''} ${docType}${cha ? ` (${cha})` : ''}`,
+    front, `# ${line(/class='session-line[^>]*>([^]*?)<\//.exec(html)?.[1] ?? '')} ${docType}${cha ? ` (${cha})` : ''}`,
     `**일시**: ${value('date-line')}  \n**장소**: ${value('place-line')}`, ...agenda, '---', content, footerToMarkdown(footer),
   ].filter(Boolean).join('\n\n');
-  return { text: `${text}\n`, committee, cha };
+  return { text: `${text}\n`, committee, cha, hasTable: /<(table|img)\b/.test(body) };
 }
 
 // ---- 3. 수집 ----
-const safe = (s) => s.replace(/[\\/:*?"<>|\s]+/g, '');
-
 /** 한 회기의 회의 중 아직 없는 것만 받는다. */
 export async function collectSession({ meetings, get, root = MINUTES }) {
   const [{ daesu, session }] = meetings;
-  const dir = path.join(root, '완주군', `제${daesu}대`, `제${session}회`);
-  fs.mkdirSync(dir, { recursive: true });
-  const existing = new Set(fs.readdirSync(dir).map((name) => /_(CLIK\w+)\.md$/.exec(name)?.[1]));
-  const failures = [];
-  let saved = 0;
-  for (const meeting of meetings) {
-    if (existing.has(meeting.id)) { saved++; continue; }
-    try {
-      const html = await get(`${BASE}/minutes/viewer.do?collection=minutes&DOCID=${meeting.id}`);
-      const { text, committee, cha } = renderMarkdown(html, meeting);
-      const name = `${[safe(committee), cha, meeting.date, meeting.id].filter(Boolean).join('_')}.md`;
-      fs.writeFileSync(path.join(dir, name), text, { flag: 'wx' });
-      saved++;
-      console.error(`  + ${name} (${text.length}자)`);
-      if (/<(table|img)\b/.test(html.slice(html.indexOf("<div id='minutes-body'>")).split('minutes-footer')[0])) console.error(`  ! 본문에 표나 그림이 있음: ${name}`);
-    } catch (error) {
-      failures.push({ id: meeting.id, label: `${meeting.committee} ${meeting.cha}`.trim(), error: error.message });
-      console.error(`  x ${meeting.id} ${meeting.committee} ${meeting.cha}: ${error.message}`);
-    }
-  }
-  return { daesu, found: meetings.length, saved, failures };
+  return collectMeetings({
+    dir: path.join(root, '완주군', `제${daesu}대`, `제${session}회`), meetings, get, urlOf: viewerUrl,
+    render: (html, meeting) => renderMarkdown(html, meeting),
+  });
 }
 
 async function main() {

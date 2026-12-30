@@ -18,6 +18,7 @@ class El {
   get url() { return new URL(this.attrs.href, 'https://worker.test/recent'); }
   get href() { return this.url.href; }
   get pathname() { return this.url.pathname; }
+  get search() { return this.url.search; }
   get hash() { return this.url.hash; }
   get textContent() { return this.children.map((child) => (typeof child === 'string' ? child : child.textContent)).join(''); }
   set textContent(text) { this.children = text === '' ? [] : [String(text)]; }
@@ -54,20 +55,20 @@ class El {
 
 function parseInto(root, html) {
   let node = root;
-  const token = /<!doctype[^>]*>|<(script|style)>([^]*?)<\/\1>|<\/([a-z0-9]+)>|<([a-z0-9]+)((?:\s+[\w-]+(?:="[^"]*")?)*)\s*>|([^<]+)/gy;
+  const token = /<!doctype[^>]*>|<(script|style)( type="application\/ld\+json")?>([^]*?)<\/\1>|<\/([a-z0-9]+)>|<([a-z0-9]+)((?:\s+[\w-]+(?:="[^"]*")?)*)\s*(\/?)>|([^<]+)/gy;
   while (token.lastIndex < html.length) {
     const at = token.lastIndex;
     const m = token.exec(html);
     if (!m) throw new Error(`HTML을 읽지 못함: ${html.slice(at, at + 80)}`);
-    const [, raw, code, close, open, attrs, text] = m;
-    if (raw) node.appendChild(new El(raw)).children.push(code);
+    const [, raw, isData, code, close, open, attrs, selfClosing, text] = m;
+    if (raw) node.appendChild(new El(raw, isData ? { type: 'application/ld+json' } : {})).children.push(code);
     else if (close) {
       if (node.tag !== close) throw new Error(`닫는 태그가 맞지 않음: <${node.tag}> … </${close}>`);
       node = node.parent;
     } else if (open) {
       const found = [...attrs.matchAll(/([\w-]+)(?:="([^"]*)")?/g)].map(([, name, value = '']) => [name, decode(value)]);
       const child = node.appendChild(new El(open, Object.fromEntries(found)));
-      if (!VOID.has(open)) node = child;
+      if (!VOID.has(open) && !selfClosing) node = child;
     } else if (text) node.children.push(decode(text));
   }
   if (node !== root) throw new Error(`닫지 않은 태그: <${node.tag}>`);
@@ -82,7 +83,7 @@ function parseInto(root, html) {
 export function openPage(html, fetch, globals = {}) {
   const document = new El('#document');
   parseInto(document, html);
-  const listeners = { click: [], keydown: [] };
+  const listeners = { click: [], keydown: [], pointermove: [] };
   const dispatch = (type, target, init) => {
     let prevented = false;
     const event = { target, button: 0, ...init, preventDefault() { prevented = true; } };
@@ -94,7 +95,8 @@ export function openPage(html, fetch, globals = {}) {
   document.getElementById = (id) => document.querySelectorAll('[id]').find((el) => el.id === id) ?? null;
   document.addEventListener = (type, listener) => { listeners[type].push(listener); };
   for (const script of document.querySelectorAll('script')) {
-    vm.runInNewContext(script.textContent, { document, fetch, AbortController, setTimeout, clearTimeout, navigator: {}, ...globals });
+    if (script.getAttribute('type')) continue; // JSON-LD는 자료라 실행하지 않는다
+    vm.runInNewContext(script.textContent, { document, fetch, AbortController, setTimeout, clearTimeout, navigator: {}, location: { hash: '' }, addEventListener() {}, ...globals });
   }
   return {
     document,

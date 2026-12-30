@@ -6,25 +6,31 @@ SQLite에 모든 상태를 저장하고, 크론 트리거가 매시 모니터링
 
 ## 구조
 
-- `src/index.js` — Worker 진입점. HTTP 라우팅(`/`, `/recent`, `/search`, `/api/*`, `/status`, `/telegram`, `/admin/*`) + 크론 `scheduled` 핸들러.
+- `src/index.js` — Worker 진입점. HTTP 라우팅(`/`, `/recent`, `/search`, `/minutes`, `/api/*`, `/status`, `/telegram`, `/admin/*`) + 크론 `scheduled` 핸들러.
 - `src/councilAgent.js` — 에이전트 본체. `monitor()`(조례 변경 감지·알림), `handleTelegramUpdate()`
   (`/search`·`/subscribe`·`/unsubscribe`·`/member`(`/의원`) 명령), `importLegacyState()`(기존 JSON
   상태 이관), `getStatus()`.
 - `src/monitorCore.js`, `src/articleDiff.js`, `src/format.js`, `src/subscriptions.js` — 로컬판과 내용이 같은 공용 모듈(함께 수정할 것).
 - `src/sqlStore.js` — `monitorCore.js`용 SQLite 저장소.
-- `src/recent.js` — 최근 변경된 조례 페이지(`/recent`)와 상세(`/recent/:id`)의 항목별 기록 병합, HTML. 색·글꼴은 `src/guide.js`와 공유.
-- `src/expand.js` — `/recent`, `/search` 카드를 페이지 이동 없이 펼치고 🔗로 상세 주소를 복사하는 브라우저 스크립트 (`ARCHITECTURE.md` 2.10).
+- `src/recent.js` — 최근 변경된 조례 페이지(`/recent`)와 상세(`/recent/:id`)의 항목별 기록 병합, HTML.
+- `src/layout.js` — 모든 페이지의 공통 틀: 색·글꼴, 상단 메뉴, 검색창, 지연 안내 문구, 404 페이지. `src/home.js`는 메인(`/`), `src/guide.js`는 소개 페이지(`/about`) (`ARCHITECTURE.md` 2.15).
+- `src/articleText.js` — 조문 전문의 항·호·목 줄바꿈과 바뀐 말 강조(보여줄 때만 적용, 저장된 본문은 그대로).
+- `src/seo.js` / `src/describe.js` — 검색엔진용 머리말·구조화 데이터·robots.txt·sitemap.xml·llms.txt와 문장형 요약 (`ARCHITECTURE.md` 2.13). 정식 주소는 `src/config.js`의 `SITE_URL`.
+- `src/config.js` — 감시 목록과 `TELEGRAM_BOT_NAME`. 봇 이름(@ 없이)을 넣으면 소개와 최근 변경에 "텔레그램으로 알림 받기" 버튼이 나오고, 비어 있으면 숨긴다.
+- `src/expand.js` — `/recent`, `/search`, `/minutes` 카드를 페이지 이동 없이 펼치고 🔗로 상세 주소를 복사하는 브라우저 스크립트 (`ARCHITECTURE.md` 2.10).
 - `src/regions.js` — `/recent`에 보여줄 지역과 기관명 매핑(화면 전용, 알림 설정과 별개).
-- `src/cache.js` — `/recent`, `/search` 계열의 5분 메모리 캐시.
-- `src/search.js` / `src/searchPage.js` — 저장된 조례명 검색(웹·API·봇 공용)과 `/search` 페이지 (`ARCHITECTURE.md` 2.9).
-- `src/searchTerms.json` — 생활어 사전(예: 유기견 → 동물보호·유기동물). 낱말을 더하면 `test_search.js`가 형식을 검사한다.
-- `src/bills.json` / `src/bills.js` — 전주시의회 회의록의 조례 안건 정보와, 공포된 조례에 관련 회의를 잇는 규칙
+- `src/cache.js` — `/recent`, `/search`, `/minutes` 계열의 5분 메모리 캐시.
+- `src/search.js` / `src/searchPage.js` / `src/searchNav.js` — 저장된 조례명 검색(웹·API·봇 공용), 조례와 회의록을 함께 보여주는 `/search` 페이지, 종류 탭과 주소 (`ARCHITECTURE.md` 2.9, 2.14).
+- `src/minutesSearch.js` / `src/minutesPage.js` / `src/minutesLinks.js` / `src/minutesText.js` — 회의록 탭(`/minutes`)의 목록·검색, 화면, 조례 연결, 색인 글자 규칙
+  (`ARCHITECTURE.md` 2.12). 자료(`assets/minutes-data/`, 약 360MB)는 커밋하지 않고 `wrangler deploy`와 `wrangler dev`가 직전에 `../minutes/`에서 만든다(약 30초).
+- `src/searchTerms.json` — 생활어 사전(예: 유기견 → 동물보호·유기동물). 낱말을 더하면 `test_search.js`와 `test_unified_search.js`가 형식과 소음을 검사한다.
+- `src/bills.json` / `src/bills.js` — 전주시의회·완주군의회 회의록의 조례 안건 정보와, 공포된 조례에 관련 회의를 잇는 규칙
   (`ARCHITECTURE.md` 2.6). JSON은 저장소 루트에서 `node scripts/extractBills.mjs`로 만든다.
-- `src/why.json` / `src/why.js` — 회의록을 근거로 미리 써 둔 "왜 바뀌었나" 요약과 표시 규칙 (`ARCHITECTURE.md` 2.7).
+- `src/why.json` / `src/why.js` — 회의록을 근거로 미리 써 둔 "왜 만들어졌나·바뀌었나" 요약과 표시 규칙 (`ARCHITECTURE.md` 2.7).
   Worker는 LLM을 부르지 않는다. 고친 뒤에는 저장소 루트에서 `node scripts/reviewWhy.mjs`를 실행한다.
 - `src/lawApi.js`, `src/telegram.js` — 레거시 소스의 이식 (axios → fetch 외 로직 동일. 실시간 검색 함수는 없다).
-- `src/config.js` — watchList (레거시 `config.json`과 동일 필드). 전북·전주·경남·창원·완주. 경남·창원·완주는 `optIn`이라
-  기본 수신자에게 가지 않고 `/subscribe 창원`처럼 직접 구독한 사람에게만 간다. 전북·경남은 `orgName`으로 도 자체 조례만 다룬다.
+- `src/config.js` — watchList (레거시 `config.json`과 동일 필드). 전북·전주·완주. 완주는 `optIn`이라
+  기본 수신자에게 가지 않고 `/subscribe 완주`처럼 직접 구독한 사람에게만 간다. 전북은 `orgName`으로 도 자체 조례만 다룬다.
 - `src/members.json` / `src/members.js` — 전주시의회 의원 36명 프로필(정당·선거구·소속위원회 등) +
   이름/지역구 검색 헬퍼. `scripts/scrapeMembers.mjs`로 로컬 생성(아래 참고).
 - `src/speeches.json` / `src/speeches.js` — 의원별 최근 5분자유발언 목록(최대 5건, 최신순) + 조회
@@ -96,10 +102,9 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 
 자동 테스트는 모두 가짜 API로 돌았다. 아래는 실제 환경에서 확인해야 한다.
 
-1. **지역 코드**: 법제처 API에서 `org=6480000`과 `org=6480000&sborg=5670000`이 각각 경상남도·창원시 조례를
-   반환하는지, `totalCnt`가 상식적인 수인지 확인한다. 코드가 틀려 0건이 와도 오류 없이 기준선이 완료된다.
-   전주(`sborg=4641000`)와 완주(`sborg=4721000`)는 아래 "시군 코드 확인"을 따른다. 결과가 이상한 시군은 조례명 검색
-   (`sborg` 대신 `query: '창원시'`)으로 바꾼다. 이름에 시군 이름이 없는 조례는 놓치지만 알림이 끊기지는 않는다.
+1. **지역 코드**: 법제처 API에서 `org=6540000`이 전북 조례를 반환하는지, `totalCnt`가 상식적인 수인지 확인한다.
+   코드가 틀려 0건이 와도 오류 없이 기준선이 완료된다. 전주(`sborg=4641000`)와 완주(`sborg=4721000`)는 아래 "시군 코드 확인"을 따른다. 결과가 이상한 시군은 조례명 검색
+   (`sborg` 대신 `query: '완주군'`)으로 바꾼다. 이름에 시군 이름이 없는 조례는 놓치지만 알림이 끊기지는 않는다.
 2. **리다이렉트**: `https://www.law.go.kr/DRF/...`가 다른 주소로 리다이렉트되는지 확인한다. Cloudflare는
    리다이렉트도 외부 요청으로 세지만 예산 집계에는 잡히지 않는다. 리다이렉트된다면 최종 주소를 직접 호출하도록
    고치거나 `MAX_EXTERNAL_REQUESTS`를 20 정도로 낮춘다.
@@ -108,7 +113,8 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
    `LIST_MAX_PAGES`를 3 정도로 낮춘다.
 
 배포 후에는 `GET /status`에서 `scan`(항목별 진행 페이지), `baselines`(완료 시각), `lastRun.requests`(사용한 요청 수)를
-보고, 기준선이 끝나면 `trackedOrdinances`가 다섯 항목의 `totalCnt` 합과 비슷한지 확인한다.
+보고, 기준선이 끝나면 `trackedOrdinances`가 세 항목의 `totalCnt` 합과 비슷한지 확인한다.
+이 값과 `subscriptions`는 저장된 행을 모두 세므로, 감시 목록에서 뺀 항목(`ARCHITECTURE.md` 2.16)의 기록이 남아 있으면 그만큼 크다.
 
 **시군 코드 확인** (전주 `4641000`, 완주 `4721000`은 법제처 API로 확인하지 않은 값이다). 코드가 틀리면 전주 알림이 오류 없이 끊기므로
 배포 직후 `POST /admin/run-monitor`를 한 번 실행하고 본다:
@@ -150,11 +156,11 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 카드 펼치기는 배포 후 휴대폰에서 이렇게 확인한다:
 
 1. `/recent`에서 조례명을 눌러 주소가 바뀌지 않고 카드 안에 상세가 펼쳐지는지, 다시 누르거나 맨 아래 "접기"를 누르면 접히는지 본다.
-   "왜 바뀌었나"·"관련 회의" 표시는 펼치면서 그 구역으로 가야 한다.
+   "왜 만들어졌나"(제정)·"왜 바뀌었나"(개정)·"왜 폐지됐나"(폐지)·"관련 회의" 표시는 펼치면서 그 구역으로 가야 한다.
 2. 🔗를 누르면 이동하지 않고 "링크 복사됨"이 잠깐 보이는지, 붙여 넣은 주소(`https://…/recent/<id>`)를 새 탭에서 열면 같은 내용이
    나오는지 본다. 텔레그램·카카오톡 안의 브라우저에서도 눌러 보고, 복사가 안 되면 카드에 주소가 나와야 한다.
-3. `/search?q=주차장`에서 변경 이력이 있는 결과는 상세가, 없는 결과는 기본 정보만 펼쳐지는지, 두 카드의 모양이 `/recent`와 같고 📄가 카드마다 하나인지 본다.
-   📄를 누르면 카드가 펼쳐지지 않고 국가법령정보센터 원문이 새 탭으로 열려야 하고, PC에서 마우스를 올리면 "원문 보기"가 보여야 한다.
+3. `/search?q=주차장`에서 변경 이력이 있는 결과는 상세가, 없는 결과는 "기록된 변경 이력 없음"이 적혀 있고 조례명이 원문을 새 탭으로 여는지, 📄가 카드마다 하나인지 본다.
+   📄를 누르면 카드가 펼쳐지지 않고 국가법령정보센터 원문이 새 탭으로 열려야 한다.
 4. 목록을 연 뒤 비행기 모드로 아직 펼치지 않은 카드를 눌러 실패 안내와 상세 페이지 링크가 나오는지 본다.
 5. 브라우저의 JavaScript를 끄고 조례명과 🔗를 누르면 상세 페이지로 이동하는지 본다.
 
@@ -164,10 +170,17 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
    같아지면 끝이다. 걸리는 시간은 `scan`의 항목별 `(totalPages - 1) ÷ 5`시간 중 가장 긴 것이 기준이다. `pendingAlerts`가 100건 이상인
    항목은 대기열이 줄 때까지 멈춘다.
 2. `/search?q=유기견`에 전주시 동물 관련 조례와 가축사육 제한 조례가 나오는지 본다. 제목이 덜 채워졌으면 띄어쓰기 없이 보인다.
-3. 봇에서 `/search 유기견`을 보내 구독 지역이 먼저 나오고 "웹에서 전체 보기" 링크가 열리는지 본다.
+   아래에 유기견 발언이 함께 나오고, 조례·회의록 탭과 지역 필터가 검색어를 유지하는지도 본다.
+3. 봇에서 `/search 유기견`을 보내 구독 지역 조례가 먼저 나오고, 회의록 발언과 "웹에서 조례와 회의록 모두 보기" 링크가 열리는지 본다.
 4. `npx wrangler tail`의 `[Search]` 줄에 건수만 있는지 본다.
 5. 배포 직후 하루는 대시보드에서 Durable Objects 행 쓰기가 Free 한도 안인지 본다. 인덱스를 만들 때 `trackedOrdinances`만큼, 제목을
-   채울 때 다섯 지역 조례 1건당 5행 안팎(추정)을 한 번 쓴다.
+   채울 때 세 지역 조례 1건당 5행 안팎(추정)을 한 번 쓴다.
+
+회의록 탭은 배포 후 이렇게 확인한다:
+
+1. 첫 배포는 정적 자산 약 7,300개를 올리므로 평소보다 오래 걸린다. 출력에 자산 업로드 오류가 없는지 본다.
+2. `/minutes?q=유기견`에 발언이 나오고 카드를 펼치면 발언 전체가 보이는지 본다. "회의록을 불러오지 못했습니다"가 나오면 `npx wrangler tail`의 `[Minutes]` 줄을 본다.
+3. 대시보드에서 CPU 시간 초과(1102)가 없는지, Durable Objects 사용량(요청, GB-초)이 Free 한도 안인지 본다.
 
 배포 후 1회 설정:
 
@@ -206,7 +219,7 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 같은 알림이 두 통씩 오면 `lastRun`의 `alertsSent` ÷ (`changes` − `pendingChanges`)를 본다. 2 안팎이면 수신 대상이 두 곳이다.
 `TELEGRAM_CHAT_ID`의 목록과, 각 대화방에서 `/subscribe`를 보내면 나오는 ✅ 표시(구독)를 비교해 한쪽을 뺀다.
 
-**기관명 필터(`orgName`) 배포 후 확인**: 전북·경남 대기열의 시군 조례는 그 항목의 첫 페이지 조회가 성공한 첫 실행에서 보내지 않고
+**기관명 필터(`orgName`) 배포 후 확인**: 전북 대기열의 시군 조례는 그 항목의 첫 페이지 조회가 성공한 첫 실행에서 보내지 않고
 정리되므로 `/admin/skip-pending`이 필요 없다. `lastRun.outOfScopeCleared`가 정리한 건수다. `lastRun.orgNameUnmatched`에 항목이 있으면
 최신 100건에 그 기관의 조례가 하나도 없다는 뜻이다. 계속되면 `/api/recent`의 `orgName`과 비교해 설정한 이름이 맞는지 확인한다.
 
@@ -231,14 +244,18 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 
 | 경로 | 인증 | 설명 |
 |---|---|---|
-| `GET /` | 없음 | 알림 동작 원리 설명 페이지 (HTML) |
-| `GET /how`, `GET /how/` | 없음 | `/`로 리다이렉트 (301, 예전 주소 호환) |
-| `GET /recent` | 없음 | 최근 변경된 조례 목록 (HTML, 공포일자 최신순 30건씩, 5분 캐시). `?region=전북\|전주\|경남\|창원\|완주`, 없으면 전체. `?cursor=`는 다음 페이지 위치(잘못된 값이면 첫 페이지). 전북·경남은 도 자체 조례만 |
+| `GET /` | 없음 | 메인 (HTML, 5분 캐시). 검색창, 최근 변경 10건, 지역별 `/recent` 링크 |
+| `GET /about` | 없음 | 소개 페이지 (HTML). 동작 원리와 기술 설명은 접혀 있다 |
+| `GET /how`, `GET /how/` | 없음 | `/about`으로 리다이렉트 (301, 예전 주소 호환) |
+| `GET /recent` | 없음 | 최근 변경된 조례 목록 (HTML, 공포일자 최신순 30건씩, 5분 캐시). `?region=전북\|전주\|완주`, 없으면 전체. `?why=1`이면 이유 요약이 있는 조례만. `?cursor=`는 다음 페이지 위치(잘못된 값이면 첫 페이지). 전북은 도 자체 조례만 |
 | `GET /api/recent` | 없음 | 위 목록의 JSON. `region`·`cursor` 동일, 모르는 지역이나 잘못된 `cursor`는 400. `total`은 그 지역의 전체 건수, `nextCursor`는 다음 페이지용이며 마지막이면 `null`. `kind`: `new`(신규 감지) / `amended`(개정 감지) / `recent`(최근 공포, `detectedAt`은 `null`). 지역은 `orgName`으로 정하며 `regions`(원소 하나)와 화면 문구 `regionLabel`로 준다. 항목마다 상세 조회용 `id`와 `comparison: { status, articleCount }`가 있고 조문 전문은 없다. `meetings`는 관련 회의 배열(`meeting`·`date`·`billTitle`·`proposer`·`result`·`url`)로, 전주 외 지역이나 확실하지 않은 경우 빈 배열. `why`는 회의록 요약 `{ reasonFound, proposal, review }`로 문장마다 `text`와 `sources`(`speaker`·`meeting`·`date`·`url`)가 있고, 요약이 없으면 `null` |
 | `GET /api/recent/:id` | 없음 | 변경 한 건의 상세 JSON. `comparison.articles`에 조문별 `type`·`preview`·`before`·`after`. `status` 값은 `ARCHITECTURE.md` 2.5 참고. 없는 `id`는 404 |
 | `GET /recent/:id` | 없음 | 위 상세의 HTML (바뀐 조문, 원문 링크, 요약, 관련 회의). 공유용 주소. `?panel=1`이면 목록 카드 안에 펼칠 HTML 조각만 준다 |
-| `GET /search` | 없음 | 조례명 검색 페이지 (HTML, 5분 캐시). `?q=`는 2~50자, `?region=`은 `/recent`와 동일 |
-| `GET /api/search` | 없음 | 위 검색의 JSON. 검색어가 짧거나 길거나 모르는 지역이면 400. `total`(전체 건수), `limit`(50), `items`(`title`·`titlePending`·`region`·`regionLabel`·`promDate`·`url`·`match`: `title`/`related`·`history`), `relatedTerms`(함께 찾은 용어), 0건일 때 `totalAllRegions`와 `hints`. `history`는 `/recent/:id`로 이어지는 변경 최대 5건이며 `why`와 `meetings`(건수)는 있을 때만 값이 있다 |
+| `GET /search` | 없음 | 조례·회의록 통합 검색 페이지 (HTML, 5분 캐시). `?q=`는 2~50자, `?region=`은 `/recent`와 동일, `?type=ordinance`면 조례만, `?type=minutes`면 `/minutes`로 이동 |
+| `GET /minutes` | 없음 | 회의록 목록과 검색 (HTML). `?q=` 2~50자, `?region=전북\|전주\|완주`, `?kind=agenda\|speaker\|speech`, `?page=` |
+| `GET /minutes/:id` | 없음 | 회의의 안건 목록(`<회의 id>`), 안건이나 발언 하나(`<회의 id>-<번호>`). `?panel=1`이면 카드 안에 펼칠 조각 |
+| `GET /robots.txt`, `/sitemap.xml`, `/llms.txt`, `/og.png` | 없음 | 검색엔진과 AI 검색, 공유 미리보기용. sitemap은 한 시간 캐시, 자료를 못 읽으면 503 |
+| `GET /api/search` | 없음 | 위 검색의 JSON. 검색어가 짧거나 길거나 모르는 지역·종류면 400. `type=ordinance`가 아니면 `minutes`에 회의록 결과(`total`·`isEstimate`·`counts`·`relatedTerms`·`items` 최대 5건)가 있고, 찾지 못했으면 `{ unavailable: region\|short\|error }`다. 나머지는 조례 결과다. `total`(전체 건수), `limit`(50), `items`(`title`·`titlePending`·`region`·`regionLabel`·`promDate`·`url`·`match`: `title`/`related`·`history`), `relatedTerms`(함께 찾은 용어), 0건일 때 `totalAllRegions`와 `hints`. `history`는 `/recent/:id`로 이어지는 변경 최대 5건이며 `why`와 `meetings`(건수)는 있을 때만 값이 있다 |
 | `GET /status` | 없음 | 상태 요약 (베이스라인 여부, 마지막 실행, 카운트) |
 | `POST /telegram` | 텔레그램 `secret_token` 헤더 | 웹훅 수신 |
 | `POST /admin/run-monitor` | `x-admin-key` | 모니터링 1회 수동 실행 (`npm run once` 대응) |

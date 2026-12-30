@@ -1,4 +1,4 @@
-// 회의록 수집 스크립트 공통: 요청 간격, 회기 인자, 수집 현황 기록.
+// 회의록 수집 스크립트 공통: 요청 간격, 글자 풀기, 회의별 저장, 회기 인자, 수집 현황 기록.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,6 +38,46 @@ export function createGet({ intervalMs = 1200, tries = 4, fetchImpl = fetch, sle
   };
 }
 
+// 원본에는 세미콜론이 빠진 &middot도 나온다.
+const ENTITIES = { nbsp: ' ', middot: '·', hellip: '…', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', rarr: '→', sim: '∼', lt: '<', gt: '>', quot: '"', apos: "'" };
+const decode = (s) => s
+  .replace(/&(nbsp|middot|hellip|[lr][sd]quo|rarr|sim|lt|gt|quot|apos);?/g, (_, name) => ENTITIES[name]).replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, '&');
+/** 태그를 떼고 글자를 풀어 한 줄로 만든다. */
+export const line = (s) => decode(s.replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim();
+
+const WEEKDAYS = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
+/** '2026-10-23' -> '금요일' */
+export const weekdayOf = (date) => WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()];
+
+/** 파일명에 쓸 수 없는 글자와 공백을 뺀다. */
+export const safe = (s) => s.replace(/[\\/:*?"<>|\s]+/g, '');
+
+/**
+ * 한 회기의 회의 중 dir에 아직 없는 것(파일명 끝 _<id>.md)만 받아 저장한다. 기존 파일은 덮어쓰지 않는다.
+ * render(html, meeting)는 { text, committee, cha, hasTable }을 돌려주고, 저장할 수 없는 응답이면 던진다.
+ */
+export async function collectMeetings({ dir, meetings, get, urlOf, render }) {
+  fs.mkdirSync(dir, { recursive: true });
+  const existing = fs.readdirSync(dir);
+  const failures = [];
+  let saved = 0;
+  for (const meeting of meetings) {
+    if (existing.some((name) => name.endsWith(`_${meeting.id}.md`))) { saved++; continue; }
+    try {
+      const { text, committee, cha, hasTable } = render(await get(urlOf(meeting)), meeting);
+      const name = `${[safe(committee), cha, meeting.date, meeting.id].filter(Boolean).join('_')}.md`;
+      fs.writeFileSync(path.join(dir, name), text, { flag: 'wx' });
+      saved++;
+      console.error(`  + ${name} (${text.length}자)`);
+      if (hasTable) console.error(`  ! 본문에 표나 그림이 있음: ${name}`);
+    } catch (error) {
+      failures.push({ id: meeting.id, label: `${meeting.committee} ${meeting.cha}`.trim(), error: error.message });
+      console.error(`  x ${meeting.id} ${meeting.committee} ${meeting.cha}: ${error.message}`);
+    }
+  }
+  return { daesu: meetings[0].daesu, found: meetings.length, saved, failures };
+}
+
 /** ['393-395', '401'] -> [393, 394, 395, 401] */
 export function parseSessions(args) {
   return args.flatMap((arg) => {
@@ -56,7 +96,7 @@ export function renderStatus(status) {
     lines.push(`## ${region}`, '', `목록 ${sum((r) => r.found)}건, 보관 ${sum((r) => r.saved)}건, 실패 ${sum((r) => r.failures.length)}건`, '',
       `이어서 실행(받은 것은 건너뜀): \`${command}\``, '', '| 대수 | 회기 | 목록 | 보관 | 실패 | 비고 |', '| --- | --- | --- | --- | --- | --- |');
     for (const [session, row] of rows) {
-      lines.push(`| 제${row.daesu}대 | 제${session}회 | ${row.found} | ${row.saved} | ${row.failures.length} | ${row.found === 0 && row.failures.length === 0 ? '목록에 없음' : ''} |`);
+      lines.push(`| 제${row.daesu}대 | 제${session}회 | ${row.found} | ${row.saved} | ${row.failures.length} | ${row.drafts > 0 ? `임시회의록 ${row.drafts}건` : row.found === 0 && row.failures.length === 0 ? '목록에 없음' : ''} |`);
     }
     const failures = rows.flatMap(([session, row]) => row.failures.map((f) => `- 제${session}회 ${f.label} (${f.id}): ${f.error}`));
     if (failures.length > 0) lines.push('', '### 실패', '', ...failures);

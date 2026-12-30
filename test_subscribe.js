@@ -34,7 +34,7 @@ async function runSubscribeTest() {
       watchList: [
         { name: "전북특별자치도 전체 조례", org: "6540000" },
         { name: "전주시 전체 조례", org: "6540000", query: "전주시" },
-        { name: "창원시 전체 조례", region: "창원", org: "6480000", sborg: "5670000", optIn: true },
+        { name: "완주군 전체 조례", region: "완주", org: "6540000", sborg: "4721000", optIn: true },
       ]
     };
     await fs.writeFile(configPath, JSON.stringify(testConfig, null, 2), 'utf-8');
@@ -50,7 +50,7 @@ async function runSubscribeTest() {
       updateWith(30003, chatB, '/subscribe all'),        // subscribe chatB to everything
       updateWith(30004, chatA, '/subscribe 99'),         // invalid number
       updateWith(30005, chatA, '/unsubscribe 2'),        // unsubscribe chatA from item 2
-      updateWith(30006, chatA, '/subscribe 창원'),       // subscribe by region name
+      updateWith(30006, chatA, '/subscribe 완주'),       // subscribe by region name
     ];
     let cursor = 0;
     const sentMessages = [];
@@ -119,12 +119,12 @@ async function runSubscribeTest() {
     if ((subscribersData['전주시 전체 조례'] || []).includes(chatAStr)) {
       throw new Error('FAIL: chatA should have been removed from 전주시 전체 조례 after /unsubscribe.');
     }
-    const itemNames = ['전북특별자치도 전체 조례', '전주시 전체 조례', '창원시 전체 조례'];
+    const itemNames = ['전북특별자치도 전체 조례', '전주시 전체 조례', '완주군 전체 조례'];
     if (!itemNames.every((name) => (subscribersData[name] || []).includes(chatBStr))) {
       throw new Error('FAIL: /subscribe all should subscribe chatB to every item.');
     }
-    if (!(subscribersData['창원시 전체 조례'] || []).includes(chatAStr)) {
-      throw new Error('FAIL: /subscribe 창원 should subscribe chatA to 창원시.');
+    if (!(subscribersData['완주군 전체 조례'] || []).includes(chatAStr)) {
+      throw new Error('FAIL: /subscribe 완주 should subscribe chatA to 완주군.');
     }
     const legacyItems = itemNames.filter((name) => (subscribersData[name] || []).includes('33333'));
     if (subscribersData.all || legacyItems.join() !== itemNames.slice(0, 2).join()) {

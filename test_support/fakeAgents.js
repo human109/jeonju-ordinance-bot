@@ -14,6 +14,6 @@ export class Agent {
   }
 }
 
-export async function getAgentByName(namespace) {
-  return namespace.agent;
+export async function getAgentByName(namespace, name) {
+  return namespace.agents?.[name] ?? namespace.agent;
 }

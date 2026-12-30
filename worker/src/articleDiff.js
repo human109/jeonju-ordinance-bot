@@ -13,24 +13,31 @@ function buildPreview(oldText, newText) {
   const changed = parts.filter((p) => p.added || p.removed);
   if (changed.length === 0) return '';
 
-  const rendered = parts
-    .map((p) => {
-      if (p.added) return `{+${p.value.trim()}+}`;
-      if (p.removed) return `[-${p.value.trim()}-]`;
-      return p.value;
-    })
-    .join('')
-    .trim();
-
+  const segments = parts.map((p) => {
+    if (p.added) return { text: p.value.trim(), open: '{+', close: '+}' };
+    if (p.removed) return { text: p.value.trim(), open: '[-', close: '-]' };
+    return { text: p.value, open: '', close: '' };
+  });
+  const rendered = segments.map(({ text, open, close }) => `${open}${text}${close}`).join('').trim();
   if (rendered.length <= PREVIEW_MAX_LENGTH) return rendered;
 
-  // Center the preview window around the first change marker
-  const firstMarkerIndex = rendered.search(/[[{]/);
-  const start = Math.max(0, firstMarkerIndex - PREVIEW_MAX_LENGTH / 2);
+  // 첫 변경을 가운데 두고 자른다. 글자만 세어 자른 뒤 표시를 붙이므로 표시가 중간에 끊기지 않는다.
+  const length = segments.reduce((sum, { text }) => sum + text.length, 0);
+  let at = 0;
+  let firstChange = null;
+  for (const { text, open } of segments) {
+    if (open && firstChange === null) firstChange = at;
+    at += text.length;
+  }
+  const start = Math.max(0, firstChange - PREVIEW_MAX_LENGTH / 2);
   const end = start + PREVIEW_MAX_LENGTH;
-  const prefix = start > 0 ? '…' : '';
-  const suffix = end < rendered.length ? '…' : '';
-  return `${prefix}${rendered.slice(start, end)}${suffix}`;
+  at = 0;
+  const pieces = segments.map(({ text, open, close }) => {
+    const piece = text.slice(Math.max(0, start - at), Math.max(0, end - at));
+    at += text.length;
+    return piece && `${open}${piece}${close}`;
+  });
+  return `${start > 0 ? '…' : ''}${pieces.join('')}${end < length ? '…' : ''}`;
 }
 
 /**
