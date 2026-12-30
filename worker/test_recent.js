@@ -62,7 +62,7 @@ test('전북 항목으로만 기록된 전주 조례는 전주로 보이고 전�
   assert.deepEqual(titles(await api(`/api/recent${at('전주')}`)), ['전주 것']);
   assert.deepEqual(titles(await api(`/api/recent${at('전북')}`)), ['도청 것']);
   const { items } = await api('/api/recent');
-  assert.deepEqual(items.map((i) => [i.title, i.regions, i.regionLabel]), [['전주 것', ['전주'], '전주'], ['도청 것', ['전북'], '전북도청']]);
+  assert.deepEqual(items.map((i) => [i.title, i.regions, i.regionLabel]), [['전주 것', ['전주'], '전주'], ['도청 것', ['전북'], '전북']]);
 });
 
 test('감시하지 않는 시군 조례는 목록과 상세에서 빠지고, 저장된 기록은 그대로다', async () => {
@@ -153,11 +153,22 @@ test('전체 건수는 모니터링이 기록을 정리하면 다시 센다', as
   assert.equal((await api('/api/recent')).total, 2);
 });
 
+test('지역을 빼고 배포하면 새 기록이 없어도 전체 건수를 다시 세고, 빠진 지역의 상세는 404다', async () => {
+  const changwon = { title: '창원 것', promDate: '20260103', orgName: '경상남도 창원시' };
+  seed(JJ, changwon, { title: '전주 것', promDate: '20260101' });
+  const lastRow = agent.sql`SELECT MAX(rowid) AS id FROM ordinance_changes`[0].id;
+  agent.sql`INSERT OR REPLACE INTO meta (key, value) VALUES ('change_totals', ${JSON.stringify({ lastRow, totals: { 전체: 2, 전주: 1, 창원: 1 } })})`;
+  const body = await api('/api/recent');
+  assert.deepEqual([titles(body), body.total], [['전주 것'], 1]);
+  for (const base of ['', '/api']) assert.equal((await get(base + detailPath(changwon))).status, 404);
+  assert.equal(agent.sql`SELECT COUNT(*) AS n FROM ordinance_changes`[0].n, 2, '기록은 지우지 않는다');
+});
+
 test('기관명의 공백 차이는 무시하고, 이름이 일부만 같은 기관은 섞지 않는다', async () => {
   seed(JB, { title: 'A', promDate: '20260102', orgName: '전북특별자치도  전주시 ' }, { title: 'B', promDate: '20260101', orgName: '전주시설공단' });
   assert.deepEqual(titles(await api(`/api/recent${at('전주')}`)), ['A']);
-  assert.equal(regionOf('경상남도 창원시').name, '창원');
-  assert.equal(regionOf(GUNSAN), null);
+  assert.equal(regionOf('전북특별자치도 완주군').name, '완주');
+  for (const orgName of [GUNSAN, '경상남도', '경상남도 창원시']) assert.equal(regionOf(orgName), null, orgName);
 });
 
 test('표시용 지역은 알림 설정의 지역과 순서가 같고, 알림용 orgName이 바뀌어도 영향받지 않는다', async (t) => {
@@ -171,12 +182,12 @@ test('표시용 지역은 알림 설정의 지역과 순서가 같고, 알림용
 });
 
 // --- 태그와 필터 ---
-test('필터는 도청을 드러내고 주소의 region 값은 그대로다', async () => {
+test('필터의 지역 이름은 주소의 region 값과 같다', async () => {
   const html = await page(`/recent${at('전북')}`);
-  assert.match(html, /<a href="\/recent\?region=%EC%A0%84%EB%B6%81" aria-current="page">전북도청<\/a>/);
-  assert.match(html, /<a href="\/recent\?region=%EA%B2%BD%EB%82%A8">경남도청<\/a>/);
+  assert.match(html, /<a href="\/recent\?region=%EC%A0%84%EB%B6%81" aria-current="page">전북<\/a>/);
+  assert.match(html, /<a href="\/recent\?region=%EC%99%84%EC%A3%BC">완주<\/a>/);
   assert.match(html, />전주<\/a>/);
-  assert.deepEqual((await api('/api/recent')).regions, ['전북', '전주', '경남', '창원', '완주']);
+  assert.deepEqual((await api('/api/recent')).regions, ['전북', '전주', '완주']);
 });
 
 test('유형 태그는 하나만 붙는다: 제개정구분, 없으면 감지한 구분, 둘 다 없으면 생략', async () => {
@@ -219,7 +230,7 @@ test('카드에는 요약과 관련 회의가 있다는 표시만 있고 내용�
 
 test('목록 위에 요약과 관련 회의의 제공 범위를 알린다', async () => {
   const html = await page('/recent');
-  assert.match(html.slice(0, html.indexOf('<nav')), /관련 회의[^<]*전주시 조례 일부/);
+  assert.match(html.slice(0, html.indexOf('aria-label="지역 선택"')), /관련 회의[^<]*전주시와 완주군 조례 일부/);
 });
 
 // --- 카드 안에서 펼치기 ---
@@ -313,7 +324,7 @@ test('🔗를 누르면 이동하거나 펼치지 않고 상세 페이지의 절
   const { copied, navigator } = withClipboard();
   const { document, click, card, panel, requests } = await openList('/recent', get, { navigator });
   const share = card.querySelector('.share');
-  assert.equal(share.textContent, '🔗');
+  assert.equal(share.textContent, '🔗 링크 복사');
   assert.equal(await click(share), true);
   assert.deepEqual(copied, [`https://worker.test${detailPath(linked)}`]);
   assert.equal(document.querySelector('.toast').textContent, '링크 복사됨');
@@ -357,11 +368,11 @@ test('복사할 수 없으면 카드에 상세 페이지 주소를 링크로 한
 
 test('🔗는 스크립트가 없으면 상세 페이지 링크이고, 있으면 스페이스로도 눌리는 복사 버튼이다', async () => {
   seed(JJ, linked);
-  assert.ok((await page('/recent')).includes(`<a class="share" href="${detailPath(linked)}" aria-label="상세 페이지">🔗</a>`));
+  assert.ok((await page('/recent')).includes(`<a class="share" href="${detailPath(linked)}" aria-label="상세 페이지"><span aria-hidden="true">🔗</span> <span class="label">상세 페이지</span></a>`));
   const { copied, navigator } = withClipboard();
   const { press, card, title } = await openList('/recent', get, { navigator });
   const share = card.querySelector('.share');
-  assert.equal(share.getAttribute('aria-label'), '상세 링크 복사');
+  assert.equal(share.getAttribute('aria-label'), '링크 복사');
   assert.equal(share.getAttribute('role'), 'button');
   assert.equal(press(share, ' '), true);
   assert.equal(copied.length, 1);
@@ -375,7 +386,7 @@ test('📄는 이름이 "원문 보기"이고, 누르면 펼치거나 복사하�
   const { copied, navigator } = withClipboard();
   const { click, card, panel, requests } = await openList('/recent', get, { navigator });
   const source = card.querySelector('.source');
-  assert.equal(source.textContent, '📄');
+  assert.equal(source.textContent, '📄 원문 보기');
   assert.equal(source.getAttribute('title'), '원문 보기');
   assert.equal(source.getAttribute('aria-label'), '원문 보기');
   assert.equal(source.getAttribute('target'), '_blank');
@@ -398,9 +409,7 @@ test('🔗와 📄는 누르는 영역이 44px 이상이다', async () => {
 test('상세의 원문 버튼은 높이가 44px 이상이다', async () => {
   seed(JJ, linked);
   const html = await page(detailPath(linked));
-  const [, size, line] = /font: (\d+)px\/([\d.]+)/.exec(html);
-  const [, padding] = /\.button \{[^}]*padding: (\d+)px/.exec(html);
-  assert.ok(size * line + padding * 2 >= 44, String(size * line + padding * 2));
+  assert.match(html, /\.button \{[^}]*min-height: 44px/);
 });
 
 test('여러 카드를 펼쳐도 id가 겹치지 않는다', async () => {
@@ -438,7 +447,7 @@ test('상세는 바뀐 부분을 먼저 보여주고 전후 전문은 접는다'
   compare(linked, 'compared', [article, { ...article, no: '4', type: '신설', preview: '', before: null, after: '신설 전문' }]);
   const html = await page(detailPath(linked));
   assert.ok(html.indexOf('<s>옛</s><b>새</b> 내용') < html.indexOf('id="why"'), '바뀐 조문이 요약보다 먼저다');
-  assert.match(html, /<details><summary>전후 전문 보기<\/summary>[^]*옛 내용 전문[^]*새 내용 전문[^]*?<\/details>/);
+  assert.match(html, /<details><summary>전후 전문 보기<\/summary>[^]*<del>옛<\/del> 내용 전문[^]*<ins>새<\/ins> 내용 전문[^]*?<\/details>/);
   assert.match(html, /<details><summary>신설된 전문 보기<\/summary>[^]*신설 전문[^]*?<\/details>/);
   assert.doesNotMatch(html, /<details open/);
 });
@@ -474,6 +483,30 @@ test('요약과 관련 회의가 없는 상세에는 빈 구역을 넣지 않고
   assert.doesNotMatch(await page('/recent'), /javascript:|원문 보기/);
   assert.doesNotMatch(html, /신규 제정/);
   assert.match(html, /폐지된 조례/);
+});
+
+test('신규 제정 조례의 비교 구역은 카드 안과 상세 모두 원문으로 연결한다', async () => {
+  const created = { title: '새 조례', promDate: '20260101' };
+  seed(JJ, created);
+  compare(created, 'new');
+  for (const query of ['', '?panel=1']) {
+    const html = await page(detailPath(created) + query);
+    assert.match(html, /<p class="card">신규 제정된 조례입니다\. 조문은 원문에서 확인하세요\. <a href="https:\/\/www\.law\.go\.kr\/LSW\/ordinInfoP\.do\?ordinSeq=1" target="_blank" rel="noopener noreferrer">원문 보기<\/a><\/p>/, query);
+    assert.doesNotMatch(html, /비교할 이전 조문이 없습니다/, query);
+  }
+});
+
+test('신규 제정 조례에 쓸 수 있는 원문 주소가 없으면 기존 문구를 보여준다', async () => {
+  for (const [i, url] of ['', 'javascript:alert(1)'].entries()) {
+    const created = { title: `주소 없는 조례${i}`, promDate: '20260101', url };
+    seed(JJ, created);
+    compare(created, 'new');
+    for (const query of ['', '?panel=1']) {
+      const html = await page(detailPath(created) + query);
+      assert.match(html, /<p class="card">신규 제정이라 비교할 이전 조문이 없습니다\.<\/p>/, url);
+      assert.doesNotMatch(html, /원문 보기|javascript:/, url);
+    }
+  }
 });
 
 // --- 캐시 ---

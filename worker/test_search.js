@@ -1,4 +1,4 @@
-// 조례 검색 테스트: 생활어 사전, 제목 컬럼이 비어 있을 때의 동작, /search 페이지와 API, 봇 /search. 가상 자료만 쓴다.
+// 조례 검색 테스트: 생활어 사전, 제목 컬럼이 비어 있을 때의 동작, /search 페이지와 API, 봇 /search. 가상 자료만 쓰고 회의록 자료는 주지 않는다(통합 검색은 test_unified_search.js).
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -18,6 +18,8 @@ const { nameKeyOf } = await import('./src/monitorCore.js');
 const { changeIdOf } = await import('./src/recent.js');
 const { detailCache, listCache, searchCache } = await import('./src/cache.js');
 const { EXPAND_SCRIPT } = await import('./src/expand.js');
+const { GLOW_SCRIPT } = await import('./src/glow.js');
+const { GA_SCRIPT } = await import('./src/layout.js');
 const { openPage } = await import('../test_support/miniDom.js');
 const terms = JSON.parse(await fs.readFile(new URL('./src/searchTerms.json', import.meta.url), 'utf-8'));
 
@@ -28,7 +30,7 @@ globalThis.fetch = async (input, init) => {
   return Response.json({ ok: true });
 };
 
-const [JB, JJ, GN, CW] = ['전북특별자치도 전체 조례', '전주시 전체 조례', '경상남도 전체 조례', '창원시 전체 조례'];
+const [JB, JJ, WJ, GN, CW] = ['전북특별자치도 전체 조례', '전주시 전체 조례', '완주군 전체 조례', '경상남도 전체 조례', '창원시 전체 조례']; // GN, CW는 서비스에서 뺀 항목의 옛 기록
 const [JEONBUK, JEONJU, WANJU, GYEONGNAM, CHANGWON] = ['전북특별자치도', '전북특별자치도 전주시', '전북특별자치도 완주군', '경상남도', '경상남도 창원시'];
 
 let env;
@@ -116,21 +118,23 @@ test('제목이 아직 비어 있으면 변경 기록의 제목을 쓰고, 붙�
 });
 
 // --- 범위와 필터 ---
-test('감시 5개 지역만 찾고 지역 필터를 지킨다', async () => {
+test('감시 3개 지역만 찾고 지역 필터를 지키며, 삭제한 지역의 옛 기록은 나오지 않는다', async () => {
   seed(JB, { title: '청년 지원 조례', orgName: JEONBUK }, { title: '군산시 청년 조례', orgName: '전북특별자치도 군산시' }, { title: '완주군 청년 조례', orgName: WANJU });
   seed(GN, { title: '경상남도 청년 조례', orgName: GYEONGNAM });
   seed(CW, { title: '창원시 청년 조례', orgName: CHANGWON });
   const all = await api('청년');
-  assert.deepEqual(all.items.map((i) => i.region).sort(), ['경남', '완주', '전북', '창원']);
+  assert.deepEqual(all.items.map((i) => i.region).sort(), ['완주', '전북']);
   assert.deepEqual(titles(await api('청년', '완주')), ['완주군 청년 조례']);
   assert.match(await page(path('청년', '완주')), /aria-current="page">완주</);
-  assert.equal((await get(`/api${path('청년', '부산')}`)).status, 400);
-  assert.match(await page(path('청년', '부산')), /aria-current="page">전체</);
+  for (const region of ['부산', '창원', '경남']) {
+    assert.equal((await get(`/api${path('청년', region)}`)).status, 400, region);
+    assert.match(await page(path('청년', region)), /aria-current="page">전체</, region);
+  }
 });
 
 test('낱말을 모두 만족해야 하고, 띄어쓰기와 가운뎃점은 가리지 않으며, 지역 이름을 섞어 쓸 수 있다', async () => {
   seed(JJ, { title: '전주시 재난관리기금 운용·관리 조례' }, { title: '한옥마을 주차장 조례' });
-  seed(CW, { title: '창원시 주차장 조례', orgName: CHANGWON });
+  seed(WJ, { title: '완주군 주차장 조례', orgName: WANJU });
   assert.deepEqual(titles(await api('재난관리 기금')), ['전주시 재난관리기금 운용·관리 조례']);
   assert.deepEqual(titles(await api('운용ㆍ관리')), ['전주시 재난관리기금 운용·관리 조례']);
   assert.deepEqual(titles(await api('전주 주차장')), ['한옥마을 주차장 조례']);
@@ -184,14 +188,15 @@ test('페이지와 API가 5분 캐시를 함께 쓰고, 띄어쓰기만 다른 �
   t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
   seed(JJ, PARKING);
   const calls = countCalls('searchOrdinances');
-  assert.equal((await get(path('주차장'))).headers.get('cache-control'), 'public, max-age=300');
+  const only = (...args) => `${path(...args)}&type=ordinance`;
+  assert.equal((await get(only('주차장'))).headers.get('cache-control'), 'public, max-age=300');
   t.mock.timers.tick(100_000);
-  assert.equal((await get(`/api${path('  주차장 ')}&x=1`)).headers.get('cache-control'), 'public, max-age=200');
+  assert.equal((await get(`/api${only('  주차장 ')}&x=1`)).headers.get('cache-control'), 'public, max-age=200');
   assert.equal(calls.searchOrdinances, 1);
-  await api('주차장', '전주');
+  await get(`/api${only('주차장', '전주')}`);
   assert.equal(calls.searchOrdinances, 2);
   t.mock.timers.tick(200_000);
-  await api('주차장');
+  await get(`/api${only('주차장')}`);
   assert.equal(calls.searchOrdinances, 3);
 });
 
@@ -224,20 +229,19 @@ test('결과 카드에 조례명, 지역, 최근 변경일, 변경 이력, 원�
 });
 
 /** 카드의 겉모습: 지역·날짜, 조례명, 행동 링크 순서의 태그와 class */
-const shapeOf = (card) => card.children.filter((el) => el.tag && !el.className.includes('panel'))
-  .map((el) => [el.tag, el.className, el.children.filter((child) => child.tag).map((child) => child.tag).slice(0, 1).join()]);
-const sourceLinks = (card) => card.querySelectorAll('a').filter((a) => a.href.includes('law.go.kr'));
+const shapeOf = (card) => card.children.filter((el) => el.tag && !el.className.includes('panel')).map((el) => [el.tag, el.className]);
+const sourceLinks = (card) => card.querySelectorAll('a').filter((a) => a.href.includes('law.go.kr') && !a.closest('h2'));
 
 test('검색 카드는 이력이 있든 없든 /recent 카드와 겉모습이 같다', async () => {
   seed(JJ, PARKING, { title: '전주시 주차 요금 조례', promDate: '20230102' });
   seedChange(PARKING);
   const [recent] = openPage(await page('/recent'), get).document.querySelectorAll('.change');
   const [linked, plain] = openPage(await page(path('주차')), get).document.querySelectorAll('.change');
-  assert.deepEqual(shapeOf(recent), [['p', 'meta', 'b'], ['h2', '', 'a'], ['p', 'actions', 'a']]);
+  assert.deepEqual(shapeOf(recent), [['p', 'meta'], ['h2', ''], ['p', 'actions']]);
   assert.deepEqual(shapeOf(linked), shapeOf(recent));
   assert.deepEqual(shapeOf(plain), shapeOf(recent));
-  assert.equal(linked.querySelector('.meta').textContent, '전주2026-11-10');
-  assert.equal(plain.querySelector('.meta').textContent, '전주2023-01-02');
+  assert.equal(linked.querySelector('.meta').textContent, '전주최근 변경 2026-11-10');
+  assert.equal(plain.querySelector('.meta').textContent, '전주최근 변경 2023-01-02');
 });
 
 test('원문 보기는 펼치기 전이나 후나 카드마다 하나다', async () => {
@@ -246,10 +250,10 @@ test('원문 보기는 펼치기 전이나 후나 카드마다 하나다', async
   for (const p of [path('주차'), '/recent']) {
     const { document, click } = openPage(await page(p), get);
     for (const card of document.querySelectorAll('.change')) {
-      assert.deepEqual(sourceLinks(card).map((a) => [a.textContent, a.getAttribute('aria-label')]), [['📄', '원문 보기']], p);
+      assert.deepEqual(sourceLinks(card).map((a) => [a.textContent, a.getAttribute('aria-label')]), [['📄 원문 보기', '원문 보기']], p);
       await click(card.querySelector('h2 a'));
-      assert.equal(card.querySelector('.panel').hidden, false);
-      assert.deepEqual(sourceLinks(card).map((a) => [a.textContent, a.getAttribute('aria-label')]), [['📄', '원문 보기']], p);
+      if (card.querySelector('.panel')) assert.equal(card.querySelector('.panel').hidden, false);
+      assert.deepEqual(sourceLinks(card).map((a) => [a.textContent, a.getAttribute('aria-label')]), [['📄 원문 보기', '원문 보기']], p);
       assert.equal(sourceLinks(card)[0].closest('.actions') !== null, true);
     }
   }
@@ -311,35 +315,20 @@ test('먼저 누른 변경이 늦게 도착해도 나중에 누른 변경을 덮
   assert.match(card.querySelector('.panel').textContent, /2026-02-01/);
 });
 
-test('변경 이력이 없는 결과도 조례명을 눌러 펼치고 접으며, 요청 없이 기본 정보만 보여준다', async () => {
-  seed(JJ, { title: '전주시 주차 요금 조례', promDate: '20230102' });
+test('변경 이력이 없는 결과는 그 사실을 적고, 조례명을 누르면 펼치지 않고 원문을 새 탭으로 연다', async () => {
+  seed(JJ, { title: '전주시 주차 요금 조례', promDate: '20230102' }, PARKING);
+  seedChange(PARKING);
   const { document, click } = openPage(await page(path('주차')), () => assert.fail('요청하면 안 된다'));
-  const card = document.querySelector('.change');
+  const [linked, card] = document.querySelectorAll('.change');
   const title = card.querySelector('h2 a');
-  const panel = card.querySelector('.panel');
   assert.equal(title.textContent, '전주시 주차 요금 조례');
-  assert.equal(card.querySelectorAll('.panel').length, 1);
-  assert.equal(panel.hidden, true);
-  assert.equal(title.getAttribute('aria-controls'), panel.id);
-  assert.equal(await click(title), true);
-  assert.deepEqual([panel.hidden, title.getAttribute('aria-expanded')], [false, 'true']);
-  for (const text of [JEONJU, '2023-01-02']) assert.ok(panel.textContent.includes(text), text);
-  assert.doesNotMatch(card.textContent, /바뀐 조문|왜 바뀌었나|관련 회의|비교/);
-  await click(title);
-  assert.deepEqual([panel.hidden, title.getAttribute('aria-expanded')], [true, 'false']);
-  await click(title);
-  await click(panel.querySelector('.fold'));
-  assert.equal(panel.hidden, true);
-});
-
-test('변경 이력이 없는 결과는 스크립트가 없으면 조례명이 같은 카드의 기본 정보를 가리킨다', async () => {
-  seed(JJ, { title: '전주시 주차 요금 조례' }, { title: '전주시 주차장 조례' });
-  const html = await page(path('주차'));
-  const { document } = openPage(html.replace(EXPAND_SCRIPT, ''), get);
-  const cards = document.querySelectorAll('.change');
-  assert.equal(new Set(cards.map((card) => card.querySelector('.basic').id)).size, 2);
-  for (const card of cards) assert.equal(card.querySelector('h2 a').getAttribute('href'), `#${card.querySelector('.basic').id}`);
-  assert.match(html, /\.basic:target \{ display: block; \}/);
+  assert.equal(title.href, card.querySelector('.source').href);
+  assert.deepEqual([title.getAttribute('target'), title.getAttribute('rel'), title.getAttribute('aria-expanded')], ['_blank', 'noopener noreferrer', null]);
+  assert.equal(await click(title), false, '브라우저가 원문을 열게 둔다');
+  assert.equal(card.querySelector('.panel'), null);
+  assert.equal(card.querySelector('.note').textContent, '기록된 변경 이력 없음');
+  assert.equal(linked.querySelector('.note'), null);
+  assert.equal(linked.querySelector('h2 a').getAttribute('aria-expanded'), 'false');
 });
 
 test('같은 변경이 두 조례 키로 기록됐어도 이력에는 한 번만 나온다', async () => {
@@ -352,12 +341,13 @@ test('같은 변경이 두 조례 키로 기록됐어도 이력에는 한 번만
 test('검색 범위와 한계를 알린다', async () => {
   for (const p of ['/search', path('주차장')]) {
     const html = await page(p);
-    for (const text of ['전북도청', '전주', '완주', '경남도청', '창원', '조례명', '본문']) assert.ok(html.includes(text), text);
+    for (const text of ['전북', '전주', '완주', '조례명', '본문']) assert.ok(html.includes(text), text);
+    assert.doesNotMatch(html, /경남|창원/);
   }
 });
 
 test('0건이면 전체 지역 재검색, 결과가 있는 상위어, 필터 초기화, 법제처 안내를 준다', async () => {
-  seed(CW, { title: '창원시 유기동물 보호 조례', orgName: CHANGWON });
+  seed(WJ, { title: '완주군 유기동물 보호 조례', orgName: WANJU });
   seed(JJ, { title: '전주시 동물원 조례' });
   const body = await api('유기견', '전주');
   assert.deepEqual([body.total, body.totalAllRegions, body.hints], [0, 1, [{ term: '동물', total: 1 }]]);
@@ -380,20 +370,20 @@ test('검색어와 조례명을 이스케이프한다', async () => {
   const evil = '"><img src=x onerror=alert(1)>';
   seed(JJ, { title: `전주시 ${evil} 조례` });
   for (const html of [await page(path(evil)), await page(path(`${evil}없음`)), await page(path('조례'))]) {
-    assert.doesNotMatch(html.replace(EXPAND_SCRIPT, ''), /<img|"><img|<script/);
+    assert.doesNotMatch(html.replace(GA_SCRIPT, '').replace(EXPAND_SCRIPT + GLOW_SCRIPT, ''), /<img|"><img|<script/);
   }
 });
 
-test('/recent 위의 검색창은 고른 지역을 유지해 /search로 보내고, 소개 페이지에서도 검색으로 간다', async () => {
-  const html = await page(`/recent?region=${encodeURIComponent('창원')}`);
+test('/recent 위의 검색창은 고른 지역을 유지해 /search로 보내고, 메인에서도 검색으로 간다', async () => {
+  const html = await page(`/recent?region=${encodeURIComponent('완주')}`);
   const form = /<form[^>]*action="\/search"[^>]*>[^]*?<\/form>/.exec(html)[0];
   assert.match(form, /method="get"/);
   assert.match(form, /name="q"[^>]*minlength="2"/);
-  assert.match(form, /name="region" value="창원"/);
-  assert.ok(html.indexOf('<form') < html.indexOf('<nav'));
+  assert.match(form, /name="region" value="완주"/);
+  assert.ok(html.indexOf('<form') < html.indexOf('aria-label="지역 선택"'));
   assert.doesNotMatch(await page('/recent'), /name="region"/);
   assert.match(await page('/'), /href="\/search"/);
-  const search = await page(path('주차장', '창원'));
+  const search = await page(path('주차장', '완주'));
   assert.match(search, /name="q"[^>]*value="주차장"/);
   assert.ok(search.includes(`href="${path('주차장', '전주').replace('&', '&amp;')}"`), '지역을 바꿔도 검색어를 유지한다');
 });
@@ -401,16 +391,16 @@ test('/recent 위의 검색창은 고른 지역을 유지해 /search로 보내�
 // --- 봇 ---
 test('봇: 구독 지역을 먼저, 5건까지, 웹 전체 보기 링크와 함께 보낸다', async () => {
   seed(JJ, ...Array.from({ length: 6 }, (_, i) => ({ title: `전주시 청년 조례 ${i}`, promDate: '20260601' })));
-  seed(CW, { title: '창원시 청년 조례', orgName: CHANGWON, promDate: '20200101' });
-  await bot(7, '/subscribe 창원');
+  seed(WJ, { title: '완주군 청년 지원 조례', orgName: WANJU, promDate: '20200101' });
+  await bot(7, '/subscribe 완주');
   await bot(7, '/search 청년');
   const { text } = sent.at(-1);
-  assert.ok(text.indexOf('창원시 청년 조례') < text.indexOf('전주시 청년 조례'));
+  assert.ok(text.indexOf('완주군 청년 지원 조례') < text.indexOf('전주시 청년 조례'));
   assert.equal(text.match(/^\d+\. /gm).length, 5);
   assert.match(text, /전체 7건/);
-  assert.ok(text.includes(`href="https://worker.test${path('청년')}"`));
+  assert.ok(text.includes(`href="https://local-law.hufac.kr${path('청년')}"`));
   await bot(8, '/검색 청년');
-  assert.doesNotMatch(sent.at(-1).text, /창원시 청년/, '구독이 없으면 최신순');
+  assert.doesNotMatch(sent.at(-1).text, /완주군 청년/, '구독이 없으면 최신순');
 });
 
 test('봇: 짧은 검색어와 0건은 안내하고, 0건이면 웹 링크도 준다', async () => {
@@ -422,7 +412,7 @@ test('봇: 짧은 검색어와 0건은 안내하고, 0건이면 웹 링크도 �
   await bot(1, '/search 없는말<b>');
   assert.match(sent.at(-1).text, /없습니다/);
   assert.match(sent.at(-1).text, /없는말&lt;b&gt;/);
-  assert.match(sent.at(-1).text, /https:\/\/worker\.test\/search\?q=/);
+  assert.match(sent.at(-1).text, /https:\/\/local-law\.hufac\.kr\/search\?q=/);
 });
 
 test('검색어도 chat_id도 로그에 남기지 않고 건수만 남긴다', async (t) => {
