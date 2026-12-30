@@ -11,7 +11,7 @@ import whySummaries from './why.json';
 /** 메인에 보여줄 건수. 나머지는 /recent로 잇는다. */
 export const FEED_SIZE = 10;
 /** minutes/에 있는 회의록 수. 메인을 열 때마다 회의 목록(약 0.6MB)을 읽지 않으려고 적어 둔다. 실제와 다르면 test_home.js가 실패한다. */
-const MINUTES_COUNT = 2169;
+const MINUTES_COUNT = 2189;
 const count = (n) => `${n.toLocaleString('en-US')}건`;
 
 // --- 도시 그림. [너비, 높이]를 왼쪽부터 이어 붙인다. 너비의 합은 1200이다. ---

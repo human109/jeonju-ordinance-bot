@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createGet, parseSessions, renderStatus } from './minutesCommon.mjs';
 import { collectSession, daesuOf, renderDraft } from './scrapeMinutes.mjs';
-import { collectDrafts as collectDraftsWith, fetchDrafts } from './jeonjuDrafts.mjs';
+import { collectDrafts as collectDraftsWith, fetchDrafts, parseLateList } from './jeonjuDrafts.mjs';
 import { parseMinutes } from './buildMinutesIndex.mjs';
 import { extractAgenda, isJeonjuMinutes } from './extractBills.mjs';
 
@@ -111,12 +111,114 @@ const draftDir = (root) => path.join(root, '제12대', '제393회');
 const collectDrafts = (options) => collectDraftsWith({ render: renderDraft, ...options });
 const NOTHING ={ daesu: 12, found: 0, saved: 0, failures: [] };
 
-test('CLIK에서 전주시의 최근 임시회의록만 고르고, 오래된 회의가 나오면 멈춘다', async () => {
+// 최근회의록 목록과 뷰어의 틀은 2026-12-30 실제 응답에서 옮겼다.
+const lateRow = ({ uid, session = 436, name, order, date, isDraft = true }) => `<tr>
+  <td> 5698 </td> <td>제13대
+  </td>
+  <td class="sbj"><a href="/council/viewer/minutes/${uid}.do" title="
+    전주시의회의회 제13대  제${session}회 ${name} ${order} 회의록
+1. 전주시 가 조례안(전주시장 제출)" target="_blank" title="새창열림">
+     제${session}회(제2차 정례회)
+    ${name}
+    ${order}
+    ${isDraft ? '[<span class=" blue">임시회의록</span>]' : ''}</a>
+  </td>
+  <td>
+    ${date} (Thu)
+  </td>
+</tr>`;
+const latePage = (rows, last) => `<table><tr><th scope="col">번호</th></tr>${rows.join('')}</table><a href='/council/assembly/minutes/late.do?flag=all&page=${last}&list_style=' class='num_last'>마지막 페이지</a>`;
+const SITE_DRAFT = `<div id="canvas"><div id='minutes'><div id='minutes-header'><p class='align-right' id='temporary-minutes-sub-title-line'>[본 회의록은 최종 교정 전 임시회의록이므로 법적 효력이 없습니다.]</p><p class='session-line lineNo-1'>제436회&nbsp;전주시의회(제2차&nbsp;정례회)</p><h1 class='align-center lineNo-2' id='minutes-title-line'>본회의&nbsp;회의록</h1><p class='align-right' id='order-line'>제5차</p><p id='date-line' class=' lineNo-4'>일시&nbsp;:&nbsp;2026년&nbsp;12월&nbsp;17일(월)&nbsp;10시</p><p id='place-line' class=' lineNo-5'>장소&nbsp;:&nbsp;본회의장</p></div><ol id='item-block'><li class='item_line'>부의된&nbsp;안건</li><li class='item_line'><a href='#item1' title='1.'>1.&nbsp;전주시&nbsp;가&nbsp;조례안</a></li></ol><div id='minutes-body'><div class='contents-block' data-con_idx='0'><p class='taged-line tag-R lineNo-59'>(10시00분 개의)</p></div><div class='contents-block' data-con_idx='4'><strong class='item-in-contents lineNo-71' id='item1' title='1. 전주시 가 조례안'>1.&nbsp;전주시&nbsp;가&nbsp;조례안</strong>&nbsp;<a href='#' class='go-to-top' title='처음으로'><i class='fa'></i></a><br /></div><div class='contents-block speaker-block member-speech'><strong>○의장 <a class='member_profile' href='#'>최주만</a></strong>&nbsp;&nbsp;<span class='lineNo-60'>임시&nbsp;발언입니다.</span><br /></div></div><div id='minutes-footer'><p class='font-bold attend-head-line lineNo-611'>○출석의원</p><p class='attend-line'><span class='attend-member'><a href='#'>최주만</a></span></p><p class='font-bold attend-head-line lineNo-613'>○출석공무원</p><p class='attend-line'><span class='attend-split'>시장</span><span class='attend-split'>조지훈</span></p></div></div></div>\n<!-- 레이어 프로필 팝업--><div class="pop_profile"></div>`;
+
+test('최근회의록 목록에서 [임시회의록] 표시가 있는 회의만 고르고, 오래된 회의가 나오면 멈춘다', async () => {
+  const pages = [
+    latePage([lateRow({ uid: 5710, name: '본회의', order: '제5차', date: '2026. 12. 17.' }), lateRow({ uid: 5703, name: '행정위원회행정사무감사', order: '제4차', date: '2026. 11. 20.' })], 570),
+    latePage([lateRow({ uid: 5712, name: '본회의', order: '개회식', date: '2026. 11. 16.' }), lateRow({ uid: 5691, session: 435, name: '(재)가센터장후보자인사청문특별위원회', order: '제2차', date: '2026. 11. 9.', isDraft: false })], 570),
+    latePage([lateRow({ uid: 5000, session: 431, name: '본회의', order: '제1차', date: '2026. 5. 1.' })], 570),
+  ];
+  const urls = [];
+  const { drafts, error } = await fetchDrafts({ now: Date.parse('2026-12-30'), get: async (url) => { urls.push(url); return pages[urls.length - 1]; } });
+  assert.equal(error, null);
+  assert.deepEqual(drafts.map((m) => [m.id, m.daesu, m.session, m.committee, m.cha, m.date]), [
+    ['JJ5710', 13, 436, '본회의', '제5차', '2026-12-17'], ['JJ5703', 13, 436, '행정위원회 행정사무감사', '제4차', '2026-11-20'], ['JJ5712', 13, 436, '개회식', '', '2026-11-16'],
+  ]);
+  assert.equal(urls.length, 3);
+  assert.equal(parseLateList(pages[1])[1].provisional, false);
+  assert.throws(() => parseLateList(pages[0].replace('제5차\n', '제5일차\n')), /행을 읽지 못함/, '모르는 행을 조용히 빠뜨리지 않는다');
+});
+
+test('의회 목록을 읽지 못하면 이유를 남기고 CLIK에서 찾는다', async () => {
+  const get = async (url) => {
+    if (url.includes('late.do')) throw new Error('HTTP 500');
+    return `<input id="totCnt" value="1" />${clikRow('제13대 436회 제1차 본회의\\\\n[임시]', '2026-11-16', 'CLIKC9')}`;
+  };
+  const { drafts, error } = await fetchDrafts({ get, now: Date.parse('2026-12-30') });
+  assert.deepEqual([drafts.map((m) => m.id), error], [['CLIKC9'], 'HTTP 500']);
+  assert.deepEqual(await fetchDrafts({ now: 0, get: async () => { throw new Error('끊김'); } }), { drafts: [], error: '끊김' });
+});
+
+test('의회 사이트의 임시본은 의회 주소와 임시 표시를 달고, 본문에 임시 표시가 없으면 저장하지 않는다', () => {
+  const [meeting] = parseLateList(latePage([lateRow({ uid: 5710, name: '본회의', order: '제5차', date: '2026. 12. 17.' })], 1));
+  const { text } = renderDraft(SITE_DRAFT, meeting);
+  const front = text.split('\n---\n')[0].split('\n');
+  for (const row of ['daesu: 13', 'committee: 본회의', 'cha: 제5차', 'weekday: 목요일', 'docId: JJ5710', 'status: 임시회의록', 'source: 전주시의회 최근회의록',
+    'sourceUrl: https://council.jeonju.go.kr/council/viewer/minutes/5710.do']) assert.ok(front.includes(row), row);
+  for (const row of ['# 제436회 전주시의회(제2차 정례회) 본회의 회의록 (제5차)', '**일시**: 2026년 12월 17일(월) 10시  ', '**장소**: 본회의장', '*(10시00분 개의)*', '### 1. 전주시 가 조례안', '- 시장: 조지훈']) {
+    assert.ok(text.split('\n').includes(row), row);
+  }
+  const parsed = parseMinutes(text);
+  assert.deepEqual([parsed.id, parsed.region, parsed.isDraft, parsed.agenda.length], ['JJ5710', '전주', true, 1]);
+  assert.deepEqual(parsed.speeches, [{ speaker: '의장 최주만', agenda: [0], text: '임시 발언입니다.' }], '인원수 없는 명단은 발언이 아니다');
+  assert.throws(() => renderDraft(SITE_DRAFT.replace('temporary-minutes-sub-title-line', 'x'), meeting), /임시회의록 표시가 없음/);
+  assert.throws(() => renderDraft('<script>alert("회의록 파일이 없습니다.");</script>', meeting), /파일이 없음/);
+});
+
+test('감사 임시본은 이름이 다른 감사 정식본으로 교체하고, 같은 날의 일반 회의와 섞지 않는다', async () => {
+  const root = tmp();
+  const dir = path.join(root, '제13대', '제436회');
+  fs.mkdirSync(dir, { recursive: true });
+  const row = (uid, name, order = '제1차') => lateRow({ uid, name, order, date: '2026. 11. 23.' });
+  const drafts = parseLateList(latePage([row(1, '의회운영위원회행정사무감사'), row(2, '의회운영위원회'), row(3, '본회의', '개회식')], 1));
+  const run = (get) => collectDrafts({ session: 436, daesu: 13, result: { ...NOTHING, daesu: 13 }, drafts, root, get });
+  const official = (name) => fs.writeFileSync(path.join(dir, name), '---\ndaesu: 13\n---\n정식본');
+  const refuse = async () => { throw new Error('요청하면 안 됨'); };
+
+  assert.equal((await run(async () => SITE_DRAFT)).drafts, 3);
+  const kept = fs.readFileSync(path.join(dir, '의회운영위원회_제1차_2026-11-23_JJ2.md'), 'utf-8');
+  official('의회운영위원회_제1차_2026-11-23_13H1150436001.md');
+  assert.equal((await run(refuse)).drafts, 2);
+  assert.ok(!fs.existsSync(path.join(dir, '의회운영위원회행정사무감사_제1차_2026-11-23_JJ1.md')));
+  assert.equal(fs.readFileSync(path.join(dir, '의회운영위원회_제1차_2026-11-23_JJ2.md'), 'utf-8'), kept, '일반 회의의 임시본은 그대로');
+
+  official('의회운영위원회_제1차_2026-11-23_13C1150436001.md');
+  official('개회식_2026-11-23_13A0000436000.md');
+  const last = await run(refuse);
+  assert.deepEqual([last.drafts, last.failures], [undefined, []]);
+  assert.equal(fs.readdirSync(dir).length, 3);
+  for (const name of fs.readdirSync(dir)) assert.match(fs.readFileSync(path.join(dir, name), 'utf-8'), /정식본$/);
+  fs.rmSync(root, { recursive: true });
+});
+
+test('CLIK에서 받아 둔 임시본이 있으면 의회 사이트에서 또 받지 않는다', async () => {
+  const root = tmp();
+  const clik = { ...draft, daesu: 13, session: 436, date: '2026-12-17', cha: '제5차' };
+  const site = parseLateList(latePage([lateRow({ uid: 5710, name: '본회의', order: '제5차', date: '2026. 12. 17.' })], 1));
+  const run = (drafts, html) => collectDrafts({ session: 436, daesu: 13, result: NOTHING, drafts, root, get: async () => html });
+  await run([clik], DRAFT);
+  assert.equal((await run(site, SITE_DRAFT)).drafts, 1);
+  fs.rmSync(root, { recursive: true });
+});
+
+test('CLIK에서도 전주시의 최근 임시회의록만 고르고, 오래된 회의가 나오면 멈춘다', async () => {
   const urls = [];
   const rows = [clikRow('제13대 436회 제1차 본회의\\\\n[임시]', '2026-11-20', 'CLIKC9'), clikRow('제13대 435회 제2차 본회의', '2026-10-26', 'CLIKR1'),
     clikRow('제12대 431회 제1차 본회의', '2026-05-01', 'CLIKR0')];
-  const get = async (url) => { urls.push(url); return `<input id="totCnt" value="99" />${rows.join()}`; };
-  const found = await fetchDrafts({ get, now: Date.parse('2026-12-30') });
+  const get = async (url) => {
+    if (url.includes('late.do')) throw new Error('HTTP 500');
+    urls.push(url);
+    return `<input id="totCnt" value="99" />${rows.join()}`;
+  };
+  const { drafts: found } = await fetchDrafts({ get, now: Date.parse('2026-12-30') });
   assert.deepEqual(found.map((m) => [m.id, m.session, m.committee]), [['CLIKC9', 436, '본회의']]);
   assert.equal(urls.length, 1);
   assert.match(new URL(urls[0]).searchParams.get('piSearch'), /063013/);

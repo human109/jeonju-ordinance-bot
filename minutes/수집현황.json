@@ -262,9 +262,16 @@
       },
       "436": {
         "daesu": 13,
-        "found": 0,
-        "saved": 0,
-        "failures": []
+        "found": 21,
+        "saved": 20,
+        "failures": [
+          {
+            "id": "JJ5715",
+            "label": "문화경제위원회 행정사무감사 제2차",
+            "error": "의회 서버에 회의록 파일이 없음"
+          }
+        ],
+        "drafts": 20
       }
     }
   },

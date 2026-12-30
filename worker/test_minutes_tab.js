@@ -135,6 +135,22 @@ test('회의록을 안건과 발언으로 나누고, 함께 상정한 안건을 
   ]);
 });
 
+test('임시회의록은 목록, 검색 결과, 회의, 발언 화면에 모두 표시하고 확정본에는 표시하지 않는다', async () => {
+  const official = MARKDOWN.replace('region: 완주군\n', '');
+  const draft = official.replace('docId: X1', 'docId: JJ1\nstatus: 임시회의록');
+  const stored = new Map();
+  buildIndex([draft, official], (name, data) => stored.set(`${DATA_PATH}/${name}`, Buffer.from(data)));
+  const only = newAssets(stored);
+  env = { ASSETS: only, COUNCIL_AGENT: { agent: new CouncilAgent({}, { ASSETS: only }) } };
+  const labels = (document) => document.querySelectorAll('.change').map((card) => card.querySelector('.meta').textContent.includes('임시회의록'));
+  assert.deepEqual(labels(await open('/minutes')).sort(), [false, true]);
+  const found = labels(await open(pathOf({ q: '유기견' })));
+  assert.deepEqual([found.length, found.filter(Boolean).length], [2, 1]);
+  const note = /최종 교정하기 전이라 법적 효력이 없고/;
+  for (const path of ['/minutes/JJ1', '/minutes/JJ1-3']) assert.match(await page(path), note, path);
+  for (const path of ['/minutes/X1', '/minutes/X1-3']) assert.doesNotMatch(await page(path), note, path);
+});
+
 test('두 글자 묶음은 낱말 안과 빈칸 하나 사이만 만들고, 짧은 말은 빈칸을 건너 맞지 않는다', () => {
   assert.deepEqual([...gramsOf('공공 자전거, 끝\n새줄')], ['공공', '공 자', '자전', '전거', '새줄']);
   assert.ok(termPattern(['공공자전거']).test('전주시 공공 자전거'));

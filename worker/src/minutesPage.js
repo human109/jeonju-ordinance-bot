@@ -42,6 +42,8 @@ export const meetingName = ({ session, committee, cha }) => `제${session}회 ${
 const fullName = (meeting) => `${COUNCILS[meeting.region]} ${meetingName(meeting)}`;
 const renderMeta = (meeting, middle = '') => `<p class="meta"><b>${meeting.region}</b>${middle}<span>${escapeHtml(meeting.date)}</span>${
   meeting.isDraft ? '<span>임시회의록</span>' : ''}</p>`;
+const renderDraftNote = ({ isDraft }) => (isDraft
+  ? '\n  <p class="card"><b>임시회의록</b>입니다. 의회가 최종 교정하기 전이라 법적 효력이 없고 내용이 바뀔 수 있습니다.</p>' : '');
 
 const agendaLabel = ({ no, title }) => `${no ? `${no}. ` : ''}${title}`;
 const agendaSummary = (agenda) => (agenda.length === 0 ? '' : `안건: ${agenda[0].title}${agenda.length > 1 ? ` 외 ${agenda.length - 1}건` : ''}`);
@@ -209,7 +211,7 @@ export function renderMeetingPage(found) {
     jsonLd: [meetingLd(meeting, agenda), breadcrumbLd([['회의록', '/minutes'], [fullName(meeting), path]])],
     body: `${renderMeta(meeting)}
   <h1>${escapeHtml(meetingName(meeting))}</h1>
-  <p class="summary">${escapeHtml(summary)}</p>
+  <p class="summary">${escapeHtml(summary)}</p>${renderDraftNote(meeting)}
   ${renderMeetingBody(found)}
   ${renderSourceButton(meeting)}`,
   });
@@ -265,7 +267,7 @@ export function renderDocPage(doc, options) {
       : { robots: isAgenda ? NOINDEX : 'noindex, nofollow' }),
     body: `${renderMeta(meeting, `<span class="tag ${isAgenda ? 'new' : 'plain'}">${isAgenda ? '안건' : '발언'}</span>`)}
   <h1>${escapeHtml(heading)}</h1>
-  <p class="lead"><a href="/minutes/${id.split('-')[0]}">${escapeHtml(meetingName(meeting))}</a></p>
+  <p class="lead"><a href="/minutes/${id.split('-')[0]}">${escapeHtml(meetingName(meeting))}</a></p>${renderDraftNote(meeting)}
   ${renderDocBody(doc, options)}
   ${near}
   ${renderSourceButton(meeting)}`,

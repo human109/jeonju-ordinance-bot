@@ -61,6 +61,8 @@ function readJeonbukResults(body, agenda) {
 }
 /** 끝부분 명단의 제목(○ 출석위원). 인원수가 없고, 발언자와 달리 ○ 뒤를 띄우며 이름이 없다. */
 const JEONBUK_ROSTER = /^\*\*○ (?:\S+|위원 아닌 의원)\*\*\s*$/;
+/** 전주 임시본의 명단 제목. 정식본은 늘 ○출석위원(9인)처럼 인원수를 적지만 임시본은 대부분 적지 않는다. */
+const DRAFT_ROSTER = /^(?:출석(?:의원|위원|전문위원|공무원)|기타참석자|회의록서명)$/;
 /** 폐회 중에 연 회의는 committee가 '폐회중'뿐이라 어느 위원회인지 회의록 종류에서 찾는다. */
 const committeeOf = ({ committee, docType = '' }) => (committee === '폐회중' && docType ? `${docType.replace(/회의록$/, '')}(폐회중)` : committee);
 
@@ -117,7 +119,8 @@ export function parseMinutes(markdown) {
     const said = /^\*\*○\s*(.+?)\s*\*\*\s*$/.exec(line)?.[1].replace(/^○\s*/, '');
     if (said && said.length <= MAX_SPEAKER_LENGTH) {
       flush();
-      const isRoster = /\(\d+(인|명)\)$/.test(said) || (isJeonbuk && JEONBUK_ROSTER.test(line));
+      const isRoster = /\(\d+(인|명)\)$/.test(said) || (isJeonbuk && JEONBUK_ROSTER.test(line))
+        || (region === '전주' && Boolean(meta.status) && DRAFT_ROSTER.test(said));
       speaker = isRoster ? null : said; // 끝부분의 출석·서명 명단은 발언이 아니다
       headingsOpen = false;
     } else if (line.startsWith('### ')) {
