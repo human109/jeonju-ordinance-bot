@@ -22,7 +22,7 @@ SQLite에 모든 상태를 저장하고, 크론 트리거가 매시 모니터링
 - `src/cache.js` — `/recent`, `/search`, `/minutes` 계열의 5분 메모리 캐시.
 - `src/search.js` / `src/searchPage.js` / `src/searchNav.js` — 저장된 조례명 검색(웹·API·봇 공용), 조례와 회의록을 함께 보여주는 `/search` 페이지, 종류 탭과 주소 (`ARCHITECTURE.md` 2.9, 2.14).
 - `src/minutesSearch.js` / `src/minutesPage.js` / `src/minutesLinks.js` / `src/minutesText.js` — 회의록 탭(`/minutes`)의 목록·검색, 화면, 조례 연결, 색인 글자 규칙
-  (`ARCHITECTURE.md` 2.12). 자료(`assets/minutes-data/`, 약 180MB)는 커밋하지 않고 `wrangler deploy`와 `wrangler dev`가 직전에 `../minutes/`에서 만든다(약 30초).
+  (`ARCHITECTURE.md` 2.12). 자료(`assets/minutes-data/`, 약 360MB)는 커밋하지 않고 `wrangler deploy`와 `wrangler dev`가 직전에 `../minutes/`에서 만든다(약 30초).
 - `src/searchTerms.json` — 생활어 사전(예: 유기견 → 동물보호·유기동물). 낱말을 더하면 `test_search.js`와 `test_unified_search.js`가 형식과 소음을 검사한다.
 - `src/bills.json` / `src/bills.js` — 전주시의회 회의록의 조례 안건 정보와, 공포된 조례에 관련 회의를 잇는 규칙
   (`ARCHITECTURE.md` 2.6). JSON은 저장소 루트에서 `node scripts/extractBills.mjs`로 만든다.
@@ -252,7 +252,7 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 | `GET /api/recent/:id` | 없음 | 변경 한 건의 상세 JSON. `comparison.articles`에 조문별 `type`·`preview`·`before`·`after`. `status` 값은 `ARCHITECTURE.md` 2.5 참고. 없는 `id`는 404 |
 | `GET /recent/:id` | 없음 | 위 상세의 HTML (바뀐 조문, 원문 링크, 요약, 관련 회의). 공유용 주소. `?panel=1`이면 목록 카드 안에 펼칠 HTML 조각만 준다 |
 | `GET /search` | 없음 | 조례·회의록 통합 검색 페이지 (HTML, 5분 캐시). `?q=`는 2~50자, `?region=`은 `/recent`와 동일, `?type=ordinance`면 조례만, `?type=minutes`면 `/minutes`로 이동 |
-| `GET /minutes` | 없음 | 회의록 목록과 검색 (HTML). `?q=` 2~50자, `?region=전주\|완주`, `?kind=agenda\|speaker\|speech`, `?page=` |
+| `GET /minutes` | 없음 | 회의록 목록과 검색 (HTML). `?q=` 2~50자, `?region=전북\|전주\|완주`, `?kind=agenda\|speaker\|speech`, `?page=` |
 | `GET /minutes/:id` | 없음 | 회의의 안건 목록(`<회의 id>`), 안건이나 발언 하나(`<회의 id>-<번호>`). `?panel=1`이면 카드 안에 펼칠 조각 |
 | `GET /robots.txt`, `/sitemap.xml`, `/llms.txt`, `/og.png` | 없음 | 검색엔진과 AI 검색, 공유 미리보기용. sitemap은 한 시간 캐시, 자료를 못 읽으면 503 |
 | `GET /api/search` | 없음 | 위 검색의 JSON. 검색어가 짧거나 길거나 모르는 지역·종류면 400. `type=ordinance`가 아니면 `minutes`에 회의록 결과(`total`·`isEstimate`·`counts`·`relatedTerms`·`items` 최대 5건)가 있고, 찾지 못했으면 `{ unavailable: region\|short\|error }`다. 나머지는 조례 결과다. `total`(전체 건수), `limit`(50), `items`(`title`·`titlePending`·`region`·`regionLabel`·`promDate`·`url`·`match`: `title`/`related`·`history`), `relatedTerms`(함께 찾은 용어), 0건일 때 `totalAllRegions`와 `hints`. `history`는 `/recent/:id`로 이어지는 변경 최대 5건이며 `why`와 `meetings`(건수)는 있을 때만 값이 있다 |

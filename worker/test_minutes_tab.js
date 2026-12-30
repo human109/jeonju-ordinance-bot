@@ -142,13 +142,13 @@ test('두 글자 묶음은 낱말 안과 빈칸 하나 사이만 만들고, 짧�
 });
 
 // --- 검색 ---
-test('합격 기준: "유기견"으로 검색하면 전주와 완주의 유기견 발언이 빠짐없이, 관련 용어보다 먼저 나온다', async () => {
+test('합격 기준: "유기견"으로 검색하면 전북, 전주, 완주의 유기견 발언이 빠짐없이, 관련 용어보다 먼저 나온다', async () => {
   const expected = parsed.flatMap(({ id, agenda, speeches }) => speeches.flatMap(({ text }, i) => (text.includes('유기견') ? [`${id}-${agenda.length + i}`] : [])));
   assert.ok(expected.length > 50, String(expected.length));
   const { items } = await searchAll('유기견');
   const direct = items.filter(({ matchedTerms }) => matchedTerms.length === 0);
   assert.deepEqual(direct.filter(({ isAgenda }) => !isAgenda).map(({ id }) => id).sort(), expected.sort());
-  assert.deepEqual(new Set(direct.map(({ meeting }) => meeting.region)), new Set(['전주', '완주']));
+  assert.deepEqual(new Set(direct.map(({ meeting }) => meeting.region)), new Set(['전북', '전주', '완주']));
   assert.deepEqual(items.slice(0, direct.length), direct);
   assert.ok(items.slice(direct.length).some(({ matchedTerms }) => matchedTerms.includes('반려동물')));
 
@@ -186,9 +186,11 @@ test('여러 낱말은 모두 맞아야 하고, 발언자와 내용을 함께 �
     assert.equal(total, counts['전체'][kind]);
     if (kind !== 'speaker') assert.ok(items.length > 0 && items.every(({ isAgenda }) => isAgenda === (kind === 'agenda')), kind);
   }
-  const { items } = await searchAll('주차', { region: '완주' });
-  assert.ok(items.length > 0 && items.length < everything.items.length);
-  assert.ok(items.every(({ meeting }) => meeting.region === '완주'));
+  for (const region of ['전북', '완주']) {
+    const { items } = await searchAll('주차', { region });
+    assert.ok(items.length > 0 && items.length < everything.items.length, region);
+    assert.ok(items.every(({ meeting }) => meeting.region === region), region);
+  }
 });
 
 test('한 번에 읽는 파일 수가 Free 한도(50개) 안이다', async () => {
@@ -218,9 +220,14 @@ test('회의 목록은 최신순으로 이어지고 지역으로 나뉘며, 펼�
   assert.equal(seen.length, summary.meetings);
   const dateOf = new Map(parsed.map(({ id, date }) => [id, date]));
   assert.deepEqual(seen.map((id) => dateOf.get(id)), [...dateOf.values()].sort().reverse());
-  const wanju = await open(pathOf({ region: '완주' }));
-  assert.ok(wanju.querySelectorAll('.change .meta b').every((b) => b.textContent === '완주'));
-  assert.deepEqual(wanju.querySelectorAll('.chips a[aria-current]').map((a) => a.textContent), ['완주']);
+  for (const region of ['전북', '전주', '완주']) {
+    const document = await open(pathOf({ region }));
+    const shown = document.querySelectorAll('.change .meta b').map((b) => b.textContent);
+    assert.ok(shown.length > 0 && shown.every((name) => name === region), region);
+    assert.deepEqual(document.querySelectorAll('.chips a[aria-current]').map((a) => a.textContent), [region]);
+    const chips = document.querySelectorAll('nav').find((nav) => nav.getAttribute('aria-label') === '지역 선택').querySelectorAll('a').map((a) => a.textContent);
+    assert.deepEqual(chips, ['전체', '전북', '전주', '완주']);
+  }
 
   const { id, agenda } = parsed.find((m) => m.agenda.length > 2);
   const panel = await page(`/minutes/${id}?panel=1`);
@@ -232,8 +239,8 @@ test('결과 카드에 회의, 날짜, 미리보기, 원문이 있고, 펼치면
   const requested = [];
   const { document, click } = openPage(await page(pathOf({ q: '유기견' })), (path) => { requested.push(path); return get(path); });
   const card = document.querySelectorAll('.change').find((el) => el.querySelector('.snippet'));
-  assert.match(card.querySelector('.meta').textContent, /(전주|완주)발언제\d+회 .+\d{4}-\d{2}-\d{2}/);
-  assert.match(card.querySelector('.source').href, /council\.jeonju\.go\.kr|clik\.nanet\.go\.kr/);
+  assert.match(card.querySelector('.meta').textContent, /(전북|전주|완주)발언제\d+회 .+\d{4}-\d{2}-\d{2}/);
+  assert.match(card.querySelector('.source').href, /council\.jeonju\.go\.kr|clik\.nanet\.go\.kr|r\.jbstatecouncil\.jeonbuk\.kr/);
   const title = card.querySelector('h2 a');
   assert.ok(await click(title));
   assert.ok(requested[0].includes('?panel=1&q='), '강조할 말을 넘긴다');
@@ -325,9 +332,26 @@ test('조례 기록이 없거나 읽지 못해도 요약과 회의록은 보여�
   assert.ok((await open(parkingPath())).querySelector('#why'));
 });
 
-test('완주군 안건에는 조례 연결을 붙이지 않는다', async () => {
-  const { id, agenda } = parsed.find((m) => m.region === '완주' && m.agenda.some(({ title }) => /조례안$/.test(title)));
-  assert.equal((await open(`/minutes/${id}-${agenda.findIndex(({ title }) => /조례안$/.test(title))}`)).querySelector('#ordinance'), null);
+test('전북과 완주군 안건에는 조례 연결을 붙이지 않는다', async () => {
+  for (const region of ['전북', '완주']) {
+    const { id, agenda } = parsed.find((m) => m.region === region && m.agenda.some(({ title }) => /조례안$/.test(title)));
+    assert.equal((await open(`/minutes/${id}-${agenda.findIndex(({ title }) => /조례안$/.test(title))}`)).querySelector('#ordinance'), null, region);
+  }
+});
+
+// --- 전북 회의록 전체의 품질 ---
+test('전북 회의록 전체: 감사와 개회식 말고는 안건이 있고, 명단이 발언으로, 제출자가 안건명으로 섞이지 않는다', (t) => {
+  const jeonbuk = all.filter((md) => md.startsWith('---\nregion: 전북특별자치도\n')).map(parseMinutes);
+  const agenda = jeonbuk.flatMap((m) => m.agenda);
+  const repeated = jeonbuk.filter((m) => { const numbers = m.agenda.filter(({ no }) => no).map(({ no }) => no); return new Set(numbers).size < numbers.length; });
+  const without = jeonbuk.filter((m) => m.agenda.length === 0);
+  t.diagnostic(`회의 ${jeonbuk.length}, 안건 ${agenda.length}, 제출자 ${agenda.filter(({ proposer }) => proposer).length}, 의결 결과 ${agenda.filter(({ result }) => result).length}, `
+    + `안건 없음 ${without.length}, 같은 번호가 겹친 회의 ${repeated.length}: ${repeated.slice(0, 8).map(({ id }) => id).join(' ')}`);
+  assert.deepEqual(without.filter(({ committee }) => !/행정사무감사$|^개회식$/.test(committee)).map(({ id }) => id), []);
+  assert.deepEqual(jeonbuk.filter((m) => m.speeches.length === 0).map(({ id }) => id), []);
+  assert.deepEqual(jeonbuk.flatMap((m) => m.speeches.filter(({ speaker }) => /^(불?출석|서명|속기사$|피감사기관|의회사무처참석자)/.test(speaker)).map(() => m.id)), []);
+  const mixed = agenda.filter(({ title }) => /(제출|발의|제의|찬성의원 \d+명)\)/.test(title)).map(({ title }) => title);
+  assert.ok(mixed.length <= 2, mixed.join('\n')); // 원문이 두 안건을 이어 붙인 것
 });
 
 // --- 배포 구성 ---

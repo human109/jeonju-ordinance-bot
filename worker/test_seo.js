@@ -27,6 +27,7 @@ globalThis.fetch = async (input) => { throw new Error(`예상하지 못한 외�
 // 주차장 조례를 심사하고 의결한 회기의 실제 회의록
 const folder = new URL('../minutes/제13대/제435회/', import.meta.url);
 const markdowns = readdirSync(folder).filter((name) => /^(도시건설위원회|본회의)/.test(name)).map((name) => readFileSync(new URL(name, folder), 'utf8'));
+markdowns.push(readFileSync(new URL('../minutes/전북특별자치도/제13대/제432회/기획행정위원회_제2차_2026-10-19_JB8747.md', import.meta.url), 'utf8'));
 const meetings = markdowns.map(parseMinutes);
 const files = new Map();
 buildIndex(markdowns, (name, data) => files.set(`${DATA_PATH}/${name}`, Buffer.from(data)));
@@ -74,7 +75,7 @@ const region = (name) => encodeURIComponent(name);
 test('색인할 페이지는 저마다 다른 제목과 설명, 정식 주소, 공유 카드를 갖는다', async () => {
   seed(PARKING);
   const paths = ['/', '/about', '/recent', `/recent?region=${region('전주')}`, `/recent?region=${region('완주')}`, detailPath(PARKING), '/search', '/minutes',
-    `/minutes?region=${region('완주')}`, `/minutes/${committee.id}`, `/minutes/${plenary.id}`];
+    `/minutes?region=${region('전북')}`, `/minutes?region=${region('완주')}`, `/minutes/${committee.id}`, `/minutes/${plenary.id}`, '/minutes/JB8747'];
   const seen = { title: new Set(), description: new Set() };
   for (const path of paths) {
     const { metas, canonical, title } = headOf(await page(path));
@@ -181,6 +182,16 @@ test('회의록에는 회의 이름, 날짜, 의회, 원문이 있다', async ()
   assert.deepEqual(minutes.about, committee.agenda.map(({ title: name }) => ({ '@type': 'Thing', name })));
 });
 
+test('전북 회의록은 전북특별자치도의회 이름과 도의회 원문 주소로 알린다', async () => {
+  const { ld, title } = headOf(await page('/minutes/JB8747'));
+  const minutes = typeOf(ld, 'CreativeWork');
+  assert.equal(minutes.name, '전북특별자치도의회 제432회 기획행정위원회 제2차 회의록');
+  assert.ok(title.startsWith(minutes.name), title);
+  assert.equal(minutes.recordedAt.organizer.name, '전북특별자치도의회');
+  assert.match(minutes.isBasedOn, /^https:\/\/r\.jbstatecouncil\.jeonbuk\.kr\//);
+  assert.equal(minutes.about.length, 11);
+});
+
 test('제목, 설명, 구조화 데이터에 들어간 값은 태그를 끊지 못한다', () => {
   const bad = '</script><img src=x onerror=alert(1)>"&';
   const html = renderChangePage({
@@ -268,7 +279,7 @@ test('sitemap.xml에는 메뉴, 지역, 조례 상세, 회의록이 정식 주�
   const entries = [...xml.matchAll(/<url><loc>([^<]+)<\/loc>(?:<lastmod>([^<]+)<\/lastmod>)?<\/url>/g)].map(([, loc, lastmod]) => [loc.replace(SITE_URL, ''), lastmod]);
   const paths = entries.map(([path]) => path);
   assert.equal(new Set(paths).size, paths.length);
-  for (const path of ['/', '/about', '/recent', `/recent?region=${region('전주')}`, '/search', '/minutes', `/minutes?region=${region('완주')}`, `/minutes/${committee.id}`]) assert.ok(paths.includes(path), path);
+  for (const path of ['/', '/about', '/recent', `/recent?region=${region('전주')}`, '/search', '/minutes', `/minutes?region=${region('전북')}`, `/minutes?region=${region('완주')}`, `/minutes/${committee.id}`, '/minutes/JB8747']) assert.ok(paths.includes(path), path);
   assert.deepEqual(entries.filter(([path]) => path.startsWith('/recent/')), [[detailPath(PARKING), '2026-11-12']], '보여주지 않는 지역은 빼고, 마지막으로 내용이 바뀐 날을 적는다');
   for (const path of paths) assert.deepEqual([headOf(await page(path)).canonical, headOf(await page(path)).metas.robots], [`${SITE_URL}${path}`, undefined], path);
 });
@@ -289,5 +300,6 @@ test('llms.txt는 서비스 설명, 주요 페이지, 자료 출처, 인용할 �
   for (const path of ['/about', '/recent', '/search', '/minutes', '/sitemap.xml']) assert.ok(text.includes(`(${SITE_URL}${path})`), path);
   assert.match(text, /법제처/);
   assert.match(text, /AI가 회의록을 읽고 요약/);
+  for (const council of ['전북특별자치도의회', '전주시의회', '완주군의회']) assert.ok(text.includes(`- ${council} 회의록: `), council);
   for (const [, url] of text.matchAll(/\((https:[^)]+)\)/g)) if (url.startsWith(SITE_URL)) assert.equal((await get(url.slice(SITE_URL.length) || '/')).status, 200, url);
 });

@@ -1,5 +1,5 @@
 // 회의록의 안건을 이유 요약과 공포된 조례에 잇는다. 잇는 규칙은 bills.js와 같고, 확실하지 않으면 잇지 않는다.
-// 조례 안건 자료(bills.json)와 요약(why.json)이 전주시에만 있어 완주군 안건은 이어지지 않는다.
+// 조례 안건 자료(bills.json)와 요약(why.json)이 전주시에만 있어 전북·완주 안건은 이어지지 않는다.
 import { meetingsOfBill, nameKey } from './bills.js';
 import bills from './bills.json';
 import { ordinanceUrl } from './format.js';

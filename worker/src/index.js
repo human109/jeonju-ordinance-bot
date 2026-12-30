@@ -4,12 +4,12 @@ import { detailCache, listCache, minutesCache, searchCache, sitemapCache } from 
 import { renderAboutPage } from './guide.js';
 import { renderHomePage } from './home.js';
 import { renderNotFoundPage } from './layout.js';
-import { getDoc, getMeeting, listMeetings, loadMeetings, minutesSkipReason, toTerms, KINDS, MINUTES_REGIONS } from './minutesSearch.js';
+import { getDoc, getMeeting, listMeetings, loadMeetings, minutesSkipReason, toTerms, KINDS } from './minutesSearch.js';
 import { billMeetingsFor } from './minutesLinks.js';
 import { renderDocPage, renderDocPanel, renderMeetingPage, renderMeetingPanel, renderMinutesListPage, renderMinutesSearchPage, renderMinutesUnavailablePage } from './minutesPage.js';
 import ogImage from './ogImage.js';
 import { parseChangeId, parseCursor, renderChangePage, renderChangePanel, renderRecentPage } from './recent.js';
-import { ALL, REGIONS, resolveRegion } from './regions.js';
+import { ALL, MINUTES_REGIONS, REGIONS, resolveRegion } from './regions.js';
 import { QUERY_ERRORS, RESULT_LIMIT, parseQuery } from './search.js';
 import { MINUTES, ORDINANCE, minutesTabHref } from './searchNav.js';
 import { MINUTES_IN_ALL, renderSearchPage } from './searchPage.js';
@@ -98,7 +98,7 @@ function toMinutesApi(result, region) {
 
 /**
  * 회의록 탭 (GET /minutes...). 해당하는 회의나 발언이 없으면 null (404)
- *  /minutes?region=전주|완주&page=                    회의 목록
+ *  /minutes?region=전북|전주|완주&page=               회의 목록
  *  /minutes?q=검색어&region=&kind=agenda|speaker|speech&page=  검색
  *  /minutes/<회의 id>, /minutes/<회의 id>-<번호>        회의의 안건 목록, 안건이나 발언 하나 (?panel=1이면 카드 안에 펼칠 내용)
  */

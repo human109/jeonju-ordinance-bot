@@ -9,6 +9,13 @@ export const REGIONS = [
 
 export const ALL = '전체';
 
+/** 회의록이 있는 지역(REGIONS의 name)과 그 의회. 지역을 더하려면 scripts/buildMinutesIndex.mjs의 isMinutes()와 REGION_NAMES도 고친다. */
+export const COUNCILS = { 전북: '전북특별자치도의회', 전주: '전주시의회', 완주: '완주군의회' };
+export const MINUTES_REGIONS = Object.keys(COUNCILS);
+export const COUNCIL_NAMES = Object.values(COUNCILS).join('·');
+/** 회의록을 가져온 곳 (화면 아래의 출처) */
+export const MINUTES_SOURCES = '전북특별자치도의회 전자회의록, 전주시의회 회의록, 국회도서관 지방의정포털(완주군의회 회의록)';
+
 /** 기관명 비교용 키. sqlStore.js listChanges()의 REPLACE와 같은 규칙이어야 한다. */
 export const orgKey = (orgName) => orgName.replaceAll(' ', '');
 

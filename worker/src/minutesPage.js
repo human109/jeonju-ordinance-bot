@@ -5,10 +5,10 @@ import { escapeHtml } from './format.js';
 import { GLOW_SCRIPT } from './glow.js';
 import { renderPage, renderSearchForm } from './layout.js';
 import { billMeetingsFor } from './minutesLinks.js';
-import { KINDS, MEETINGS_PER_PAGE, MINUTES_REGIONS, RESULTS_PER_PAGE } from './minutesSearch.js';
+import { KINDS, MEETINGS_PER_PAGE, RESULTS_PER_PAGE } from './minutesSearch.js';
 import { termPattern } from './minutesText.js';
 import { DETAIL_CSS, FOLD_BUTTON, LIST_CSS, renderMeetings, renderRegionNav, renderShareLink, renderSourceLink, renderWhy } from './recent.js';
-import { ALL } from './regions.js';
+import { ALL, COUNCILS, COUNCIL_NAMES, MINUTES_REGIONS, MINUTES_SOURCES } from './regions.js';
 import { QUERY_ERRORS } from './search.js';
 import { MINUTES, minutesHref, renderTypeNav, searchHref } from './searchNav.js';
 import { NOINDEX, breadcrumbLd, minutesLd } from './seo.js';
@@ -39,7 +39,6 @@ export function highlight(text, terms) {
 }
 
 export const meetingName = ({ session, committee, cha }) => `제${session}회 ${committee}${cha ? ` ${cha}` : ''}`;
-const COUNCILS = { 전주: '전주시의회', 완주: '완주군의회' };
 const fullName = (meeting) => `${COUNCILS[meeting.region]} ${meetingName(meeting)}`;
 const renderMeta = (meeting, middle = '') => `<p class="meta"><b>${meeting.region}</b>${middle}<span>${escapeHtml(meeting.date)}</span>${
   meeting.isDraft ? '<span>임시회의록</span>' : ''}</p>`;
@@ -72,14 +71,14 @@ const FOOTER = `<footer>
     <details>
       <summary>검색 범위와 유의사항</summary>
       <ul>
-        <li>수집해 둔 전주시의회와 완주군의회 회의록에서 안건 제목, 발언자, 발언 내용을 찾습니다. 첨부 문서와 별도 보고 자료는 찾지 않습니다.</li>
+        <li>수집해 둔 ${COUNCIL_NAMES} 회의록에서 안건 제목, 발언자, 발언 내용을 찾습니다. 첨부 문서와 별도 보고 자료는 찾지 않습니다.</li>
         <li>회의록은 의회가 공개한 뒤 모아서 올리므로 최근 회의는 아직 없을 수 있습니다.</li>
         <li>검색 건수는 어림값이라 실제보다 조금 많을 수 있습니다. 화면에 나온 결과는 원문에서 한 번 더 확인한 것입니다.</li>
         <li>${WHY_NAME} 요약과 조례 링크는 본회의에서 가결된 전주시 조례 안건 일부에만 있습니다.</li>
         <li>글자는 원문에서 자동으로 옮겼습니다. 인용할 때는 원문 회의록을 확인하세요.</li>
       </ul>
     </details>
-    <p>데이터 출처: 전주시의회 회의록, 국회도서관 지방의정포털(완주군의회)</p>
+    <p>데이터 출처: ${MINUTES_SOURCES}</p>
   </footer>`;
 
 const pageWith = ({ body, ...page }) => renderPage({
@@ -93,10 +92,10 @@ export function renderMinutesListPage({ region, page, total, offset, items, hasM
   <p class="range">${offset + 1}–${offset + items.length} / 전체 ${total}건</p>` : '<div class="card">더 보여줄 회의록이 없습니다.</div>';
   return pageWith({
     title: `의회 회의록${region === ALL ? '' : ` - ${COUNCILS[region]}`}`,
-    description: `${region === ALL ? '전주시의회와 완주군의회' : COUNCILS[region]} 회의에서 다룬 안건과 오간 발언을 최신순으로 보고 검색합니다. 회의마다 안건 목록과 원문 회의록 링크가 있습니다.`,
+    description: `${region === ALL ? COUNCIL_NAMES : COUNCILS[region]} 회의에서 다룬 안건과 오간 발언을 최신순으로 보고 검색합니다. 회의마다 안건 목록과 원문 회의록 링크가 있습니다.`,
     path: page === 1 ? minutesHref({ region }) : undefined, // 다음 쪽은 색인하지 않는다. 회의 주소는 sitemap.xml에 있다
     body: `  <h1>회의록</h1>
-  <p class="lead">전주시의회와 완주군의회 회의에서 다룬 안건과 오간 발언을 찾아봅니다.</p>
+  <p class="lead">${COUNCIL_NAMES} 회의에서 다룬 안건과 오간 발언을 찾아봅니다.</p>
   ${renderForm('', region)}
   ${renderExamples(region)}
   ${regionNav(region, (name) => minutesHref({ region: name }))}
@@ -137,7 +136,7 @@ function renderEmpty({ q, region, kind, page, counts }) {
   const steps = [
     page > 1 && `<li>${linkTo(minutesHref({ q, region, kind }), '첫 결과로 돌아가기')}</li>`,
     kind && sumOf(counts[region]) > 0 && `<li>${linkTo(minutesHref({ q, region }), '모든 종류에서 보기')}</li>`,
-    region !== ALL && others > 0 && `<li>${linkTo(minutesHref({ q }), `전주와 완주 모두에서 다시 검색 (${others}건)`)}</li>`,
+    region !== ALL && others > 0 && `<li>${linkTo(minutesHref({ q }), `모든 지역에서 다시 검색 (${others}건)`)}</li>`,
     '<li>더 짧은 말이나 낱말 하나로 바꿔 보세요.</li>',
     `<li>${linkTo(searchHref(q), '조례까지 함께 찾기')}</li>`,
   ].filter(Boolean);
@@ -162,7 +161,7 @@ function renderResults({ q, region, kind, page, result }) {
 export function renderMinutesSearchPage({ q, region, kind = null, page = 1, error, result }) {
   return pageWith({
     title: `${escapeHtml(q)} - 회의록 검색`,
-    description: '전주시의회와 완주군의회 회의록에서 안건 제목, 발언자, 발언 내용을 찾습니다.',
+    description: `${COUNCIL_NAMES} 회의록에서 안건 제목, 발언자, 발언 내용을 찾습니다.`,
     body: `  <p><a href="/minutes">← 회의록 목록</a></p>
   <h1>회의록 검색</h1>
   ${renderForm(q, region)}

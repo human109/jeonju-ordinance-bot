@@ -1,7 +1,7 @@
 // 소개 페이지 (GET /about). 이용자가 할 수 있는 일을 먼저 보여주고, 동작 원리와 기술 설명은 접어 둔다.
 import { GLOW_SCRIPT } from './glow.js';
 import { DELAY_NOTE, REGION_NAMES, REGION_NOTE, renderBotButton, renderPage } from './layout.js';
-import { REGIONS } from './regions.js';
+import { COUNCIL_NAMES, MINUTES_REGIONS, REGIONS } from './regions.js';
 import { SITE_DESCRIPTION, SITE_NAME } from './seo.js';
 import whySummaries from './why.json';
 
@@ -97,7 +97,7 @@ export function renderAboutPage({ botName } = {}) {
   <section id="about">
   <h2>${SITE_NAME}은 어떤 서비스인가요?</h2>
   <p>${SITE_DESCRIPTION} 최근 변경 목록과 조례·회의록 검색은 웹에서 보고, 새 소식은 텔레그램으로 받습니다.</p>
-  <p>조례 정보와 조문은 법제처 <a href="https://www.law.go.kr/" target="_blank" rel="noopener noreferrer">국가법령정보센터</a>에서, 이유 요약과 발언은 <a href="https://council.jeonju.go.kr/" target="_blank" rel="noopener noreferrer">전주시의회</a> 회의록과 국회도서관 <a href="https://clik.nanet.go.kr/" target="_blank" rel="noopener noreferrer">지방의정포털</a>의 완주군의회 회의록에서 가져옵니다.</p>
+  <p>조례 정보와 조문은 법제처 <a href="https://www.law.go.kr/" target="_blank" rel="noopener noreferrer">국가법령정보센터</a>에서, 이유 요약은 <a href="https://council.jeonju.go.kr/" target="_blank" rel="noopener noreferrer">전주시의회</a> 회의록에서, 안건과 발언은 전주시의회와 <a href="https://r.jbstatecouncil.jeonbuk.kr/" target="_blank" rel="noopener noreferrer">전북특별자치도의회</a> 회의록, 국회도서관 <a href="https://clik.nanet.go.kr/" target="_blank" rel="noopener noreferrer">지방의정포털</a>의 완주군의회 회의록에서 가져옵니다.</p>
   </section>
 
   <h2>이런 것을 볼 수 있습니다</h2>
@@ -105,7 +105,7 @@ export function renderAboutPage({ botName } = {}) {
     <li><b>무엇이 바뀌었나</b> 바뀐 조문의 전과 후를 비교해 달라진 말을 표시합니다.</li>
     <li><b>왜 만들어졌나, 왜 바뀌었나</b> 전주시 조례 일부는 의회 회의록에서 찾은 이유를 요약해 보여줍니다.</li>
     <li><b>한 번에 찾기</b> “유기견”처럼 평소 쓰는 말로 조례 이름과 의회 회의록을 함께 찾습니다. <a href="/search">검색하기</a></li>
-    <li><b>회의에서 무슨 말이 오갔나</b> 전주시의회와 완주군의회 회의록에서 안건과 발언을 찾습니다. <a href="/minutes">회의록 보기</a></li>
+    <li><b>회의에서 무슨 말이 오갔나</b> ${COUNCIL_NAMES} 회의록에서 안건과 발언을 찾습니다. <a href="/minutes">회의록 보기</a></li>
   </ul>
 
   <h2>자주 묻는 질문</h2>
@@ -123,7 +123,7 @@ export function renderAboutPage({ botName } = {}) {
     ${botButton ? '' : '<p>봇 주소는 아직 이 페이지에 공개하지 않았습니다. 아래는 봇을 이미 쓰는 분을 위한 안내입니다.</p>'}
     <ul>
       <li><code>/subscribe</code> 지역 목록 보기, <code>/subscribe 완주</code> 지역 구독, <code>/unsubscribe 완주</code> 구독 취소</li>
-      <li><code>/search 유기견</code> ${REGIONS.length}개 지역의 조례명과 전주·완주 회의록 검색</li>
+      <li><code>/search 유기견</code> ${REGIONS.length}개 지역의 조례명과 ${MINUTES_REGIONS.join('·')} 회의록 검색</li>
       <li><code>/의원</code> 전주시의회 의원 정보</li>
     </ul>
     <div class="msg">🔔 <b>[✏️ 개정] 전주시 전체 조례</b>

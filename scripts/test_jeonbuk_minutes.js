@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { collectSession, fetchMeetings, renderMarkdown, withCache } from './scrapeJeonbukMinutes.mjs';
-import { isMinutes } from './buildMinutesIndex.mjs';
+import { isMinutes, parseMinutes } from './buildMinutesIndex.mjs';
 
 const said = (line, label, ...lines) => `<div class="con93">						<div class="df">	<div class="item lineht" id="${line}|9">	<div class="fz16 pr20">	<span class="bullet">	<div class="check">	<input id="chk_${line}" name="x" class="talkCheck" type="checkbox"></input>	<label for="chk_${line}">	<a class="fz16 labelQColor" mcode="573" onclick="parent.popupProfile(573)" href="#memberView" name="viewLink${line}">${label}</a>	</label>	</div>	</span>	</div>	<div class="img_wrap">	<img alt=" ${label}" src="/img/popup/photo-none.png" id="img573"></img>	</div>	<div class="fz12" id="loc573"></div>	</div>	<a name="viewLine${line + 1}"></a>	<div class="item">	${lines.map((text) => `<div class="lineht">${text}</div>	<a name="viewLine0"></a>	`).join('')}</div>	</div>	</div>`;
 const bill = (n, kind, title) => `<div id="bills_${n}">	<a href="#" name="bill${n}"></a>	<div class="bar"></div>	<div class="con95 bgc-f0f0f0">	<div class="fz17 fw300 df pr">	<p class="fw500 ${kind}">${title}</p>	<span class="supple pr10" id="supple_${n}"></span>	</div>	</div>	<div class="bar"></div>	</div>`;
@@ -179,6 +179,48 @@ test('원문을 보관하면 같은 회의록을 다시 요청하지 않고, 목
   fs.rmSync(dir, { recursive: true });
 });
 
-test('수집만 한 전북 회의록은 회의록 탭 색인에 섞이지 않는다', () => {
-  assert.equal(isMinutes('전북특별자치도/제13대/제432회/본회의_제4차_2026-10-23_JB8741.md'), false);
+// --- 회의록 탭에 싣기 (buildMinutesIndex.mjs) ---
+test('전북 회의록도 회의록 탭 색인에 넣고, 수집현황과 모르는 지역은 넣지 않는다', () => {
+  assert.equal(isMinutes('전북특별자치도/제13대/제432회/본회의_제4차_2026-10-23_JB8741.md'), true);
+  assert.equal(isMinutes('수집현황.md'), false);
+  assert.equal(isMinutes('군산시/제9대/제1회/본회의.md'), false);
+});
+
+test('수집한 문서를 안건과 발언으로 나누고, 인원수 없는 명단은 발언으로 보지 않는다', () => {
+  const { agenda, speeches, ...meta } = parseMinutes(renderMarkdown(PLENARY, meeting).text);
+  assert.deepEqual(meta, {
+    id: 'JB8741', region: '전북', date: '2026-10-23', session: 432, committee: '본회의', cha: '제4차', isDraft: false, url: 'https://r.jbstatecouncil.jeonbuk.kr/assem/viewer.do?cdUid=8741',
+  });
+  assert.deepEqual(agenda.map(({ no, title, proposer }) => [no, title, proposer]), [[1, '시설 운영·관리 조례안', '이가 의원 발의'], [null, '5분자유발언(이가·박나 의원)', '']]);
+  assert.deepEqual(speeches.map(({ speaker }) => speaker), ['의장 김희수', '이가의원', '의장 김희수']);
+});
+
+/** 안건 목록과 본문으로 만든 전북 회의록의 안건들 */
+const agendaOf = (items, body = '', { heading = '심사된 안건', front = 'committee: 교육위원회\ndocType: 교육위원회회의록' } = {}) => parseMinutes(
+  `---\nregion: 전북특별자치도\nsession: 1\n${front}\ndate: 2026-01-01\ndocId: JB1\nsourceUrl: https://example.test\n---\n\n# 제목\n\n## 의사일정\n- 1. 의사일정의 이름\n\n## ${heading}\n${items.map((item) => `- ${item}`).join('\n')}\n\n---\n\n**○위원장 이가**\n\n${body}\n`);
+
+test('전북 회의록의 제출자 표기를 안건명에서 떼고, 소관 부서와 (계속)은 남긴다', () => {
+  const { agenda } = agendaOf(['1. 가 조례안(이가 의원 외 1명 발의, 찬성의원 7명)', '2. 나 조례안(박나 의원 발 의, 찬 성의원 15 명)', '3. 휴회의 건(의장 제의)', '4. 다 동의안(교육협력과)(도지사 제출)(계속)',
+    '5. 예산안(교육감 제출)-정책국·대변인', '6. 결산안(교육감 제출)····', '7. COVID-19 지원 조례안(다라 의원 발의)'], '', { heading: '심사된안건' });
+  assert.deepEqual(agenda.map(({ title, proposer }) => [title, proposer]), [['가 조례안', '이가 의원 외 1명 발의, 찬성의원 7명'], ['나 조례안', '박나 의원 발 의, 찬 성의원 15 명'], ['휴회의 건', '의장 제의'],
+    ['다 동의안(교육협력과)(계속)', '도지사 제출'], ['예산안-정책국·대변인', '교육감 제출'], ['결산안', '교육감 제출'], ['COVID-19 지원 조례안', '다라 의원 발의']]);
+});
+
+test('전북 위원회의 의결은 번호나 안건명이 안건 하나와 맞을 때만 적는다', () => {
+  const { agenda } = agendaOf(['1. 전북 가 조례안', '2. 2026년도 나 동의안', '3. 다 출연 동의안(미래산업과)', '4. 다 출연 동의안(창업지원과)', '5. 라 조례안', '6. 마 수정예산안', '7. 바 조례안', '8. 위원장 선임의 건'], [
+    '다른 의견이 없으므로 전북 가 조례안은 수정안대로 가결되었음을 선포합니다.', '다른 의견이 없으므로 2026년 나 동의안은 부결되었음을 선포합니다.', '그러면 미래산업과 소관 다 출연 동의안은 원안대로 가결되었음을 선포합니다.',
+    '표결결과 재석의원 35명 중 찬성 35명으로 의사일정 제5항은 가결되었음을 선포합니다.', '다른 의견이 없으므로 마 수정예산안은 원안대로 가결되었음을 선포합니다.', '다른 의견이 없으므로 원안대로 가결되었음을 선포합니다.',
+    '의사일정 제8항에 대하여 의견 있습니까?', '이의가 없으므로 경미한 사항은 위원장에게 위임하여 처리하자는 안이 가결되었음을 선포합니다.'].join('\n\n'));
+  assert.deepEqual(agenda.map(({ result }) => result), ['수정가결', '부결', null, null, '가결', '원안가결', null, null]);
+});
+
+test('안건 목록의 글자가 잘려도 번호가 같은 본문 제목과 한 안건으로 보고, 번호를 다시 쓴 다른 안건은 나눈다', () => {
+  const { agenda } = agendaOf(['1. 가 조례 일부 개 정조례안(이가 의원 발의, 찬', '2. 나 산안(교육감 제출)'],
+    ['### 1. 가 조례 일부개정조례안(이가 의원 발의, 찬성의원 7명)', '### 2. 나 결산안(교육감 제출)', '### 1. 다른 조례안(교육감 제출)'].join('\n\n'));
+  assert.deepEqual(agenda.map(({ no, title, proposer }) => [no, title, proposer]),
+    [[1, '가 조례 일부개정조례안', '이가 의원 발의, 찬성의원 7명'], [2, '나 결산안', '교육감 제출'], [1, '다른 조례안', '교육감 제출']]);
+});
+
+test('폐회 중에 연 회의는 어느 위원회인지 회의록 종류로 보여준다', () => {
+  assert.equal(agendaOf(['1. 가 조례안'], '', { front: 'committee: 폐회중\ndocType: 기획행정위원회회의록' }).committee, '기획행정위원회(폐회중)');
 });

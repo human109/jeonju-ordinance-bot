@@ -3,7 +3,7 @@
 import { SITE_URL } from './config.js';
 import { escapeHtml } from './format.js';
 import { DATA_PATH } from './minutesText.js';
-import { ALL, REGIONS } from './regions.js';
+import { ALL, COUNCIL_NAMES, REGIONS } from './regions.js';
 
 export const SITE_NAME = '조례 알림';
 export const NOINDEX = 'noindex, follow';
@@ -130,12 +130,13 @@ export const renderLlms = () => `# ${SITE_NAME}
 - [최근 변경](${absolute('/recent')}): 제정·개정·폐지된 조례 목록, 공포일 최신순. 조례마다 상세 페이지가 있습니다.
 ${REGIONS.map(({ name, orgNames }) => `- [${orgNames[0]} 최근 변경](${absolute(`/recent?${new URLSearchParams({ region: name })}`)})`).join('\n')}
 - [통합 검색](${absolute('/search')}): 조례 이름과 회의록(안건, 발언자, 발언 내용)을 함께 검색. 조례 본문은 찾지 않습니다.
-- [회의록](${absolute('/minutes')}): 전주시의회와 완주군의회 회의록의 안건과 발언
+- [회의록](${absolute('/minutes')}): ${COUNCIL_NAMES} 회의록의 안건과 발언
 - [사이트맵](${absolute('/sitemap.xml')}): 조례 상세와 회의록 주소
 
 ## 자료 출처
 
 - 조례 정보와 조문: 법제처 [국가법령정보센터](https://www.law.go.kr/). 상세 페이지마다 원문 링크가 있습니다.
+- 전북특별자치도의회 회의록: [전북특별자치도의회 전자회의록](https://r.jbstatecouncil.jeonbuk.kr/)
 - 전주시의회 회의록: [전주시의회](https://council.jeonju.go.kr/)
 - 완주군의회 회의록: 국회도서관 [지방의정포털](https://clik.nanet.go.kr/)
 
@@ -144,5 +145,5 @@ ${REGIONS.map(({ name, orgNames }) => `- [${orgNames[0]} 최근 변경](${absolu
 - 조례의 정확한 내용과 효력은 상세 페이지에 있는 국가법령정보센터 원문을 확인하고 인용하세요.
 - “왜 만들어졌나”, “왜 바뀌었나”, “왜 폐지됐나”는 전주시 조례 일부에만 있고, AI가 회의록을 읽고 요약한 것입니다. 문장마다 발언자와 회의록 링크가 있습니다.
 - 제안 이유는 제안한 사람의 주장이며 확인된 효과가 아닙니다.
-- 전북특별자치도는 도에서 만든 조례만 다루고, 시군 조례는 전주시와 완주군만 다룹니다.
+- 전북특별자치도는 도에서 만든 조례만 다루고, 시군 조례는 전주시와 완주군만 다룹니다. 회의록도 도의회와 이 두 의회 것만 있습니다.
 `;

@@ -5,7 +5,7 @@ import { GLOW_SCRIPT } from './glow.js';
 import { DELAY_NOTE, REGION_NAMES, REGION_NOTE, renderPage, renderSearchForm } from './layout.js';
 import { LIST_CSS, dateOf, renderBadges, renderCard, renderRegionNav } from './recent.js';
 import { MINUTES_CSS, renderMinutesResult } from './minutesPage.js';
-import { ALL, REGIONS } from './regions.js';
+import { ALL, COUNCIL_NAMES, MINUTES_REGIONS, MINUTES_SOURCES, REGIONS } from './regions.js';
 import { QUERY_ERRORS, RESULT_LIMIT } from './search.js';
 import { ORDINANCE, minutesTabHref, renderTypeNav, searchHref } from './searchNav.js';
 
@@ -72,7 +72,7 @@ function renderOrdinances({ q, region, regionLabel, type, result, limit }) {
 
 /** 회의록을 찾지 않았거나 못 찾은 까닭 (index.js findMinutes()의 unavailable) */
 const minutesNote = (reason, { q, regionLabel }) => ({
-  region: `${escapeHtml(regionLabel)} 회의록은 없습니다. 회의록은 전주시의회와 완주군의회 것만 모읍니다. ${linkTo(minutesTabHref(q, ALL), '전주와 완주 회의록에서 찾기')}`,
+  region: `${escapeHtml(regionLabel)} 회의록은 없습니다. 회의록은 ${COUNCIL_NAMES} 것만 모읍니다. ${linkTo(minutesTabHref(q, ALL), '다른 지역 회의록에서 찾기')}`,
   short: '회의록은 두 글자 이상인 낱말로만 찾습니다.',
   error: `회의록을 불러오지 못했습니다. 잠시 뒤에 ${linkTo(minutesTabHref(q, ALL), '회의록에서 다시 찾아')} 보세요.`,
 }[reason]);
@@ -121,14 +121,14 @@ export function renderSearchPage({ q, region, type = null, error, result, minute
   const notice = error && error !== 'empty' ? `<div class="card">${QUERY_ERRORS[error]}</div>` : '';
   return renderPage({
     title: `${q ? `${escapeHtml(q)} - ` : ''}${type === ORDINANCE ? '조례' : '조례·회의록'} 검색`,
-    description: `${REGION_NAMES}의 조례 이름과 전주시의회·완주군의회 회의록을 한 번에 찾습니다. “유기견”처럼 평소 쓰는 말로도 찾고, 조례의 변경 이력과 의원들의 발언을 함께 보여줍니다.`,
+    description: `${REGION_NAMES}의 조례 이름과 ${COUNCIL_NAMES} 회의록을 한 번에 찾습니다. “유기견”처럼 평소 쓰는 말로도 찾고, 조례의 변경 이력과 의원들의 발언을 함께 보여줍니다.`,
     path: q || type ? undefined : '/search', // 검색 결과는 색인하지 않는다
     section: '/search',
     css: `${LIST_CSS}\n${MINUTES_CSS}`,
     script: EXPAND_SCRIPT + GLOW_SCRIPT,
     body: `  <h1>통합 검색</h1>
   ${renderSearchForm({ q, region: region === ALL ? '' : region, type: type ?? '' })}
-  <p class="lead">조례는 ${REGION_NAMES}의 조례명에서 찾습니다. 조례 본문은 찾지 않습니다.${type === ORDINANCE ? '' : ' 회의록은 전주·완주 의회의 안건과 발언에서 찾습니다.'}</p>
+  <p class="lead">조례는 ${REGION_NAMES}의 조례명에서 찾습니다. 조례 본문은 찾지 않습니다.${type === ORDINANCE ? '' : ` 회의록은 ${MINUTES_REGIONS.join('·')} 의회의 안건과 발언에서 찾습니다.`}</p>
   ${renderRegionNav(region, (name) => searchHref(q, name, type))}
   ${result ? renderResults({ q, region, regionLabel, type, result, minutes }) : `${notice}${renderExamples(region)}`}
   <footer>
@@ -143,7 +143,7 @@ export function renderSearchPage({ q, region, type = null, error, result, minute
         <li>회의록은 의회가 공개한 뒤 모아서 올리므로 최근 회의는 아직 없을 수 있습니다. 회의록 검색 건수는 어림값입니다.</li>
       </ul>
     </details>
-    <p>데이터 출처: 법제처 국가법령정보 Open API, 전주시의회 회의록, 국회도서관 지방의정포털(완주군의회)</p>
+    <p>데이터 출처: 법제처 국가법령정보 Open API, ${MINUTES_SOURCES}</p>
   </footer>`,
   });
 }

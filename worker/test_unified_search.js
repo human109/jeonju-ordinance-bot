@@ -30,9 +30,10 @@ globalThis.fetch = async (input, init) => {
   return Response.json({ ok: true });
 };
 
-// 유기견 발언이 있는 전주·완주 회의록
+// 유기견 발언이 있는 전주·완주·전북 회의록
 const markdowns = ['제12대/제397회/문화경제위원회_제3차_2022-11-29_12C1480397003', '제12대/제419회/문화경제위원회_제1차_2025-04-14_12C1480419001',
-  '완주군/제9대/제297회/행정사무감사특별위원회_제5차_2025-11-28_CLIKC1388347211846362'].map((name) => readFileSync(new URL(`../minutes/${name}.md`, import.meta.url), 'utf8'));
+  '완주군/제9대/제297회/행정사무감사특별위원회_제5차_2025-11-28_CLIKC1388347211846362',
+  '전북특별자치도/제12대/제409회/농산업경제위원회_제2차_2024-05-08_JB7241'].map((name) => readFileSync(new URL(`../minutes/${name}.md`, import.meta.url), 'utf8'));
 const files = new Map();
 buildIndex(markdowns, (name, data) => files.set(`${DATA_PATH}/${name}`, Buffer.from(data)));
 const assets = { fetch: async (url) => (files.has(url.pathname) ? new Response(files.get(url.pathname)) : new Response('', { status: 404 })) };
@@ -127,18 +128,34 @@ test('조례 탭은 회의록을 찾지 않고, 검색창과 지역 필터가 �
   assert.equal((await get(pathOf({ q: '유기견', type: 'constructor' }))).status, 200);
 });
 
-test('지역을 고르면 조례와 회의록에 함께 적용하고, 회의록이 없는 지역은 그렇다고 알린다', async () => {
+test('지역을 고르면 조례와 회의록에 함께 적용하고, 세 지역 모두 회의록이 나온다', async () => {
   seed(...ANIMALS, ['완주군 동물보호 조례', WANJU], ['전북특별자치도 동물보호 조례', JEONBUK]);
   const wanju = await open(pathOf({ q: '유기견', region: '완주' }));
   assert.deepEqual(textsOf(wanju, '#ordinances h2 a'), ['완주군 동물보호 조례']);
   assert.ok(textsOf(wanju, '#minutes .meta b').length > 0);
   assert.ok(textsOf(wanju, '#minutes .meta b').every((name) => name === '완주'));
-  searched = [];
   const jeonbuk = await open(pathOf({ q: '유기견', region: '전북' }));
-  assert.equal(searched.length, 0);
   assert.deepEqual(textsOf(jeonbuk, '#ordinances h2 a'), ['전북특별자치도 동물보호 조례']);
-  assert.match(jeonbuk.querySelector('#minutes').textContent, /전북 회의록은 없습니다/);
-  assert.deepEqual((await api({ q: '유기견', region: '전북' })).minutes, { unavailable: 'region' });
+  assert.ok(textsOf(jeonbuk, '#minutes .meta b').length > 0);
+  assert.ok(textsOf(jeonbuk, '#minutes .meta b').every((name) => name === '전북'));
+  assert.doesNotMatch(jeonbuk.querySelector('#minutes').textContent, /회의록은 없습니다/);
+  assert.equal(tabsOf(jeonbuk)[2][1], '/minutes?q=유기견&region=전북');
+  const { minutes } = await api({ q: '유기견', region: '전북' });
+  assert.ok(minutes.total > 0 && minutes.items.every(({ region }) => region === '전북'));
+});
+
+test('봇의 /search 회의록 결과에도 전북 회의록이 지역 이름과 함께 나온다', async () => {
+  const [{ snippet }] = (await api({ q: '유기견', region: '전북' })).minutes.items;
+  const word = snippet.match(/[가-힣]{4,}/g).find((text) => !markdowns.slice(0, 3).some((md) => md.includes(text)));
+  assert.match(await bot(`/search ${word}`), /• \[전북\] [^]*제409회 농산업경제위원회 제2차/);
+});
+
+test('조례만 다루고 회의록이 없는 지역이 생기면 찾지 않고 그 까닭을 알린다', async () => {
+  const { minutesSkipReason } = await import('./src/minutesSearch.js');
+  const { renderSearchPage } = await import('./src/searchPage.js');
+  assert.equal(minutesSkipReason(['유기견'], '군산'), 'region');
+  const result = { total: 0, totalAllRegions: 0, items: [], hints: [], relatedTerms: [] };
+  assert.match(renderSearchPage({ q: '유기견', region: '군산', result, minutes: { unavailable: 'region' } }), /회의록은 없습니다/);
 });
 
 test('조례가 많으면 전체 탭에서는 10건만 보이고 나머지는 조례 탭에서 모두 본다', async () => {

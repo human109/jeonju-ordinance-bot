@@ -89,7 +89,7 @@ test('히어로에는 제목, 한 줄 소개, 통합 검색창, 텔레그램 버
 
 test('메인의 숫자는 실제 지역 수, 요약 수, 회의록 수와 같다', async () => {
   const main = (await open('/')).document.querySelector('main').textContent;
-  const minutes = readdirSync(new URL('../minutes/', import.meta.url), { recursive: true }).filter(isMinutes); // 수집만 하고 탭에 싣지 않은 지역(전북특별자치도)은 세지 않는다
+  const minutes = readdirSync(new URL('../minutes/', import.meta.url), { recursive: true }).filter(isMinutes); // 탭에 싣는 회의록만 센다
   for (const text of [`지역 ${REGIONS.length}곳 · 1시간마다 확인`, `${summaries.length.toLocaleString('en-US')}건`, `${minutes.length.toLocaleString('en-US')}건`]) assert.ok(main.includes(text), text);
 });
 

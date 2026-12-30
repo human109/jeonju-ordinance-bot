@@ -1,7 +1,6 @@
 // 통합 검색의 주소와 종류 탭. /search(전체·조례)와 /minutes(회의록)가 함께 쓴다 (ARCHITECTURE.md 2.14).
 import { escapeHtml } from './format.js';
-import { MINUTES_REGIONS } from './minutesSearch.js';
-import { ALL } from './regions.js';
+import { ALL, MINUTES_REGIONS } from './regions.js';
 
 export const ORDINANCE = 'ordinance';
 export const MINUTES = 'minutes';

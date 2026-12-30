@@ -4,14 +4,14 @@ import { GLOW_SCRIPT } from './glow.js';
 import { FEATURES_CSS } from './guide.js';
 import { DELAY_NOTE, REGION_NAMES, REGION_NOTE, renderBotButton, renderPage, renderSearchForm } from './layout.js';
 import { LIST_CSS, dateOf, emptyNoteFor, recentHref, renderItem, renderRegionNav } from './recent.js';
-import { ALL, REGIONS } from './regions.js';
+import { ALL, COUNCIL_NAMES, MINUTES_SOURCES, REGIONS } from './regions.js';
 import { SITE_DESCRIPTION, siteLd } from './seo.js';
 import whySummaries from './why.json';
 
 /** 메인에 보여줄 건수. 나머지는 /recent로 잇는다. */
 export const FEED_SIZE = 10;
-/** minutes/에 있는 회의록 수. 메인을 열 때마다 회의 목록(0.3MB)을 읽지 않으려고 적어 둔다. 실제와 다르면 test_home.js가 실패한다. */
-const MINUTES_COUNT = 1120;
+/** minutes/에 있는 회의록 수. 메인을 열 때마다 회의 목록(약 0.6MB)을 읽지 않으려고 적어 둔다. 실제와 다르면 test_home.js가 실패한다. */
+const MINUTES_COUNT = 2169;
 const count = (n) => `${n.toLocaleString('en-US')}건`;
 
 // --- 도시 그림. [너비, 높이]를 왼쪽부터 이어 붙인다. 너비의 합은 1200이다. ---
@@ -137,13 +137,13 @@ export function renderHomePage({ recent = null, botName } = {}) {
   <h2>함께 볼 수 있는 자료</h2>
   <ul class="features">
     <li><b>왜 만들어졌나, 왜 바뀌었나</b> 전주시 조례의 배경을 전주시의회 회의록에서 찾아 요약했습니다. 요약 ${count(whySummaries.length)}. <br/><a href="${recentHref(ALL, { whyOnly: true })}">이유 있는 조례 보기</a></li>
-    <li><b>의회 회의록</b> 전주시의회와 완주군의회 회의록 ${count(MINUTES_COUNT)}에서 안건과 발언을 찾습니다. <br/><a href="/minutes">회의록 보기</a></li>
+    <li><b>의회 회의록</b> ${COUNCIL_NAMES} 회의록 ${count(MINUTES_COUNT)}에서 안건과 발언을 찾습니다. <br/><a href="/minutes">회의록 보기</a></li>
   </ul>
 
   <footer>
     <p>${REGION_NOTE}</p>
     <p>${DELAY_NOTE}</p>
-    <p>출처: 법제처 국가법령정보 Open API, 전주시의회 회의록, 국회도서관 지방의정포털(완주군의회 회의록). <a href="/about">서비스 소개</a></p>
+    <p>출처: 법제처 국가법령정보 Open API, ${MINUTES_SOURCES}.<a href="/about">서비스 소개</a></p>
   </footer>
   </div>`,
   });

@@ -1,13 +1,12 @@
 // 회의록 목록과 검색. 자료는 번들이 아니라 정적 자산(scripts/buildMinutesIndex.mjs가 만든다)에서 필요한 조각만 읽는다 (ARCHITECTURE.md 2.12).
 // 외부 서버와 Durable Object는 쓰지 않는다. Free 플랜의 CPU 10ms와 요청당 하위 요청 50개에 맞춰 읽는 파일 수를 제한한다.
 import { DATA_PATH, FIELDS, LOOSE_LENGTH, shardOf, termPattern, wordsOf } from './minutesText.js';
-import { ALL } from './regions.js';
+import { ALL, MINUTES_REGIONS } from './regions.js';
 import { relatedTermsOf } from './search.js';
 
 export const MEETINGS_PER_PAGE = 30;
 export const RESULTS_PER_PAGE = 15; // 결과마다 본문 조각을 하나씩 읽는다
 export const MAX_INDEX_FILES = 24;
-export const MINUTES_REGIONS = ['전주', '완주'];
 
 /** 결과 종류. 한 결과는 한 종류에만 든다. speaker는 발언자 이름에, speech는 발언 내용에만 맞은 발언이다. */
 export const KINDS = { agenda: '안건', speaker: '발언자', speech: '발언 내용' };
