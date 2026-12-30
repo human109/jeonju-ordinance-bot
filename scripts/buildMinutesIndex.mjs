@@ -138,8 +138,8 @@ export function parseMinutes(markdown) {
   if (isJeonbuk) {
     for (const [at, result] of readJeonbukResults(body, agenda)) agenda[at].result = result;
   } else {
-    const { results } = readDecisions(body);
     const numbered = agenda.filter(({ no }) => no !== null);
+    const { results } = readDecisions(body, region === '완주' ? numbered : []);
     // 같은 번호가 둘이면(오전·오후로 나눈 회의 등) 어느 안건의 결과인지 알 수 없어 적지 않는다.
     for (const item of numbered) if (numbered.filter(({ no }) => no === item.no).length === 1) item.result = results.get(item.no) ?? null;
   }

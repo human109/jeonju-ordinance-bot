@@ -24,7 +24,7 @@ SQLite에 모든 상태를 저장하고, 크론 트리거가 매시 모니터링
 - `src/minutesSearch.js` / `src/minutesPage.js` / `src/minutesLinks.js` / `src/minutesText.js` — 회의록 탭(`/minutes`)의 목록·검색, 화면, 조례 연결, 색인 글자 규칙
   (`ARCHITECTURE.md` 2.12). 자료(`assets/minutes-data/`, 약 360MB)는 커밋하지 않고 `wrangler deploy`와 `wrangler dev`가 직전에 `../minutes/`에서 만든다(약 30초).
 - `src/searchTerms.json` — 생활어 사전(예: 유기견 → 동물보호·유기동물). 낱말을 더하면 `test_search.js`와 `test_unified_search.js`가 형식과 소음을 검사한다.
-- `src/bills.json` / `src/bills.js` — 전주시의회 회의록의 조례 안건 정보와, 공포된 조례에 관련 회의를 잇는 규칙
+- `src/bills.json` / `src/bills.js` — 전주시의회·완주군의회 회의록의 조례 안건 정보와, 공포된 조례에 관련 회의를 잇는 규칙
   (`ARCHITECTURE.md` 2.6). JSON은 저장소 루트에서 `node scripts/extractBills.mjs`로 만든다.
 - `src/why.json` / `src/why.js` — 회의록을 근거로 미리 써 둔 "왜 만들어졌나·바뀌었나" 요약과 표시 규칙 (`ARCHITECTURE.md` 2.7).
   Worker는 LLM을 부르지 않는다. 고친 뒤에는 저장소 루트에서 `node scripts/reviewWhy.mjs`를 실행한다.

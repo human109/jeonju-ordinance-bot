@@ -253,7 +253,7 @@ test('소개의 숫자는 실제 지역 수, 요약 수, 확인 주기와 같다
   const { REGIONS } = await import('./src/regions.js');
   const summaries = (await import('./src/why.json')).default;
   assert.deepEqual(document.querySelectorAll('.stats div').map((el) => [el.querySelector('dt').textContent, el.querySelector('dd').textContent]),
-    [['살펴보는 지역', `${REGIONS.length}곳`], ['전주시의회 회의록 요약', `${summaries.length}건`], ['새 조례 확인', '1시간마다']]);
+    [['살펴보는 지역', `${REGIONS.length}곳`], ['의회 회의록 요약', `${summaries.length}건`], ['새 조례 확인', '1시간마다']]);
   assert.match(readFileSync(new URL('./wrangler.jsonc', import.meta.url), 'utf8'), /"crons": \["0 \* \* \* \*"\]/);
 });
 
@@ -309,11 +309,11 @@ test('조문 비교가 없는 카드는 그 사실과 까닭을 적고, 비교�
 test('"왜 만들어졌나·바뀌었나 있는 조례만 보기"는 이유가 있는 조례만 최신순으로 이어 보여준다', async () => {
   const summaries = (await import('./src/why.json')).default;
   const bills = (await import('./src/bills.json')).default;
-  const { parseBillTitle } = await import('./src/bills.js');
+  const { municipalityOf, parseBillTitle } = await import('./src/bills.js');
   const dayAfter = (date, days) => new Date(Date.parse(date) + days * 86400000).toISOString().slice(0, 10).replaceAll('-', '');
   const changes = summaries.flatMap(({ date, title }) => {
     const bill = bills.find((b) => b.committee === '본회의' && b.date === date && b.title === title);
-    return bill && parseBillTitle(title) ? [{ title: bill.newName ?? bill.name, revision: bill.action, kind: 'amended', promDate: dayAfter(date, 14) }] : [];
+    return bill && parseBillTitle(title) ? [{ title: bill.newName ?? bill.name, orgName: `전북특별자치도 ${municipalityOf(bill)}`, revision: bill.action, kind: 'amended', promDate: dayAfter(date, 14) }] : [];
   });
   seed(...changes, ...Array.from({ length: 40 }, (_, i) => ({ title: `이유 없는 조례 ${i}`, promDate: String(20270101 + i) })));
   const expected = [];
@@ -347,7 +347,7 @@ test('이유 이름은 제정이면 "왜 만들어졌나", 폐지면 "왜 폐지
   const summaries = (await import('./src/why.json')).default;
   const bills = (await import('./src/bills.json')).default;
   const cases = Object.entries(LABELS).map(([action, label]) => {
-    const bill = bills.find((b) => b.committee === '본회의' && b.action === action && !b.newName
+    const bill = bills.find((b) => b.committee === '본회의' && b.action === action && b.name.startsWith('전주시') && !b.newName
       && summaries.some((s) => s.date === b.date && s.title === b.title && s.proposal.length > 0));
     const promDate = new Date(Date.parse(bill.date) + 14 * 86400000).toISOString().slice(0, 10).replaceAll('-', '');
     return { label, change: { title: bill.name, revision: action, kind: 'amended', promDate } };
@@ -380,17 +380,19 @@ test('필터와 안내 문구는 만들어진 이유와 바뀐 이유를 함께 
   for (const path of ['/', '/about']) assert.match(await page(path), /<b>왜 만들어졌나, 왜 바뀌었나<\/b>/, path);
 });
 
-test('왜 바뀌었나 필터는 요약이 있을 수 있는 전체와 전주에서만 권하고, 다른 지역에서는 까닭을 알린다', async () => {
+test('왜 바뀌었나 필터는 요약이 있을 수 있는 전체, 전주, 완주에서만 권하고, 다른 지역에서는 까닭을 알린다', async () => {
   seed(PARKING);
   const at = (region, why = '') => `/recent?region=${encodeURIComponent(region)}${why}`;
   const toggleOf = async (path) => openPage(await page(path), get).document.querySelector('.why-filter a');
   assert.equal(new URL((await toggleOf('/recent')).href).search, '?why=1');
   assert.equal(new URL((await toggleOf(at('전주'))).href).searchParams.get('region'), '전주');
-  assert.equal(await toggleOf(at('완주')), null);
+  assert.equal(new URL((await toggleOf(at('완주'))).href).searchParams.get('region'), '완주');
+  assert.equal(await toggleOf(at('전북')), null);
   assert.equal(cardsOf(await page(at('전주', '&why=1'))).length, 1);
-  const empty = await page(at('완주', '&why=1'));
+  assert.equal(cardsOf(await page(at('완주', '&why=1'))).length, 0);
+  const empty = await page(at('전북', '&why=1'));
   assert.equal(cardsOf(empty).length, 0);
-  assert.match(empty, /전주시 조례에만/);
+  assert.match(empty, /전주시와 완주군 조례에만/);
 });
 
 test('목록 아래에 지금 구간과 전체 건수를 적고, 보는 도중 새 조례가 올라와도 맞다', async () => {

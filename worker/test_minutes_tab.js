@@ -485,11 +485,18 @@ test('조례 기록이 없거나 읽지 못해도 요약과 회의록은 보여�
   assert.ok((await open(parkingPath())).querySelector('#why'));
 });
 
-test('전북과 완주군 안건에는 조례 연결을 붙이지 않는다', async () => {
-  for (const region of ['전북', '완주']) {
-    const { id, agenda } = parsed.find((m) => m.region === region && m.agenda.some(({ title }) => /조례안$/.test(title)));
-    assert.equal((await open(`/minutes/${id}-${agenda.findIndex(({ title }) => /조례안$/.test(title))}`)).querySelector('#ordinance'), null, region);
-  }
+test('전북 안건에는 조례 연결을 붙이지 않는다', async () => {
+  const { id, agenda } = parsed.find((m) => m.region === '전북' && m.agenda.some(({ title }) => /조례안$/.test(title)));
+  assert.equal((await open(`/minutes/${id}-${agenda.findIndex(({ title }) => /조례안$/.test(title))}`)).querySelector('#ordinance'), null);
+});
+
+test('본회의에서 가결된 완주군 조례 안건은 관련 회의를 보여준다', async () => {
+  const wanju = parsed.filter((m) => m.region === '완주');
+  const bill = bills.find((b) => b.committee !== '본회의' && b.name.startsWith('완주') && wanju.some(({ url }) => url === b.url)
+    && bills.some((p) => p.committee === '본회의' && p.session === b.session && p.name === b.name && p.action === b.action));
+  const { id, agenda } = wanju.find(({ url }) => url === bill.url);
+  const document = await open(`/minutes/${id}-${agenda.findIndex(({ title }) => title === bill.title)}`);
+  assert.ok(document.querySelector('#ordinance'), bill.title);
 });
 
 // --- 전북 회의록 전체의 품질 ---

@@ -14,7 +14,7 @@ import { REASON_NOT_FOUND, WHY_NAME, whyFor, whyLabel, withPaths } from './why.j
 import whySummaries from './why.json';
 
 export const PAGE_SIZE = 30;
-const WHY_REGION = '전주'; // 회의록 요약(why.json)은 전주시 조례에만 있다
+const WHY_REGIONS = ['전주', '완주']; // 회의록 요약(why.json)과 안건 자료(bills.json)가 있는 지역 (regions.js의 name)
 
 // 비교 결과가 없을 때 상세 페이지에 보여줄 설명 (status의 뜻은 monitorCore.js compareArticles() 참고)
 const COMPARISON_NOTES = {
@@ -90,7 +90,8 @@ export function listPage(store, { region, orgNames, after }) {
 
 /** 이유 요약(이유를 찾은 것)이 있는 변경 전부, 최신순. 요약이 있는지는 SQL로 알 수 없어 그 지역 기록을 모두 읽는다. */
 export function listWhyItems(store) {
-  return toItems(store.listChanges(REGIONS.find(({ name }) => name === WHY_REGION).orgNames, { limit: -1 })).filter(({ why }) => why?.reasonFound);
+  const orgNames = REGIONS.filter(({ name }) => WHY_REGIONS.includes(name)).flatMap((region) => region.orgNames);
+  return toItems(store.listChanges(orgNames, { limit: -1 })).filter(({ why }) => why?.reasonFound);
 }
 
 /** listPage()와 같은 모양으로 listWhyItems() 결과의 한 페이지를 준다. */
@@ -426,7 +427,7 @@ export const renderRegionNav = (region, hrefOf, regions = REGIONS) => `<nav clas
 
 /** 이유 요약 필터를 켜고 끄는 링크. 요약이 있을 수 없는 지역에서는 켜 둔 때만 보여준다. */
 function renderWhyFilter(region, whyOnly) {
-  if (!whyOnly && ![ALL, WHY_REGION].includes(region)) return '';
+  if (!whyOnly && ![ALL, ...WHY_REGIONS].includes(region)) return '';
   const label = whyOnly ? `✓ ${WHY_NAME} 있는 조례만 보는 중 (누르면 해제)` : `${WHY_NAME} 있는 조례만 보기`;
   return `
   <p class="chips why-filter"><a href="${escapeHtml(recentHref(region, { whyOnly: !whyOnly }))}"${whyOnly ? ' aria-current="true"' : ''}>${label}</a></p>`;
@@ -435,8 +436,8 @@ function renderWhyFilter(region, whyOnly) {
 export function emptyNoteFor({ region, whyOnly, isFirst }) {
   if (!isFirst) return '더 보여줄 조례가 없습니다.';
   if (!whyOnly) return '아직 기록된 변경이 없습니다. 매시 정각 점검에서 새로 공포된 조례를 찾으면 여기에 나타납니다.';
-  return [ALL, WHY_REGION].includes(region) ? `아직 ${WHY_NAME} 요약이 있는 조례가 없습니다.`
-    : `${WHY_NAME} 요약은 아직 전주시 조례에만 있습니다. <a href="${escapeHtml(recentHref(WHY_REGION, { whyOnly }))}">전주시 요약 보기</a>`;
+  return [ALL, ...WHY_REGIONS].includes(region) ? `아직 ${WHY_NAME} 요약이 있는 조례가 없습니다.`
+    : `${WHY_NAME} 요약은 아직 전주시와 완주군 조례에만 있습니다. <a href="${escapeHtml(recentHref(ALL, { whyOnly }))}">요약이 있는 조례 보기</a>`;
 }
 
 /**
@@ -465,14 +466,14 @@ export function renderRecentPage({ region, whyOnly = false, total, offset, items
     script: EXPAND_SCRIPT + GLOW_SCRIPT,
     body: `  <h1>최근 변경된 조례</h1>
   <p class="lead">${REGION_NAMES}에서 새로 만들어지거나 고쳐진 조례를 공포일 최신순으로 ${PAGE_SIZE}건씩 보여줍니다.</p>
-  <p class="lead">${WHY_NAME} 요약과 관련 회의는 전주시 조례 일부부터 제공합니다.</p>${botButton && `\n  <p>${botButton}</p>`}
+  <p class="lead">${WHY_NAME} 요약과 관련 회의는 전주시와 완주군 조례 일부부터 제공합니다.</p>${botButton && `\n  <p>${botButton}</p>`}
   ${renderSearchForm({ region: current?.name })}
   ${renderRegionNav(region, (name) => recentHref(name))}${renderWhyFilter(region, whyOnly)}
   <p class="lead">${whyOnly ? `${WHY_NAME} 있는 조례 ` : '전체 '}${total}건</p>
   ${list}${more || back ? `\n  <p class="pager">${more}${back}</p>` : ''}
   <footer>
     <p>${REGION_NOTE}</p>
-    <p>관련 회의는 전주시의회 회의록에서 조례명과 의결일이 분명히 맞는 안건만 보여주고, ${WHY_NAME}는 그 회의록을 AI로 미리 요약한 것입니다.</p>
+    <p>관련 회의는 전주시의회와 완주군의회 회의록에서 조례명과 의결일이 분명히 맞는 안건만 보여주고, ${WHY_NAME}는 그 회의록을 AI로 미리 요약한 것입니다.</p>
     <p>${DELAY_NOTE}</p>
     <p>데이터 출처: 법제처 국가법령정보 Open API</p>
   </footer>`,

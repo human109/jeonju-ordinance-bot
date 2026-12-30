@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { extractAgenda, extractAll } from '../scripts/extractBills.mjs';
-import { meetingsFor, minutesIdOf, nameKey, parseBillTitle } from './src/bills.js';
+import { meetingsFor, minutesIdOf, municipalityOf, nameKey, parseBillTitle } from './src/bills.js';
 
 const bundled = JSON.parse(await fs.readFile(new URL('./src/bills.json', import.meta.url), 'utf-8'));
 
@@ -188,7 +188,7 @@ test('bills.json은 minutes/에서 다시 뽑은 결과와 같다 (다르면 nod
 });
 
 test('실제 자료: 가결 조례는 자기 안건에만 연결되고, 부결된 주민자치회 조례는 연결되지 않는다', () => {
-  const plenary = bundled.filter((b) => b.committee === '본회의');
+  const plenary = bundled.filter((b) => b.committee === '본회의' && municipalityOf(b) === '전주시');
   const unlinked = [];
   assert.ok(plenary.length >= 425);
   assert.ok(plenary.every((b) => b.result));
@@ -208,6 +208,51 @@ test('실제 자료: 가결 조례는 자기 안건에만 연결되고, 부결�
   }
   assert.deepEqual(unlinked, ['2023-07-07 전주시의회 지방공무원 복무 조례 일부개정조례안']);
   assert.deepEqual(plenary.filter((b) => b.result === '부결').map((b) => b.name), ['전주시 주민자치회 설치 및 운영 조례']);
+});
+
+// --- 완주군 ---
+test('완주 안건명은 "일부개정 조례안"처럼 띄어 쓰고 "군" 없이 시작하기도 한다. 완주·전주 상생 조례는 전주시 것이라 뺀다', () => {
+  assert.deepEqual(parseBillTitle('완주군 가 조례 일부개정 조례안'), { name: '완주군 가 조례', action: '일부개정' });
+  assert.deepEqual(parseBillTitle('완주산업단지 체육시설 운영 및 관리 조례 폐지 조례안'), { name: '완주산업단지 체육시설 운영 및 관리 조례', action: '폐지' });
+  for (const title of ['완주·전주 상생발전을 위한 민간활동 지원 조례안', '완주군 가 조례 등 일괄정비 조례안', '완주군 가 조례 일괄개정 조례안']) assert.equal(parseBillTitle(title), null, title);
+});
+
+const wanju = (options) => minutes(options).replace('---\n', '---\nregion: 완주군\n');
+test('완주군 위원회가 번호 없이 안건명만 부른 의결도 읽고, 이름이 겹치면 긴 안건명으로 본다. 전주에는 쓰지 않는다', () => {
+  const agenda = ['- 1. 완주군 나 조례안', '- 2. 완주군 가 및 완주군 나 조례안', '- 3. 완주군 다 조례안'];
+  const body = '완주군 가 및 완주군 나 조례안은 원안대로 의결하고자 하는데 이의 있으십니까?\n\n이의가 없으므로 원안 가결되었음을 선포합니다.\n\n'
+    + '다른 의견이 없으므로 완주군 다 조례안은 보류되었음을 선포합니다.\n\n다른 의견이 없으므로 완주군 나 조례안은 수정 가결되었음을 선포합니다.';
+  const rows = extractAgenda(wanju({ committee: '산업건설위원회', agenda, body }));
+  assert.deepEqual(rows.map((r) => r.result), ['수정가결', '원안가결', null]);
+  assert.equal(rows[0].meeting, '제435회 완주군의회 산업건설위원회 제2차');
+  assert.deepEqual(extractAgenda(minutes({ agenda, body })).map((r) => r.result), [null, null, null]);
+});
+
+test('완주군 조례는 완주군 안건에만 연결한다', () => {
+  const fields = { title: '완주군 주차장 조례 일부개정 조례안', name: '완주군 주차장 조례' };
+  const bills = [bill(), review(), bill({ ...fields, session: 304 }), review({ ...fields, session: 304 })];
+  const wanjuItem = { title: '완주군 주차장 조례', orgName: '전북특별자치도 완주군' };
+  assert.deepEqual(meetingsFor(item(wanjuItem), bills).map((m) => m.billTitle), [fields.title, fields.title]);
+  assert.deepEqual(meetingsFor(item({ ...wanjuItem, orgName: '전북특별자치도 전주시' }), bills), []);
+  assert.deepEqual(meetingsFor(item({ orgName: '전북특별자치도 완주군' }), bills), []);
+});
+
+test('실제 자료: 완주 가결 조례는 자기 안건에만 연결되고, 대부분 위원회 심사까지 이어진다', () => {
+  const plenary = bundled.filter((b) => b.committee === '본회의' && municipalityOf(b) === '완주군');
+  assert.ok(plenary.length >= 526 && plenary.every((b) => /가결$/.test(b.result)));
+  let reviewed = 0;
+  const unlinked = [];
+  for (const b of plenary) {
+    const promDate = new Date(Date.parse(b.date) + 86400000).toISOString().slice(0, 10).replaceAll('-', '');
+    const linked = meetingsFor(item({ title: b.newName ?? b.name, orgName: '완주군', revision: b.action, promDate }), bundled);
+    // 같은 조례가 30일 안에 두 번 가결됐으면 연결하지 않는다.
+    if (linked.length === 0) { unlinked.push(`${b.date} ${b.title}`); continue; }
+    assert.equal(`${linked.at(-1).date} ${linked.at(-1).billTitle}`, `${b.date} ${b.title}`);
+    assert.ok(linked.every((m) => m.meeting.includes('완주군의회')));
+    if (linked.length > 1) reviewed++;
+  }
+  assert.deepEqual(unlinked, ['2023-01-12 완주군의회 위원회 조례 일부개정 조례안']);
+  assert.ok(reviewed >= 505, String(reviewed));
 });
 
 test('bills.json에는 안건 정보만 있고 회의록 본문은 없다', () => {

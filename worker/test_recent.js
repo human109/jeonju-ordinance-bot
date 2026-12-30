@@ -230,7 +230,7 @@ test('카드에는 요약과 관련 회의가 있다는 표시만 있고 내용�
 
 test('목록 위에 요약과 관련 회의의 제공 범위를 알린다', async () => {
   const html = await page('/recent');
-  assert.match(html.slice(0, html.indexOf('aria-label="지역 선택"')), /관련 회의[^<]*전주시 조례 일부/);
+  assert.match(html.slice(0, html.indexOf('aria-label="지역 선택"')), /관련 회의[^<]*전주시와 완주군 조례 일부/);
 });
 
 // --- 카드 안에서 펼치기 ---

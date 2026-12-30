@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import { agendaSection, checkSummaries, isSpokenBy, load, missingSummaries, renderReview, REVIEW_FILE } from '../scripts/reviewWhy.mjs';
 import { parseMinutes, readAllMinutes } from '../scripts/buildMinutesIndex.mjs';
 import { ANCHORS_FILE, buildAnchors, renderAnchors } from '../scripts/linkWhy.mjs';
-import { meetingsFor, meetingsOfBill } from './src/bills.js';
+import { meetingsFor, meetingsOfBill, municipalityOf } from './src/bills.js';
 import { evidenceOf, whyFor, whyKey, withPaths } from './src/why.js';
 
 const url = (hfile) => `https://council.jeonju.go.kr/x.php?hfile=${hfile}.html&daesu=13`;
@@ -30,9 +30,9 @@ test('실제 자료: 모든 요약 문장의 인용이 회의록 원문의 그 �
   const { summaries, bills: realBills, minutesOf } = await load();
   assert.ok(summaries.length >= 16);
   assert.deepEqual(checkSummaries(summaries, realBills, minutesOf), []);
-  // 제432~435회(2026-07-01~10-26)는 요약이 모두 있어야 한다. 그 전 회기는 최신순으로 채우는 중이다 (WHY_PROGRESS.md).
+  // 전주 제432~435회(2026-07-01~10-26)는 요약이 모두 있어야 한다. 완주는 최신 회기부터 채우는 중이다 (WHY_PROGRESS.md).
   const [from, until] = ['2026-07-01', '2026-10-26'];
-  assert.deepEqual(missingSummaries(summaries, realBills).filter((b) => b.date >= from && b.date <= until), []);
+  assert.deepEqual(missingSummaries(summaries, realBills).filter((b) => municipalityOf(b) === '전주시').filter((b) => b.date >= from && b.date <= until), []);
 });
 
 test('실제 자료: 요약마다 공포된 조례에 연결되고 모든 문장에 출처 링크가 있다', async () => {
@@ -40,9 +40,10 @@ test('실제 자료: 요약마다 공포된 조례에 연결되고 모든 문장
   for (const { date, title } of summaries) {
     const b = realBills.find((row) => row.committee === '본회의' && row.date === date && row.title === title);
     const promDate = new Date(Date.parse(date) + 14 * 86400000).toISOString().slice(0, 10).replaceAll('-', '');
-    const why = whyFor(meetingsFor({ title: b.newName ?? b.name, orgName: '전북특별자치도 전주시', revision: b.action, promDate }, realBills), summaries);
+    const why = whyFor(meetingsFor({ title: b.newName ?? b.name, orgName: `전북특별자치도 ${municipalityOf(b)}`, revision: b.action, promDate }, realBills), summaries);
     assert.ok(why, title);
-    for (const { sources } of [...why.proposal, ...why.review]) assert.ok(sources.length > 0 && sources.every((s) => s.speaker && s.meeting && s.date && /^https:\/\/council\.jeonju\.go\.kr\//.test(s.url)));
+    const site = municipalityOf(b) === '완주군' ? /^https:\/\/clik\.nanet\.go\.kr\// : /^https:\/\/council\.jeonju\.go\.kr\//;
+    for (const { sources } of [...why.proposal, ...why.review]) assert.ok(sources.length > 0 && sources.every((s) => s.speaker && s.meeting && s.date && site.test(s.url)));
   }
 });
 

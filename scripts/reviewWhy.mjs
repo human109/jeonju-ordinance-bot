@@ -3,7 +3,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { meetingsFor, minutesIdOf } from '../worker/src/bills.js';
+import { meetingsFor, minutesIdOf, municipalityOf } from '../worker/src/bills.js';
 import { REASON_NOT_FOUND } from '../worker/src/why.js';
 import { writeAnchors } from './linkWhy.mjs';
 
@@ -19,9 +19,9 @@ const isPassedPlenary = (bill) => bill.committee === '본회의' && /가결$/.te
 const linesOf = ({ proposal, review }) => [...proposal, ...review];
 
 /** 의결 다음 날 공포됐다고 보고 bills.js와 같은 규칙으로 관련 회의를 찾는다. */
-function linkedMeetings(bill, bills) {
+export function linkedMeetings(bill, bills) {
   const promDate = new Date(Date.parse(bill.date) + 86400000).toISOString().slice(0, 10).replaceAll('-', '');
-  return meetingsFor({ title: bill.newName ?? bill.name, orgName: '전주시', revision: bill.action, promDate }, bills);
+  return meetingsFor({ title: bill.newName ?? bill.name, orgName: municipalityOf(bill), revision: bill.action, promDate }, bills);
 }
 
 /**
@@ -136,7 +136,9 @@ export async function load() {
 async function main() {
   const { summaries, bills, minutesOf } = await load();
   const errors = checkSummaries(summaries, bills, minutesOf);
-  for (const bill of missingSummaries(summaries, bills)) console.log(`요약 없음: ${bill.date} ${bill.title} (${bill.url})`);
+  const missing = missingSummaries(summaries, bills).sort((a, b) => b.date.localeCompare(a.date));
+  for (const bill of missing.slice(0, 20)) console.log(`요약 없음: ${bill.date} ${bill.title} (${bill.url})`);
+  if (missing.length > 20) console.log(`요약 없음: 모두 ${missing.length}건 (건너뛴 안건 포함, 진행 현황은 WHY_PROGRESS.md)`);
   if (errors.length > 0) {
     console.error(errors.join('\n'));
     process.exitCode = 1;

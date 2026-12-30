@@ -14,8 +14,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { meetingsFor, minutesIdOf } from '../worker/src/bills.js';
-import { agendaSection, checkSummaries, missingSummaries } from './reviewWhy.mjs';
+import { minutesIdOf, municipalityOf } from '../worker/src/bills.js';
+import { agendaSection, checkSummaries, linkedMeetings, missingSummaries } from './reviewWhy.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WHY = path.join(ROOT, 'worker/src/why.json');
@@ -37,15 +37,23 @@ const NOISE = [
   /^---$/, /^📎/, /^\*\(.*부록에 실음\)\*$/, /^\(「.*」하는 (위원|의원)들? 있음\)$/, /^(안녕하십니까\?|감사합니다\.|수고하셨습니다\.|자리에 앉아 주시기 바랍니다\.)$/,
   /유인물로 (대체|갈음)/, /^(다음은|다음으로|이어서) (질의|토론)/, /^토론은 (먼저|반대)/, /^(더 |또 )?질의하실 위원님.{0,12}(계십니까|없으십니까|바랍니다)/,
   /^반대토론 하실 위원님.{0,5}계십니까/, /^다른 의견 (있습니까|있으십니까)\?$/, /^다른 의견이 없으므로 (가결|채택)되었음을 선포/, /에 대하여 다른 의견\S* 있\S+\?$/,
+  // 완주군의회의 진행 발언
+  /^\([“"].*[”"] ?하는 (위원|의원)들? 있음\)$/, /^\([“"]손드는[”"] (위원|의원) 있음\)$/, /^\*\(.*(정회|속개)\)\*$/, /^\S+ (부?위원장님|위원님|의원님|과장님)은? ?(질의|수고)/, /^(다음은 )?전문위원님(의 검토보고| 수고)/,
+  /^(의석을 정돈|효율적인 회의 ?진행을|더 이상 질의하실|자세한 내용은|보다 자세한 내용은|다음은 전문위원)/, /질의가 준비(된|되신) 위원님/, /^이어서 의결을? ?하도록/, /제안설명\S* ?해 ?주시/, /^이의가 없으므로 가결되었음을 선포/,
 ];
-/** 산회 뒤의 출석 명단과 찬반 의원 성명은 버린다. */
-function readable(section, firstLine) {
+const bare = (text) => text.replace(/[^\p{L}\p{N}]/gu, '');
+/**
+ * 산회 뒤의 출석 명단과 찬반 의원 성명은 버린다.
+ * @param {string[]} [names] 완주군 본회의의 일괄 심사보고에서 남길 조례명들. 주면 그 이름이 나온 단락만 남긴다
+ */
+function readable(section, firstLine, names) {
   const rows = [];
   for (const [i, raw] of section.split('\n').entries()) {
     const line = raw.trim();
     if (/^\*\(.*산회\)\*$|^【이의유무/.test(line)) break;
     if (!line || NOISE.some((pattern) => pattern.test(line))) continue;
     const speaker = /^\*\*○(.+)\*\*$/.exec(line)?.[1];
+    if (!speaker && names && (/의결하고자/.test(line) || !names.some((name) => bare(line).includes(name)))) continue;
     if (speaker && rows.at(-1)?.startsWith('○')) rows.pop();
     rows.push(speaker ? `○${speaker}` : `${firstLine + i} ${line}`);
   }
@@ -69,9 +77,7 @@ async function minutesOf(hfile) {
 
 /** 관련 회의마다 그 안건의 구간과, 구간 첫 줄의 줄 번호를 준다. */
 async function sectionsOf(bill) {
-  const promDate = new Date(Date.parse(bill.date) + 86400000).toISOString().slice(0, 10).replaceAll('-', '');
-  const meetings = meetingsFor({ title: bill.newName ?? bill.name, orgName: '전주시', revision: bill.action, promDate }, bills);
-  return Promise.all(meetings.map(async ({ url, billTitle, meeting, result, isDraft }) => {
+  return Promise.all(linkedMeetings(bill, bills).map(async ({ url, billTitle, meeting, result, isDraft }) => {
     const hfile = minutesIdOf(url);
     const { no } = bills.find((b) => b.url === url && b.title === billTitle);
     const markdown = await minutesOf(hfile);
@@ -98,7 +104,9 @@ async function next(count = '20', output) {
       if (!sections.has(id)) sections.set(id, s);
     }
   }
-  const bodies = [...sections.values()].map(({ hfile, meeting, section, firstLine }) => `\n===== ${hfile} ${meeting}\n${readable(section, firstLine)}`);
+  const names = targets.filter((bill) => municipalityOf(bill) === '완주군').map(({ name }) => bare(name));
+  const bodies = [...sections.values()].map(({ hfile, meeting, section, firstLine }) => `\n===== ${hfile} ${meeting}\n${
+    readable(section, firstLine, /완주군의회 본회의/.test(meeting) ? names : undefined)}`);
   const text = `${heads.join('\n')}\n${bodies.join('\n')}\n`;
   if (output) await fs.writeFile(output, text); else process.stdout.write(text);
   console.error(`${targets.length}건, ${text.length}자 (남은 안건 ${pending().length}건)`);
@@ -162,21 +170,33 @@ async function add(file) {
 
 async function progress() {
   const left = pending();
-  const sessionOf = ({ date, title }) => bills.find((b) => b.committee === '본회의' && b.date === date && b.title === title).session;
-  const rows = new Map();
+  const billOf = ({ date, title }) => bills.find((b) => b.committee === '본회의' && b.date === date && b.title === title);
+  const sessionOf = (item) => billOf(item).session;
+  const COUNCILS = ['전주시', '완주군'];
+  const rows = new Map(COUNCILS.map((council) => [council, new Map()]));
   const count = (items, column) => items.forEach((item) => {
-    const session = sessionOf(item);
-    if (!rows.has(session)) rows.set(session, [0, 0, 0]);
-    rows.get(session)[column] += 1;
+    const bill = billOf(item);
+    const sessions = rows.get(municipalityOf(bill));
+    if (!sessions.has(bill.session)) sessions.set(bill.session, [0, 0, 0]);
+    sessions.get(bill.session)[column] += 1;
   });
   count(summaries, 0); count(skipped, 1); count(left, 2);
-  const table = [...rows].sort(([a], [b]) => b - a).map(([session, cells]) => `| 제${session}회 | ${cells.join(' | ')} |`);
+  const totals = COUNCILS.map((council) => {
+    const [done, skip, rest] = [...rows.get(council).values()].reduce((sum, cells) => sum.map((n, i) => n + cells[i]), [0, 0, 0]);
+    return `- ${council}의회: 가결 조례 안건 ${done + skip + rest}건 중 완료 ${done}건, 건너뜀 ${skip}건, 남음 ${rest}건`;
+  });
+  const table = COUNCILS.map((council) => `### ${council}의회
+
+| 회기 | 완료 | 건너뜀 | 남음 |
+|---|---:|---:|---:|
+${[...rows.get(council)].sort(([a], [b]) => b - a).map(([session, cells]) => `| 제${session}회 | ${cells.join(' | ')} |`).join('\n')}`);
   const drafts = [['완료', summaries], ['건너뜀', skipped]].flatMap(([state, items]) => items.filter((s) => s.isDraft).map((s) => `- [${state}] ${keyOf(s)} (제${sessionOf(s)}회)`));
   await fs.writeFile(PROGRESS, `# "왜 바뀌었나" 요약 진행 현황
 
 > \`node scripts/whyBatch.mjs\`가 만든 파일입니다. 직접 고치지 마세요.
 
-- 완료 ${summaries.length}건, 건너뜀 ${skipped.length}건, 남음 ${left.length}건 (전주시의회 본회의에서 가결·수정가결된 조례 안건 기준)
+- 완료 ${summaries.length}건, 건너뜀 ${skipped.length}건, 남음 ${left.length}건 (본회의에서 가결·수정가결된 조례 안건 기준)
+${totals.join('\n')}
 - 최신 회기부터 거꾸로 진행합니다.${left.length ? ` 다음 안건: ${keyOf(left[0])} (제${left[0].session}회)` : ''}
 
 ## 이어서 하는 방법
@@ -188,9 +208,7 @@ async function progress() {
 
 ## 회기별 현황
 
-| 회기 | 완료 | 건너뜀 | 남음 |
-|---|---:|---:|---:|
-${table.join('\n')}
+${table.join('\n\n')}
 
 ## 건너뛴 안건
 

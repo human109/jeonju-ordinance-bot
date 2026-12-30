@@ -8,7 +8,7 @@ import whySummaries from './why.json';
 /** 소개의 숫자 [이름, 값, 단위]. 코드와 데이터에서 확인되는 것만 넣는다. 확인 주기는 wrangler.jsonc의 크론과 같아야 한다 (test_ui.js). */
 const STATS = [
   ['살펴보는 지역', REGIONS.length, '곳'],
-  ['전주시의회 회의록 요약', whySummaries.length, '건'],
+  ['의회 회의록 요약', whySummaries.length, '건'],
   ['새 조례 확인', 1, '시간마다'],
 ];
 
@@ -97,13 +97,13 @@ export function renderAboutPage({ botName } = {}) {
   <section id="about">
   <h2>${SITE_NAME}은 어떤 서비스인가요?</h2>
   <p>${SITE_DESCRIPTION} 최근 변경 목록과 조례·회의록 검색은 웹에서 보고, 새 소식은 텔레그램으로 받습니다.</p>
-  <p>조례 정보와 조문은 법제처 <a href="https://www.law.go.kr/" target="_blank" rel="noopener noreferrer">국가법령정보센터</a>에서, 이유 요약은 <a href="https://council.jeonju.go.kr/" target="_blank" rel="noopener noreferrer">전주시의회</a> 회의록에서, 안건과 발언은 전주시의회와 <a href="https://r.jbstatecouncil.jeonbuk.kr/" target="_blank" rel="noopener noreferrer">전북특별자치도의회</a> 회의록, 국회도서관 <a href="https://clik.nanet.go.kr/" target="_blank" rel="noopener noreferrer">지방의정포털</a>의 완주군의회 회의록에서 가져옵니다.</p>
+  <p>조례 정보와 조문은 법제처 <a href="https://www.law.go.kr/" target="_blank" rel="noopener noreferrer">국가법령정보센터</a>에서, 이유 요약은 <a href="https://council.jeonju.go.kr/" target="_blank" rel="noopener noreferrer">전주시의회</a>와 완주군의회 회의록에서, 안건과 발언은 전주시의회와 <a href="https://r.jbstatecouncil.jeonbuk.kr/" target="_blank" rel="noopener noreferrer">전북특별자치도의회</a> 회의록, 국회도서관 <a href="https://clik.nanet.go.kr/" target="_blank" rel="noopener noreferrer">지방의정포털</a>의 완주군의회 회의록에서 가져옵니다.</p>
   </section>
 
   <h2>이런 것을 볼 수 있습니다</h2>
   <ul class="features">
     <li><b>무엇이 바뀌었나</b> 바뀐 조문의 전과 후를 비교해 달라진 말을 표시합니다.</li>
-    <li><b>왜 만들어졌나, 왜 바뀌었나</b> 전주시 조례 일부는 의회 회의록에서 찾은 이유를 요약해 보여줍니다.</li>
+    <li><b>왜 만들어졌나, 왜 바뀌었나</b> 전주시와 완주군 조례 일부는 의회 회의록에서 찾은 이유를 요약해 보여줍니다.</li>
     <li><b>한 번에 찾기</b> “유기견”처럼 평소 쓰는 말로 조례 이름과 의회 회의록을 함께 찾습니다. <a href="/search">검색하기</a></li>
     <li><b>회의에서 무슨 말이 오갔나</b> ${COUNCIL_NAMES} 회의록에서 안건과 발언을 찾습니다. <a href="/minutes">회의록 보기</a></li>
   </ul>

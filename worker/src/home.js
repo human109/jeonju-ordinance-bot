@@ -136,7 +136,7 @@ export function renderHomePage({ recent = null, botName } = {}) {
 
   <h2>함께 볼 수 있는 자료</h2>
   <ul class="features">
-    <li><b>왜 만들어졌나, 왜 바뀌었나</b> 전주시 조례의 배경을 전주시의회 회의록에서 찾아 요약했습니다. 요약 ${count(whySummaries.length)}. <br/><a href="${recentHref(ALL, { whyOnly: true })}">이유 있는 조례 보기</a></li>
+    <li><b>왜 만들어졌나, 왜 바뀌었나</b> 전주시와 완주군 조례의 배경을 의회 회의록에서 찾아 요약했습니다. 요약 ${count(whySummaries.length)}. <br/><a href="${recentHref(ALL, { whyOnly: true })}">이유 있는 조례 보기</a></li>
     <li><b>의회 회의록</b> ${COUNCIL_NAMES} 회의록 ${count(MINUTES_COUNT)}에서 안건과 발언을 찾습니다. <br/><a href="/minutes">회의록 보기</a></li>
   </ul>
 

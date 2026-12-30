@@ -1,4 +1,4 @@
-// 전주시의회 조례 안건(bills.json, scripts/extractBills.mjs가 만든다)과 공포된 조례를 잇는 규칙.
+// 전주시의회·완주군의회 조례 안건(bills.json, scripts/extractBills.mjs가 만든다)과 공포된 조례를 잇는 규칙.
 // 잘못 잇는 것보다 못 잇는 편이 낫다. 확실하지 않으면 빈 목록을 준다 (ARCHITECTURE.md 2.6).
 
 const ACTIONS = ['제정', '일부개정', '전부개정', '폐지'];
@@ -11,7 +11,8 @@ const MAX_DAYS_TO_PROMULGATION = 30;
  * @returns {{ name: string, action: string }|null} 조례 안건이 아니거나 어떤 조례인지 애매하면 null
  */
 export function parseBillTitle(title) {
-  const match = /^(전주시.*조례)\s*(제정|일부개정|전부개정|폐지)(?:조례)?안$/.exec(title) ?? /^(전주시.*조례)안$/.exec(title);
+  // 완주군에는 '완주산업단지…', '완주 곶감…'처럼 '군' 없이 시작하는 조례가 있다. '완주·전주 상생발전…'은 전주시 조례라 뺀다.
+  const match = /^((?:전주시|완주(?=[가-힣 ])).*조례)\s*(제정|일부개정|전부개정|폐지)\s*(?:조례)?안$/.exec(title) ?? /^((?:전주시|완주(?=[가-힣 ])).*조례)안$/.exec(title);
   if (!match) return null;
   const [, name, action = '제정'] = match;
   // 여러 조례를 한꺼번에 고치는 안건, '개정조례안'처럼 구분이 불분명한 안건
@@ -34,21 +35,25 @@ export function minutesIdOf(url) {
   return viewer ? `JJ${viewer}` : /hfile=(\w+)\.html/.exec(url)?.[1] ?? /DOCID=(\w+)/.exec(url)?.[1] ?? null;
 }
 
-const isPassed = (bill) =>/가결$/.test(bill.result ?? '');
+/** 안건이 다루는 조례의 지자체. 조례명은 늘 전주시나 완주로 시작한다 (parseBillTitle). */
+export const municipalityOf = ({ name }) => (name.startsWith('완주') ? '완주군' : '전주시');
+
+const isPassed = (bill) => /가결$/.test(bill.result ?? '');
 const daysBetween = (date, promDate) => (Date.parse(promDate.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3')) - Date.parse(date)) / 86400000;
 
 /**
- * 공포된 조례 한 건의 관련 회의(위원회 심사와 본회의 의결)를 날짜순으로 준다. 전주 조례가 아니면 항상 빈 목록이다.
+ * 공포된 조례 한 건의 관련 회의(위원회 심사와 본회의 의결)를 날짜순으로 준다. 전주·완주 조례가 아니면 항상 빈 목록이다.
  * 조례명과 제·개정 구분이 같고 공포 직전 30일 안에 본회의에서 가결된 안건이 정확히 하나일 때만 연결한다.
  * @param {{ title: string, orgName: string, revision: string, promDate: string }} item
  * @param {Object[]} bills bills.json
  */
 export function meetingsFor({ title, orgName, revision, promDate }, bills) {
-  if (!/(^|\s)전주시$/.test(orgName.trim()) || !ACTIONS.includes(revision)) return [];
+  const municipality = /(?:^|\s)(전주시|완주군)$/.exec(orgName.trim())?.[1];
+  if (!municipality || !ACTIONS.includes(revision)) return [];
   const key = nameKey(title);
   const passed = bills.filter((bill) => {
     // 안건이 수백 건이라 값싼 비교로 먼저 거른다.
-    if (bill.committee !== '본회의' || bill.action !== revision || !isPassed(bill)) return false;
+    if (bill.committee !== '본회의' || bill.action !== revision || !isPassed(bill) || municipalityOf(bill) !== municipality) return false;
     const days = daysBetween(bill.date, promDate);
     return days > 0 && days <= MAX_DAYS_TO_PROMULGATION && nameKey(bill.newName ?? bill.name) === key;
   });
