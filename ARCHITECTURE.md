@@ -357,11 +357,19 @@ sequenceDiagram
 
 **주간 갱신** (새 회의록 반영, 국내 IP가 필요한 수집은 로컬에서)
 
-1. 수집: `node scripts/scrapeMinutes.mjs <새 회기>`, `node scripts/scrapeWanjuMinutes.mjs`, `node scripts/scrapeJeonbukMinutes.mjs --from-daesu=13`
+1. 수집: `node scripts/scrapeMinutes.mjs <새 회기와 임시본이 남은 회기>`, `node scripts/scrapeWanjuMinutes.mjs`, `node scripts/scrapeJeonbukMinutes.mjs --from-daesu=13`
 2. 재생성: `npm run minutes:build`. `bills.json`(2.6)과 회의록 탭 자료를 차례로 다시 만듭니다.
 3. 필요하면 2.7의 절차로 요약을 추가하고, `worker/src/home.js`의 `MINUTES_COUNT`를 새 회의록 수로 고친 다음, `npm test` 뒤 `minutes/`와 `bills.json`을 커밋합니다.
 4. `worker/`에서 배포합니다. `wrangler.jsonc`의 `build.command`가 회의록이나 생성 규칙이 바뀌었는지 확인해 탭 자료를 다시 만들므로, 2번을 잊어도
    탭은 최신 회의록으로 배포됩니다(`bills.json`은 자동으로 갱신되지 않습니다). 배포하지 않으면 새 회의록은 화면에 나오지 않습니다.
+
+**전주시 임시회의록** (`scripts/jeonjuDrafts.mjs`): 의회 사이트에는 임시회의록 경로가 없습니다. `scrapeMinutes.mjs`는 정식본을 먼저 받고, 아직 없는 최근 180일 안의
+회의가 CLIK(의회 코드 063013)에 `[임시]`로 공개돼 있으면 받습니다. 머리말에 `status: 임시회의록`과 CLIK 출처를, 수집현황 비고에 건수를 적고, 화면에는 "임시회의록" 표시가 나옵니다.
+
+* **교체**: 같은 회기를 다시 실행해 정식본이 저장되면, 회의명·차수·날짜가 같고 `status`가 있는 임시본만 지웁니다. 정식본을 덮어쓰거나 지우는 경로는 없고,
+  정식본을 받지 못하면 임시본이 남습니다. 회의명이나 날짜가 달라진 회의는 자동으로 지우지 않으므로, 비고에 임시 건수가 남은 회기를 확인합니다.
+* **주소**: 정식본은 회의 id가 달라, 임시본의 `/minutes/CLIK…` 주소는 교체 뒤 404가 됩니다.
+* **조례 연결**: 임시본은 `bills.json`에 넣지 않습니다. 2.7의 요약도 정식본이 나온 뒤에 씁니다.
 
 ---
 

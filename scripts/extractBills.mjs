@@ -45,6 +45,7 @@ export function readDecisions(body) {
 /** 회의록 한 건의 번호 붙은 안건을 모두 뽑는다 (조례가 아닌 안건 포함). */
 export function extractAgenda(markdown) {
   const meta = Object.fromEntries([...markdown.split('\n---\n')[0].matchAll(/^(\w+): (.*)$/gm)].map((m) => [m[1], m[2].trim()]));
+  if (meta.status) return []; // 임시회의록은 내용과 주소가 바뀔 수 있어, 정식본이 나온 뒤에 조례와 잇는다
   const section = /^## (?:부의된|심사된) 안건\n([^]*?)\n---\n([^]*)/m.exec(markdown);
   if (!section) return [];
   const { results, newNames } = readDecisions(section[2]);

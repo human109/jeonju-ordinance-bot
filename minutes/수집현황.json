@@ -1,6 +1,6 @@
 {
   "전주시": {
-    "command": "node scripts/scrapeMinutes.mjs 393-436",
+    "command": "node scripts/scrapeMinutes.mjs 436",
     "sessions": {
       "393": {
         "daesu": 12,

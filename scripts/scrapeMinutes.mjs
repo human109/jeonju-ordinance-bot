@@ -1,11 +1,14 @@
 // 전주시의회 회의록 -> Markdown 아카이브 (재작성본: 기존 스크립트가 폴더에서 유실되어 기존 출력 형식에 맞춰 복원)
 // 사용: node scripts/scrapeMinutes.mjs [--daesu=13] <회기번호 또는 범위...>   예) 393-436
 // 이미 받은 hfile(파일명 끝 _<hfile>.md)은 건너뛰고, 기존 파일은 절대 덮어쓰지 않는다.
+// 정식본이 없는 최근 회의는 CLIK의 임시회의록을 받아 표시해 두고, 정식본을 저장하면 그 임시본만 지운다 (jeonjuDrafts.mjs).
 // 진행 상황과 실패는 회기마다 minutes/수집현황.md(.json)에 남는다. 같은 명령을 다시 실행하면 빠진 것만 받는다.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MINUTES, createGet, parseSessions, recordStatus } from './minutesCommon.mjs';
+import { collectDrafts, fetchDrafts } from './jeonjuDrafts.mjs';
+import { MINUTES, createGet, parseSessions, recordStatus, safe } from './minutesCommon.mjs';
+import { JEONJU, renderMarkdown as renderClik, viewerUrl } from './scrapeWanjuMinutes.mjs';
 
 const BASE = 'https://council.jeonju.go.kr';
 
@@ -81,9 +84,11 @@ function bodyToMarkdown(h) {
 }
 
 function renderMarkdown(html, meta) {
-  const b = html.indexOf('id="canvas"');
+  // docId가 있으면 CLIK 응답이다. 본문 마크업은 의회 사이트와 같고 바깥 틀만 다르다.
+  const b = html.indexOf(meta.docId ? 'id="pageInfo"' : 'id="canvas"');
   if (b < 0 || !html.includes('id="pageSbj"')) throw new Error('회의록 본문이 없는 응답');
   let body = html.slice(b);
+  if (meta.docId) body = body.split('<!-- //clik_view_minutes')[0].replace(/\s*<\/div>\s*$/, '');
   body = body.slice(0, body.search(/<\/div>\s*<\/div>\s*<script/) > 0 ? body.search(/<\/div>\s*<\/div>\s*<script/) : undefined);
   const pageTitle = strip((body.match(/<p class='pageTitle'>([\s\S]*?)<\/p>/) || [, ''])[1]).trim();
   const h1 = strip((body.match(/<h1 id="pageSbj">([\s\S]*?)<\/h1>/) || [, ''])[1]).trim();
@@ -111,16 +116,25 @@ function renderMarkdown(html, meta) {
   const front = [
     '---', `daesu: ${meta.daesu}`, `session: ${meta.session}`, `committee: ${meta.committee}`, `cha: ${meta.cha}`,
     `date: ${date}`, `weekday: ${weekday}`, `docType: ${h1}`, `issueNo: ${offItems[0] || ''}`, `office: ${offItems[1] || ''}`,
-    `hfile: ${meta.hfile}`, `sourceUrl: ${BASE}/CLRecords/Retrieval2/index.php?hfile=${meta.hfile}.html&daesu=${meta.daesu}`,
+    ...(meta.docId ? [`docId: ${meta.docId}`, `sourceUrl: ${viewerUrl({ id: meta.docId })}`, 'source: 국회도서관 지방의정포털(CLIK)', 'status: 임시회의록']
+      : [`hfile: ${meta.hfile}`, `sourceUrl: ${BASE}/CLRecords/Retrieval2/index.php?hfile=${meta.hfile}.html&daesu=${meta.daesu}`]),
     `scrapedAt: ${new Date().toISOString()}`, '---', ''].join('\n');
   const title = `# ${pageTitle} ${h1}${meta.cha ? ` (${meta.cha})` : ''}`;
   const head = `**일시**: ${when}  \n**장소**: ${where}`;
   return { text: [front, title, '', head, '', sections.join('\n\n'), sections.length ? '\n---\n' : '', md, ''].join('\n'), date };
 }
 
-// ---- 3. 수집 ----
-const safe = s => s.replace(/[\\/:*?"<>|\s]+/g, '');
+/**
+ * CLIK의 전주시 임시회의록. 정식본은 의회 사이트와 같은 마크업으로 실려 있다. 임시본은 아직 본 적이 없어, 완주군 임시본처럼
+ * CLIK 공통 마크업으로 오는 경우도 읽는다. 둘 다 아니면 저장하지 않고 실패로 남긴다.
+ */
+export function renderDraft(html, meeting) {
+  if (html.includes("id='minutes-body'")) return renderClik(html, meeting, JEONJU);
+  const { id, committee, cha } = meeting;
+  return { text: renderMarkdown(html, { ...meeting, docId: id }).text, committee, cha, hasTable: /<(table|img)\b/.test(html.slice(html.indexOf('id="pageInfo"'))) };
+}
 
+// ---- 3. 수집 ----
 /** 한 회기에서 아직 없는 회의록만 받는다. { daesu, found, saved, failures } */
 export async function collectSession({ session, daesu, get, root = MINUTES }) {
   const dir = path.join(root, `제${daesu}대`, `제${session}회`);
@@ -159,10 +173,23 @@ async function main() {
   const targets = args.filter(a => !a.startsWith('--'));
   const get = createGet();
   const command = `node scripts/scrapeMinutes.mjs ${args.join(' ')}`;
-  for (const session of parseSessions(targets)) {
-    const result = await collectSession({ session, daesu: fixed ? Number(fixed) : daesuOf(session), get });
+  const sessions = parseSessions(targets);
+  let drafts = [];
+  let draftFailure = null;
+  try {
+    drafts = await fetchDrafts({ get });
+    console.error(`CLIK의 최근 전주시 임시회의록 ${drafts.length}건`);
+  } catch (e) {
+    draftFailure = { id: '-', label: '임시회의록 목록(CLIK)', error: e.message };
+    console.error(`  x ${draftFailure.label}: ${e.message}`);
+  }
+  for (const session of sessions) {
+    const daesu = fixed ? Number(fixed) : daesuOf(session);
+    const result = await collectDrafts({ session, daesu, drafts, get, render: renderDraft, result: await collectSession({ session, daesu, get }) });
+    // CLIK을 읽지 못하면 정식본이 하나도 없는 회기에만 실패로 남긴다. 임시본이 있는지 알 수 없기 때문이다.
+    if (draftFailure && result.found === (result.drafts ?? 0)) result.failures.push(draftFailure);
     recordStatus('전주시', command, session, result);
-    console.error(`[제${session}회] 보관 ${result.saved}/${result.found}, 실패 ${result.failures.length}`);
+    console.error(`[제${session}회] 보관 ${result.saved}/${result.found} (임시 ${result.drafts ?? 0}), 실패 ${result.failures.length}`);
   }
 }
 

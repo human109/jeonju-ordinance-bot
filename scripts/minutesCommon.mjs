@@ -49,7 +49,8 @@ const WEEKDAYS = ['일요일', '월요일', '화요일', '수요일', '목요일
 /** '2026-10-23' -> '금요일' */
 export const weekdayOf = (date) => WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()];
 
-const safe = (s) => s.replace(/[\\/:*?"<>|\s]+/g, '');
+/** 파일명에 쓸 수 없는 글자와 공백을 뺀다. */
+export const safe = (s) => s.replace(/[\\/:*?"<>|\s]+/g, '');
 
 /**
  * 한 회기의 회의 중 dir에 아직 없는 것(파일명 끝 _<id>.md)만 받아 저장한다. 기존 파일은 덮어쓰지 않는다.
@@ -95,7 +96,7 @@ export function renderStatus(status) {
     lines.push(`## ${region}`, '', `목록 ${sum((r) => r.found)}건, 보관 ${sum((r) => r.saved)}건, 실패 ${sum((r) => r.failures.length)}건`, '',
       `이어서 실행(받은 것은 건너뜀): \`${command}\``, '', '| 대수 | 회기 | 목록 | 보관 | 실패 | 비고 |', '| --- | --- | --- | --- | --- | --- |');
     for (const [session, row] of rows) {
-      lines.push(`| 제${row.daesu}대 | 제${session}회 | ${row.found} | ${row.saved} | ${row.failures.length} | ${row.found === 0 && row.failures.length === 0 ? '목록에 없음' : ''} |`);
+      lines.push(`| 제${row.daesu}대 | 제${session}회 | ${row.found} | ${row.saved} | ${row.failures.length} | ${row.drafts > 0 ? `임시회의록 ${row.drafts}건` : row.found === 0 && row.failures.length === 0 ? '목록에 없음' : ''} |`);
     }
     const failures = rows.flatMap(([session, row]) => row.failures.map((f) => `- 제${session}회 ${f.label} (${f.id}): ${f.error}`));
     if (failures.length > 0) lines.push('', '### 실패', '', ...failures);
