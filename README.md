@@ -9,11 +9,11 @@
 - **조례 변경 감지**: `watchList`에 지정한 지자체·키워드의 조례를 주기적으로 조회하고, 공포일자/공포번호가 바뀌면 알립니다.
 - **변경 조문 요약**: 직전 스냅샷과 비교해 바뀐 조문만 `{+추가+}` / `[-삭제-]` 표시로 보여줍니다.
 - **텔레그램 명령어**
-  - `/search`(`/검색`) 키워드: 조례 검색 (Worker판은 저장된 조례명 검색 + 생활어 사전, 웹 `/search` 페이지도 있음)
-  - `/subscribe`(`/구독`) [번호|지역|all]: 지역별 알림 구독 (예: `/subscribe 창원`)
+  - `/search`(`/검색`) 키워드: 조례 검색 (Worker판은 저장된 조례명과 전북·전주·완주 회의록 통합 검색 + 생활어 사전, 웹 `/search` 페이지도 있음)
+  - `/subscribe`(`/구독`) [번호|지역|all]: 지역별 알림 구독 (예: `/subscribe 완주`)
   - `/unsubscribe`(`/구독취소`) [번호|지역|all]: 구독 취소
 - **첫 실행 보호**: 감시 항목마다 처음에는 현재 조례를 기준선으로만 저장하고 알림은 보내지 않습니다. 나중에 추가한 항목도 같습니다.
-- **회의록 아카이브**: 전주시의회 회의록을 `minutes/`에 마크다운으로 저장합니다.
+- **회의록 아카이브**: 전북특별자치도의회·전주시의회·완주군의회 회의록을 `minutes/`에 마크다운으로 저장합니다. 웹의 회의록 탭(`/minutes`)에서 안건과 발언을 검색할 수 있습니다.
 - **Cloudflare Workers 버전**(`worker/`): 같은 봇을 서버리스로 운영하는 버전입니다. 의원 프로필 조회(`/의원`)도 지원합니다.
 
 ## 구성
@@ -84,15 +84,13 @@ ARTICLE_BACKFILL_LIMIT=20                    # 선택: 실행당 저장할 기�
 | `query` | 검색 키워드 (선택) |
 | `knd` | 법령 종류 코드, `30001`은 조례 (선택) |
 | `display` | 이전 버전이 한 번에 조회하던 개수 (선택). 지금은 항상 전체 페이지를 조회하며, 이전 상태를 이어받을 때만 씁니다. |
-| `region` | `/subscribe 창원`처럼 지역 이름으로 구독할 때 쓰는 짧은 이름 (선택) |
+| `region` | `/subscribe 완주`처럼 지역 이름으로 구독할 때 쓰는 짧은 이름 (선택) |
 | `optIn` | `true`면 기본 수신자에게 보내지 않고, 직접 구독한 사람(과 `chatIds`)에게만 보냅니다. (선택) |
 | `chatIds` | 이 항목의 알림을 받을 chat_id 배열. 없으면 `.env`의 기본 수신자를 씁니다. |
 
-Worker판은 전북(`6540000` + `orgName: "전북특별자치도"`), 전주(`6540000` + `sborg: "4641000"`), 완주(`6540000` + `sborg: "4721000"`), 경남(`6480000` + `orgName: "경상남도"`), 창원(`6480000` + `sborg: "5670000"`)을 감시합니다. 로컬판에 경남·창원·완주를 넣으려면 `watchList`에 추가합니다.
+Worker판은 전북(`6540000` + `orgName: "전북특별자치도"`), 전주(`6540000` + `sborg: "4641000"`), 완주(`6540000` + `sborg: "4721000"`)를 감시합니다. 로컬판에 완주를 넣으려면 `watchList`에 추가합니다.
 
 ```json
-{ "name": "경상남도 전체 조례", "region": "경남", "org": "6480000", "orgName": "경상남도", "knd": "30001", "optIn": true },
-{ "name": "창원시 전체 조례", "region": "창원", "org": "6480000", "sborg": "5670000", "knd": "30001", "optIn": true },
 { "name": "완주군 전체 조례", "region": "완주", "org": "6540000", "sborg": "4721000", "knd": "30001", "optIn": true }
 ```
 
@@ -125,9 +123,10 @@ npm start       # 스케줄러 + 텔레그램 리스너 상시 실행
 ```bash
 node scripts/scrapeMinutes.mjs 393-436                # 전주시: 회기 번호나 범위를 지정
 node scripts/scrapeWanjuMinutes.mjs                   # 완주군: 제9대부터 전 회기 (국회도서관 CLIK 공개본)
+node scripts/scrapeJeonbukMinutes.mjs                 # 전북특별자치도: 제12대부터 전 회기 (도의회 전자회의록)
 ```
 
-결과는 `minutes/제13대/제432회/`처럼 위원회·차수별 파일로 저장되고, 파일 앞에 대수, 회기, 위원회, 차수, 날짜, 출처 URL을 담은 YAML 머리말이 붙습니다. 첨부 파일은 내려받지 않고 제목과 URL만 기록합니다.
+결과는 `minutes/제13대/제432회/`처럼 위원회·차수별 파일로 저장되고, 파일 앞에 대수, 회기, 위원회, 차수, 날짜, 출처 URL을 담은 YAML 머리말이 붙습니다. 전주시의 최근 회의에 정식본이 없으면 의회 사이트의 최근회의록에 공개된 임시회의록을 받아(그 목록을 읽지 못하면 CLIK에서 찾아) `status: 임시회의록`으로 표시하고, 다시 실행했을 때 정식본이 있으면 교체합니다. 첨부 파일은 내려받지 않고 제목과 URL만 기록합니다.
 
 > `council.jeonju.go.kr`은 해외 IP를 차단하므로 **국내 IP의 로컬 환경**에서 실행해야 합니다. Cloudflare Workers에서는 동작하지 않습니다.
 
@@ -135,14 +134,16 @@ node scripts/scrapeWanjuMinutes.mjs                   # 완주군: 제9대부터
 
 ```bash
 node scripts/extractBills.mjs   # worker/src/bills.json 갱신 (잊으면 npm test가 실패합니다)
-node scripts/reviewWhy.mjs      # "왜 바뀌었나" 요약의 근거를 대조하고 WHY_REVIEW.md 갱신, 요약이 없는 안건 표시
+node scripts/reviewWhy.mjs      # "왜 만들어졌나·바뀌었나" 요약의 근거를 대조하고 WHY_REVIEW.md 갱신, 요약이 없는 안건 표시
 ```
 
-`/recent`에 보이는 "왜 바뀌었나" 요약은 회의록을 읽고 미리 써 둔 `worker/src/why.json`입니다. 새 요약을 추가하고 검수하는 절차는 [ARCHITECTURE.md 2.7](ARCHITECTURE.md)에 있습니다.
+웹의 회의록 탭 자료까지 함께 다시 만들려면 `npm run minutes:build`를 씁니다. 매주 새 회의록을 반영하는 순서는 [ARCHITECTURE.md 2.12](ARCHITECTURE.md)에 있습니다.
+
+`/recent`에 보이는 "왜 만들어졌나·바뀌었나" 요약은 회의록을 읽고 미리 써 둔 `worker/src/why.json`입니다. 새 요약을 추가하고 검수하는 절차는 [ARCHITECTURE.md 2.7](ARCHITECTURE.md)에 있습니다.
 
 ## Cloudflare Workers 버전
 
-`worker/`에 같은 기능을 Durable Object(SQLite) + 크론 트리거 + 텔레그램 웹훅으로 옮긴 버전이 있습니다. 설치, 시크릿 설정, 배포 방법은 [worker/README.md](worker/README.md)를 참고하세요. 배포된 Worker의 [첫 페이지(`/`)](https://jeonju-ordinance-agent.human109.workers.dev/)에서 알림 발송 원리를, `/recent` 페이지에서 최근 변경된 조례를 지역별로 확인할 수 있습니다.
+`worker/`에 같은 기능을 Durable Object(SQLite) + 크론 트리거 + 텔레그램 웹훅으로 옮긴 버전이 있습니다. 설치, 시크릿 설정, 배포 방법은 [worker/README.md](worker/README.md)를 참고하세요. 배포된 Worker의 [첫 페이지(`/`)](https://jeonju-ordinance-agent.human109.workers.dev/)에서 서비스 소개와 알림 발송 원리를, `/recent` 페이지에서 최근 변경된 조례를 지역별로 확인할 수 있습니다.
 
 ## 테스트
 
