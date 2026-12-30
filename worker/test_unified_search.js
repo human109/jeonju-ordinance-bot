@@ -97,8 +97,8 @@ test('합격 기준: "유기견"을 한 번 검색하면 동물복지·가축사
   const reply = await bot('/search 유기견');
   assert.equal(sent.length, 1);
   assert.match(reply, /전주시 동물복지 조례[^]*전주시 가축사육 제한 조례[^]*회의록[^]*유기견/);
-  assert.match(reply, /href="https:\/\/worker\.test\/minutes\/\w+-\d+\?q=/);
-  assert.match(reply, /href="https:\/\/worker\.test\/search\?q=/);
+  assert.match(reply, /href="https:\/\/local-law\.hufac\.kr\/minutes\/\w+-\d+\?q=/);
+  assert.match(reply, /href="https:\/\/local-law\.hufac\.kr\/search\?q=/);
 });
 
 // --- 종류 탭과 지역 ---

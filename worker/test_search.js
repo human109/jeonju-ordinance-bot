@@ -398,7 +398,7 @@ test('봇: 구독 지역을 먼저, 5건까지, 웹 전체 보기 링크와 함�
   assert.ok(text.indexOf('완주군 청년 지원 조례') < text.indexOf('전주시 청년 조례'));
   assert.equal(text.match(/^\d+\. /gm).length, 5);
   assert.match(text, /전체 7건/);
-  assert.ok(text.includes(`href="https://worker.test${path('청년')}"`));
+  assert.ok(text.includes(`href="https://local-law.hufac.kr${path('청년')}"`));
   await bot(8, '/검색 청년');
   assert.doesNotMatch(sent.at(-1).text, /완주군 청년/, '구독이 없으면 최신순');
 });
@@ -412,7 +412,7 @@ test('봇: 짧은 검색어와 0건은 안내하고, 0건이면 웹 링크도 �
   await bot(1, '/search 없는말<b>');
   assert.match(sent.at(-1).text, /없습니다/);
   assert.match(sent.at(-1).text, /없는말&lt;b&gt;/);
-  assert.match(sent.at(-1).text, /https:\/\/worker\.test\/search\?q=/);
+  assert.match(sent.at(-1).text, /https:\/\/local-law\.hufac\.kr\/search\?q=/);
 });
 
 test('검색어도 chat_id도 로그에 남기지 않고 건수만 남긴다', async (t) => {

@@ -71,6 +71,19 @@ const committee = meetings.find((m) => m.committee === '도시건설위원회');
 const plenary = meetings.find((m) => m.committee === '본회의' && m.agenda.some(({ title }) => title.startsWith(PARKING.title)));
 const region = (name) => encodeURIComponent(name);
 
+test('예전 workers.dev 주소는 경로와 쿼리를 유지해 정식 주소로 옮긴다', async () => {
+  const res = await worker.fetch(new Request('https://jeonju-ordinance-agent.human109.workers.dev/search?q=test&region=전주'), env);
+  assert.equal(res.status, 301);
+  assert.equal(res.headers.get('location'), `${SITE_URL}/search?q=test&region=%EC%A0%84%EC%A3%BC`);
+});
+
+test('workers.dev 웹훅과 관리자 호출은 리다이렉트하지 않는다', async () => {
+  const webhook = await worker.fetch(new Request('https://jeonju-ordinance-agent.human109.workers.dev/telegram', { method: 'POST' }), env);
+  assert.equal(webhook.status, 403);
+  const admin = await worker.fetch(new Request('https://jeonju-ordinance-agent.human109.workers.dev/admin/run-monitor', { method: 'POST' }), env);
+  assert.equal(admin.status, 403);
+});
+
 // --- 제목, 설명, canonical, 공유 카드 ---
 test('색인할 페이지는 저마다 다른 제목과 설명, 정식 주소, 공유 카드를 갖는다', async () => {
   seed(PARKING);

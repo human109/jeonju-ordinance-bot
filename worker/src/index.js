@@ -15,6 +15,7 @@ import { QUERY_ERRORS, RESULT_LIMIT, parseQuery } from './search.js';
 import { MINUTES, ORDINANCE, minutesTabHref } from './searchNav.js';
 import { MINUTES_IN_ALL, renderSearchPage } from './searchPage.js';
 import { renderLlms, renderRobots, renderSitemap } from './seo.js';
+import { SITE_URL } from './config.js';
 
 export { CouncilAgent };
 
@@ -145,6 +146,13 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    // 예전 workers.dev 주소로 홍보한 링크는 정식 주소로 옮긴다. 웹훅과 관리자 호출은 그대로 받는다.
+    if (url.hostname === 'jeonju-ordinance-agent.human109.workers.dev'
+      && (request.method === 'GET' || request.method === 'HEAD')
+      && url.pathname !== '/telegram' && !url.pathname.startsWith('/admin/')) {
+      return Response.redirect(`${SITE_URL}${url.pathname}${url.search}`, 301);
+    }
+
     // 메인. 기록을 못 읽어도 검색과 안내는 보여주고, 그 화면은 캐시하지 않는다.
     if (url.pathname === '/' && request.method === 'GET') {
       try {
@@ -251,7 +259,7 @@ export default {
       const update = await request.json().catch(() => null);
       if (!update) return new Response('bad request', { status: 400 });
       const agent = await getAgent(env);
-      const result = await agent.handleTelegramUpdate(update, { origin: url.origin });
+      const result = await agent.handleTelegramUpdate(update, { origin: SITE_URL });
       return Response.json({ ok: true, ...result });
     }
 
@@ -285,7 +293,7 @@ export default {
     // Call once after deploying to the real account (not meaningful on localhost).
     if (url.pathname === '/admin/set-webhook' && request.method === 'POST') {
       if (!isAdmin(request, env)) return new Response('forbidden', { status: 403 });
-      const target = `${url.origin}/telegram`;
+      const target = `${SITE_URL}/telegram`;
       const res = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/setWebhook`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
