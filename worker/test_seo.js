@@ -188,7 +188,7 @@ test('제목, 설명, 구조화 데이터에 들어간 값은 태그를 끊지 �
     detectedAt: null, comparison: { status: 'compared', articleCount: 1, articles: [{ no: bad, title: bad, type: bad, preview: '', before: null, after: bad }] },
     meetings: [{ meeting: bad, date: bad, proposer: bad, result: bad, url: 'javascript:alert(1)' }], why: null,
   });
-  assert.doesNotMatch(html, /<img|javascript:|<script(?! type="application\/ld\+json")/);
+  assert.doesNotMatch(html, /<img|javascript:|<script(?! type="application\/ld\+json"| async src="https:\/\/www\.googletagmanager\.com|>globalThis\.dataLayer)/);
   const { ld, metas } = headOf(html);
   assert.equal(typeOf(ld, 'Legislation').name, bad);
   assert.ok(metas['og:title'].startsWith(bad));

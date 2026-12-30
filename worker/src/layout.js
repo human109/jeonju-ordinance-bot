@@ -14,6 +14,8 @@ export const DELAY_NOTE = '법제처에 올라온 조례를 수집하는 데 최
 // 화면 효과는 Magic UI(shimmer-button, magic-card, blur-fade 등)를 CSS로 옮긴 것이다 (ARCHITECTURE.md 2.11).
 // 저절로 움직이는 효과는 5초 안에 멈추고, 움직임 줄이기 설정이면 모두 꺼진다. 빛은 글자 뒤가 아니라 테두리에서 돌려 대비를 지킨다.
 // 글자 대비 4.5:1, 입력칸 테두리(--field) 대비 3:1 이상이어야 한다 (test_ui.js가 계산한다).
+export const GA_SCRIPT = `<script async src="https://www.googletagmanager.com/gtag/js?id=G-MJQHMQP33C"></script>
+<script>globalThis.dataLayer=globalThis.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config','G-MJQHMQP33C');</script>`;
 const BASE_CSS = `  :root {
     --bg: #f7f8fa; --card: #ffffff; --text: #1c2330; --muted: #566072;
     --line: #dde2ea; --field: #737e90; --accent: #1d4ed8; --accent-bg: #e8f0fe; --on-accent: #ffffff;
@@ -104,6 +106,7 @@ export function renderPage({ title, body, section, isSubpage = false, css = '', 
 <meta charset="utf-8">
 <meta name="google-site-verification" content="RmuK9R580IXBq83mE3Jmhpr_2bYlWVKdK6Ql3bBtqVw">
 <meta name="naver-site-verification" content="15e46c3187618e15a029a195e7136835d0ea9dd6">
+${GA_SCRIPT}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${renderHead({ title, ...head })}
 <style>

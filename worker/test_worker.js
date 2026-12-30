@@ -20,6 +20,7 @@ const { renderChangePage } = await import('./src/recent.js');
 const { detailCache, listCache } = await import('./src/cache.js');
 const { EXPAND_SCRIPT } = await import('./src/expand.js');
 const { GLOW_SCRIPT } = await import('./src/glow.js');
+const { GA_SCRIPT } = await import('./src/layout.js');
 
 const deployedWatchList = config.watchList;
 /** 2026-12-29에 서비스에서 뺀 항목. 옛 배포 설정과, 남아 있는 옛 기록을 시험하는 데 쓴다. */
@@ -689,7 +690,7 @@ test('/recent: 모르는 지역은 페이지에서는 전체를 보여주고 API
   seedChanges({ [JJ]: [{ title: 'A', promDate: '20260101' }] });
   const html = await page(`/recent${at('"><script>alert(1)</script>')}`);
   assert.match(html, /aria-current="page">전체<\/a>/);
-  assert.doesNotMatch(html.replace(EXPAND_SCRIPT + GLOW_SCRIPT, ''), /<script/);
+  assert.doesNotMatch(html.replace(GA_SCRIPT, '').replace(EXPAND_SCRIPT + GLOW_SCRIPT, ''), /<script/);
   for (const region of ['부산', '창원', '경남']) {
     assert.match(await page(`/recent${at(region)}`), /aria-current="page">전체<\/a>/, region);
     const res = await get(`/api/recent${at(region)}`);
@@ -716,9 +717,9 @@ test('/recent: 조례명, 구분, 공포번호를 이스케이프하고 http(s)�
   ] });
   const { items } = await api('/api/recent');
   for (const path of ['/recent', ...items.flatMap((i) => [`/recent/${i.id}`, `/recent/${i.id}?panel=1`])]) {
-    const html = (await page(path)).replace(EXPAND_SCRIPT + GLOW_SCRIPT, '');
+    const html = (await page(path)).replace(GA_SCRIPT, '').replace(EXPAND_SCRIPT + GLOW_SCRIPT, '');
     if (path === '/recent' || path.endsWith(items[0].id)) assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt; &amp; &quot;조례&quot;/);
-    assert.doesNotMatch(html, /<img|<script(?! type="application\/ld\+json">)|<i>|<u>|javascript:/);
+    assert.doesNotMatch(html, /<img|<script(?! type="application\/ld\+json">| async src="https:\/\/www\.googletagmanager\.com|>globalThis\.dataLayer)|<i>|<u>|javascript:/);
   }
 });
 
@@ -781,7 +782,7 @@ test('/recent: 관련 회의 값을 이스케이프하고 http(s)가 아닌 링�
   const html = renderChangePage(item);
   assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;&quot;/);
   assert.match(html, /나쁜 링크/);
-  assert.doesNotMatch(html, /<img|<script(?! type="application\/ld\+json">)|javascript:/);
+  assert.doesNotMatch(html, /<img|<script(?! type="application\/ld\+json">| async src="https:\/\/www\.googletagmanager\.com|>globalThis\.dataLayer)|javascript:/);
 });
 
 // --- 왜 바뀌었나 (why.json 실제 자료 사용) ---
@@ -820,7 +821,7 @@ test('/recent: 요약 값을 이스케이프하고, 이유를 못 찾았으면 �
   const render = (why) => renderChangePage(item(why));
   const html = render({ reasonFound: true, proposal: [line], review: [line] });
   assert.equal(html.split('<main>')[1].split('&lt;img src=x onerror=alert(1)&gt;&quot;').length - 1, 8);
-  assert.doesNotMatch(html, /<img|<script(?! type="application\/ld\+json">)|javascript:/);
+  assert.doesNotMatch(html, /<img|<script(?! type="application\/ld\+json">| async src="https:\/\/www\.googletagmanager\.com|>globalThis\.dataLayer)|javascript:/);
   assert.match(render({ reasonFound: false, proposal: [], review: [] }), /회의록에서 이유를 확인하지 못함/);
 });
 
@@ -900,7 +901,7 @@ test('/recent: 비교가 있는 개정에만 바뀐 조문 링크를 두고, 상
     const html = await page(`/recent/${amended.id}${query}`);
     assert.match(html, /&lt;img src=x&gt; 옛 &quot;내용&quot;/);
     assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt; 새 내용/);
-    assert.doesNotMatch(html, /<img|<script(?! type="application\/ld\+json">)/);
+    assert.doesNotMatch(html, /<img|<script(?! type="application\/ld\+json">| async src="https:\/\/www\.googletagmanager\.com|>globalThis\.dataLayer)/);
   }
 });
 

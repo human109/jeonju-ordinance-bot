@@ -3,21 +3,12 @@
 // 완주군의회 회의록 서버(council.wanju.go.kr:8081)는 수집 환경에서 접속되지 않아, 같은 회의록을 공개하는
 // 국회도서관 지방의정포털(CLIK, clik.nanet.go.kr)에서 받는다. 의회가 CLIK에 등록하기 전인 최근 회기는 목록에 없다.
 // 이미 받은 문서(파일명 끝 _<DOCID>.md)는 건너뛰고 기존 파일은 덮어쓰지 않는다. 진행 상황은 minutes/수집현황.md.
-import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MINUTES, createGet, parseSessions, recordStatus } from './minutesCommon.mjs';
+import { MINUTES, collectMeetings, createGet, line, parseSessions, recordStatus, weekdayOf } from './minutesCommon.mjs';
 
 const BASE = 'https://clik.nanet.go.kr';
 const WANJU = '063009'; // CLIK 의회 코드
-const WEEKDAYS = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
-
-// 원본에는 세미콜론이 빠진 &middot도 나온다.
-const ENTITIES = { nbsp: ' ', middot: '·', hellip: '…', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', rarr: '→', sim: '∼', lt: '<', gt: '>', quot: '"', apos: "'" };
-const decode = (s) => s
-  .replace(/&(nbsp|middot|hellip|[lr][sd]quo|rarr|sim|lt|gt|quot|apos);?/g, (_, name) => ENTITIES[name]).replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, '&');
-/** 태그를 떼고 한 줄로 만든다. */
-const line = (s) => decode(s.replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim();
 
 // ---- 1. 회의 목록 ----
 /** 검색 결과 한 쪽. 같은 결과가 페이지 안에 여러 번 실려 있어 문서번호로 중복을 없앤다. */
@@ -108,7 +99,7 @@ export function renderMarkdown(source, meeting) {
   const agenda = [agendaSection(html, 'agenda-block'), agendaSection(html, 'item-block')].filter(Boolean);
   const front = [
     '---', 'region: 완주군', `daesu: ${meeting.daesu}`, `session: ${meeting.session}`, `committee: ${committee}`, `cha: ${cha}`,
-    `date: ${meeting.date}`, `weekday: ${WEEKDAYS[new Date(`${meeting.date}T00:00:00Z`).getUTCDay()]}`, `docType: ${docType}`,
+    `date: ${meeting.date}`, `weekday: ${weekdayOf(meeting.date)}`, `docType: ${docType}`,
     `office: ${textOf(html, 'office-line')}`, `docId: ${meeting.id}`,
     `sourceUrl: ${BASE}/minutes/viewer.do?collection=minutes&DOCID=${meeting.id}`, 'source: 국회도서관 지방의정포털(CLIK)',
     ...(meeting.provisional ? ['status: 임시회의록'] : []),
@@ -119,36 +110,17 @@ export function renderMarkdown(source, meeting) {
     front, `# ${/class='session-line'>([^]*?)<\//.exec(html) ? line(/class='session-line'>([^]*?)<\//.exec(html)[1]) : ''} ${docType}${cha ? ` (${cha})` : ''}`,
     `**일시**: ${value('date-line')}  \n**장소**: ${value('place-line')}`, ...agenda, '---', content, footerToMarkdown(footer),
   ].filter(Boolean).join('\n\n');
-  return { text: `${text}\n`, committee, cha };
+  return { text: `${text}\n`, committee, cha, hasTable: /<(table|img)\b/.test(body) };
 }
 
 // ---- 3. 수집 ----
-const safe = (s) => s.replace(/[\\/:*?"<>|\s]+/g, '');
-
 /** 한 회기의 회의 중 아직 없는 것만 받는다. */
 export async function collectSession({ meetings, get, root = MINUTES }) {
   const [{ daesu, session }] = meetings;
-  const dir = path.join(root, '완주군', `제${daesu}대`, `제${session}회`);
-  fs.mkdirSync(dir, { recursive: true });
-  const existing = new Set(fs.readdirSync(dir).map((name) => /_(CLIK\w+)\.md$/.exec(name)?.[1]));
-  const failures = [];
-  let saved = 0;
-  for (const meeting of meetings) {
-    if (existing.has(meeting.id)) { saved++; continue; }
-    try {
-      const html = await get(`${BASE}/minutes/viewer.do?collection=minutes&DOCID=${meeting.id}`);
-      const { text, committee, cha } = renderMarkdown(html, meeting);
-      const name = `${[safe(committee), cha, meeting.date, meeting.id].filter(Boolean).join('_')}.md`;
-      fs.writeFileSync(path.join(dir, name), text, { flag: 'wx' });
-      saved++;
-      console.error(`  + ${name} (${text.length}자)`);
-      if (/<(table|img)\b/.test(html.slice(html.indexOf("<div id='minutes-body'>")).split('minutes-footer')[0])) console.error(`  ! 본문에 표나 그림이 있음: ${name}`);
-    } catch (error) {
-      failures.push({ id: meeting.id, label: `${meeting.committee} ${meeting.cha}`.trim(), error: error.message });
-      console.error(`  x ${meeting.id} ${meeting.committee} ${meeting.cha}: ${error.message}`);
-    }
-  }
-  return { daesu, found: meetings.length, saved, failures };
+  return collectMeetings({
+    dir: path.join(root, '완주군', `제${daesu}대`, `제${session}회`), meetings, get, render: renderMarkdown,
+    urlOf: ({ id }) => `${BASE}/minutes/viewer.do?collection=minutes&DOCID=${id}`,
+  });
 }
 
 async function main() {

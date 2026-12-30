@@ -350,7 +350,7 @@ sequenceDiagram
 
 **주간 갱신** (새 회의록 반영, 국내 IP가 필요한 수집은 로컬에서)
 
-1. 수집: `node scripts/scrapeMinutes.mjs <새 회기>`, `node scripts/scrapeWanjuMinutes.mjs`
+1. 수집: `node scripts/scrapeMinutes.mjs <새 회기>`, `node scripts/scrapeWanjuMinutes.mjs`, `node scripts/scrapeJeonbukMinutes.mjs`(보관만 하고 탭에는 아직 싣지 않음)
 2. 재생성: `npm run minutes:build`. `bills.json`(2.6)과 회의록 탭 자료를 차례로 다시 만듭니다.
 3. 필요하면 2.7의 절차로 요약을 추가하고, `worker/src/home.js`의 `MINUTES_COUNT`를 새 회의록 수로 고친 다음, `npm test` 뒤 `minutes/`와 `bills.json`을 커밋합니다.
 4. `worker/`에서 배포합니다. `wrangler.jsonc`의 `build.command`가 회의록이나 생성 규칙이 바뀌었는지 확인해 탭 자료를 다시 만들므로, 2번을 잊어도
