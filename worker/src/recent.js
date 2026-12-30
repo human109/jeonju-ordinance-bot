@@ -222,9 +222,7 @@ ${COPY_CSS}
   .panel h2 { margin: 20px 0 8px; }
   .panel section { scroll-margin-top: 12px; }
   .fold { width: 100%; min-height: 44px; padding: 11px; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--accent); font: inherit; cursor: pointer; }
-  .range { margin: 20px 0 0; color: var(--muted); }
-  .pager { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 20px 0; }
-  .more { display: inline-flex; align-items: center; min-height: 44px; padding: 10px 20px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent-bg); font-weight: 600; text-decoration: none; }`;
+  .range { margin: 20px 0 0; color: var(--muted); }`;
 
 export const DETAIL_CSS = `${COMMON_CSS}
 ${BODY_CSS}
@@ -405,7 +403,7 @@ export function renderChangePage(item) {
     section: '/recent',
     isSubpage: true,
     css: DETAIL_CSS,
-    body: `  <p><a href="/recent">← 최근 변경된 조례</a></p>
+    body: `  <p class="back"><a href="/recent">← 최근 변경된 조례</a></p>
   ${renderMeta(item)}
   <h1>${titleOf(item)}</h1>
   <p class="summary">${escapeHtml(summary)}</p>

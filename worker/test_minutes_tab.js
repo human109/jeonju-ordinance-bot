@@ -284,6 +284,25 @@ test('앞뒤 발언으로 옮겨 갈 수 있고 회의 밖으로 넘어가지 �
   assert.deepEqual(await near(last), [`/minutes/${id}-${last - 1}`]);
 });
 
+test('회의록의 탐색 링크는 모두 칩이다: ← 목록, 앞뒤 발언, 처음으로, 논의 처음으로, 맨 위로', async () => {
+  const { id, agenda } = parsed.find((m) => m.speeches.length > 3);
+  const seen = new Set();
+  const check = async (path) => {
+    const html = await page(path);
+    const links = openPage(html, get).document.querySelectorAll('main a').filter((a) => /^[←↑]|→$|^처음으로$|더 보기$/.test(a.textContent));
+    for (const a of links) {
+      assert.ok(a.closest('.pager') || a.closest('.back'), `${path} ${a.textContent}`);
+      seen.add(a.textContent);
+    }
+    assert.match(html, /\.chips a, \.pager a, \.back a \{/, path);
+    assert.doesNotMatch(html, /\.more \{/, '칩 모양을 덮어쓰지 않는다');
+  };
+  for (const path of ['/minutes', pathOf({ page: 2 }), pathOf({ q: '유기견' }), `/minutes/${id}`, `/minutes/${id}-${agenda.length + 1}`]) await check(path);
+  useTalk(65);
+  await check('/minutes/X1-0');
+  for (const label of ['← 회의록 목록', '← 앞 발언', '다음 발언 →', '처음으로', '↑ 논의 처음으로', '↑ 맨 위로']) assert.ok(seen.has(label), label);
+});
+
 test('자료를 읽지 못하면 503과 안내를 준다', async () => {
   env.ASSETS = newAssets(new Map());
   const res = await get('/minutes');

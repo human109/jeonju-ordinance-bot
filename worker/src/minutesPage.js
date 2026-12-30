@@ -28,9 +28,7 @@ const TALK_CSS = `${COPY_CSS}
   .said-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
   .said-head h3 { margin: 0; overflow-wrap: anywhere; }
   .said-head .share { margin-left: auto; }
-  .pager { display: flex; flex-wrap: wrap; gap: 0 20px; }
-  .share { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; font-size: .9rem; font-weight: 400; text-decoration: none; }
-  .more { display: inline-flex; align-items: center; min-height: 44px; }`;
+  .share { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; font-size: .9rem; font-weight: 400; text-decoration: none; }`;
 
 /** 안건 화면에 펼쳐 두는 발언 수. 더 긴 논의는 나머지를 이만큼씩 묶어 접는다. */
 export const TALK_GROUP = 30;
@@ -197,7 +195,7 @@ export function renderMinutesSearchPage({ q, region, kind = null, page = 1, erro
   return pageWith({
     title: `${escapeHtml(q)} - 회의록 검색`,
     description: `${COUNCIL_NAMES} 회의록에서 안건 제목, 발언자, 발언 내용을 찾습니다.`,
-    body: `  <p><a href="/minutes">← 회의록 목록</a></p>
+    body: `  <p class="back"><a href="/minutes">← 회의록 목록</a></p>
   <h1>회의록 검색</h1>
   ${renderForm(q, region)}
   ${error ? '' : `${renderTypeNav({ q, region, type: MINUTES })}\n  `}${regionNav(region, (name) => minutesHref({ q, region: name, kind }))}
@@ -223,7 +221,7 @@ export const renderMeetingPanel = (found) => `${renderMeetingBody(found, `${foun
 
 const renderSourceButton = ({ url }) => `<p class="cta"><a class="button" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${SOURCE_LABEL} 보기</a></p>`;
 const detailPage = ({ body, ...page }) => renderPage({
-  ...page, section: '/minutes', isSubpage: true, css: `${DETAIL_CSS}\n${MINUTES_CSS}\n${TALK_CSS}`, body: `  <p><a href="/minutes">← 회의록 목록</a></p>\n  ${body}\n  ${FOOTER}`,
+  ...page, section: '/minutes', isSubpage: true, css: `${DETAIL_CSS}\n${MINUTES_CSS}\n${TALK_CSS}`, body: `  <p class="back"><a href="/minutes">← 회의록 목록</a></p>\n  ${body}\n  ${FOOTER}`,
 });
 
 /** @param {string[]} [agenda] 안건명 */

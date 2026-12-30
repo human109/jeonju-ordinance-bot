@@ -62,8 +62,9 @@ const BASE_CSS = `  :root {
   }
   .button.shimmer::after { content: ""; position: absolute; z-index: -1; inset: 2px; border-radius: 6px; background: linear-gradient(135deg, var(--accent-bg), var(--accent-bg2)); }
   .cta { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0; }
-  .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0; }
-  .chips a {
+  .chips, .pager { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0; }
+  .back { margin: 0 0 16px; }
+  .chips a, .pager a, .back a {
     display: inline-flex; align-items: center; min-height: 44px; padding: 7px 16px; border: 1px solid var(--line); border-radius: 99px;
     background: var(--card); color: var(--text); text-decoration: none;
   }
@@ -76,8 +77,8 @@ const BASE_CSS = `  :root {
     background: var(--card); color: var(--text); font: inherit;
   }
   .search button { min-height: 44px; padding: 10px 20px; border: 0; border-radius: 8px; background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 600; cursor: pointer; }
-  .button, .chips a, .search button { transition: transform .15s ease-out; }
-  .button:active, .chips a:active, .search button:active { transform: scale(.97); }
+  .button, .chips a, .pager a, .back a, .search button { transition: transform .15s ease-out; }
+  .button:active, .chips a:active, .pager a:active, .back a:active, .search button:active { transform: scale(.97); }
   @keyframes spin { to { transform: rotate(1turn); } }
   @keyframes pop { from { opacity: .5; transform: scale(.9); } 60% { transform: scale(1.04); } }
   ${GLOW_CSS}

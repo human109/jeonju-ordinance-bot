@@ -241,9 +241,23 @@ test('밝은 화면과 어두운 화면 모두 글자는 4.5:1, 검색창 테두
 test('키보드 초점 윤곽선이 있고, 누르는 곳의 높이가 44px 이상이다', async () => {
   for (const path of ['/', '/recent', '/search', '/nope']) assert.match(await page(path), /:focus-visible \{ outline: 3px solid var\(--accent\)/, path);
   const html = await page('/recent');
-  for (const selector of ['header a', '.chips a', '.actions .badge', '.search input', '.search button', '.fold', '.more', '.button', 'summary']) {
+  for (const selector of ['header a', '.chips a', '.actions .badge', '.search input', '.search button', '.fold', '.pager a', '.back a', '.button', 'summary']) {
     const rule = html.split('\n').join(' ').split('}').find((part) => part.split('{')[0].split(',').some((one) => one.trim() === selector) && /min-height: 44px/.test(part));
     assert.ok(rule, selector);
+  }
+});
+
+test('탐색 링크(← 목록, 처음으로, 더 보기)는 지역 칩과 같은 모양이다', async () => {
+  seed(PARKING, ...Array.from({ length: 40 }, (_, i) => ({ title: `조례 ${i}`, promDate: String(20250101 + i) })));
+  const { nextCursor } = await api('/api/recent');
+  for (const [path, box, labels] of [
+    [detailPath(PARKING), '.back', ['← 최근 변경된 조례']], ['/recent', '.pager', ['다음 30건 더 보기']], [`/recent?cursor=${nextCursor}`, '.pager', ['처음으로']],
+  ]) {
+    const html = await page(path);
+    assert.deepEqual(openPage(html, get).document.querySelectorAll(`${box} a`).map((a) => a.textContent), labels, path);
+    // 이 색의 대비는 위의 text/card가 확인한다
+    assert.match(html, /\.chips a, \.pager a, \.back a \{[^}]*border-radius: 99px;[^}]*background: var\(--card\); color: var\(--text\)/, path);
+    assert.doesNotMatch(html, /\.more \{/, '칩 모양을 덮어쓰지 않는다');
   }
 });
 
