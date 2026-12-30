@@ -30,7 +30,14 @@
       "new_sqlite_classes": ["CouncilAgent"]
     }
   ],
+  // 로그 수집량을 줄여 Observability 무료 한도를 아낀다 (2026-12-31 AI 크롤러 대량 유입)
   "observability": {
-    "enabled": true
+    "enabled": true,
+    "head_sampling_rate": 0.1,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 0.1,
+      "invocation_logs": true
+    }
   }
 }
