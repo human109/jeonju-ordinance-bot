@@ -1,4 +1,4 @@
-import { orgKey } from './regions.js';
+import { REGIONS, orgKey } from './regions.js';
 
 /**
  * runMonitor()용 Durable Object SQLite 저장소.
@@ -217,17 +217,35 @@ export function createSqlStore(sql) {
                    ON d.ordinance_key = c.ordinance_key AND d.prom_key = c.prom_key
                  ORDER BY picked.prom_date DESC, picked.ordinance_key DESC, picked.prom_key DESC`.map(toChangeRow);
     },
+    /** 기관명이 orgNames 중 하나인 조례·공포 건과 마지막으로 내용이 바뀐 때, 공포일 최신순 (sitemap.xml 전용). */
+    listChangeDates(orgNames, limit) {
+      return sql`SELECT c.ordinance_key, c.prom_key, MAX(c.detected_at, COALESCE(MAX(d.compared_at), '')) AS updated_at FROM (
+                   SELECT ordinance_key, prom_key, MAX(prom_date) AS prom_date, MAX(detected_at) AS detected_at FROM ordinance_changes
+                   WHERE REPLACE(org_name, ' ', '') IN (SELECT REPLACE(value, ' ', '') FROM json_each(${JSON.stringify(orgNames)}))
+                   GROUP BY ordinance_key, prom_key ORDER BY prom_date DESC, ordinance_key DESC, prom_key DESC LIMIT ${limit}) c
+                 LEFT JOIN change_comparisons d ON d.ordinance_key = c.ordinance_key AND d.prom_key = c.prom_key
+                 GROUP BY c.ordinance_key, c.prom_key ORDER BY c.prom_date DESC, c.ordinance_key DESC, c.prom_key DESC`
+        .map((r) => ({ ordinanceKey: r.ordinance_key, promKey: r.prom_key, updatedAt: r.updated_at }));
+    },
+    /** listChanges()와 같은 조건과 순서에서 커서가 가리키는 건까지의 건수. 앞쪽 기록만 읽는다. */
+    countChangesThrough(orgNames, [promDate, ordinanceKey, promKey]) {
+      return sql`SELECT COUNT(*) AS n FROM (
+                   SELECT DISTINCT prom_date, ordinance_key, prom_key FROM ordinance_changes
+                   WHERE REPLACE(org_name, ' ', '') IN (SELECT REPLACE(value, ' ', '') FROM json_each(${JSON.stringify(orgNames)}))
+                     AND (prom_date, ordinance_key, prom_key) >= (${promDate}, ${ordinanceKey}, ${promKey}))`[0].n;
+    },
     /**
-     * /recent 전체 건수. 테이블 전체를 읽으므로 count()의 결과를 저장해 두고, 새 기록이 생겼거나 clearChangeTotals() 뒤에만 다시 센다.
+     * /recent 전체 건수. 테이블 전체를 읽으므로 count()의 결과를 저장해 두고, 새 기록이 생겼거나 보여줄 지역이 바뀌었거나 clearChangeTotals() 뒤에만 다시 센다.
      * @param {(rows: { ordinanceKey: string, promKey: string, orgName: string }[]) => Object} count
      */
     getChangeTotals(count) {
       const lastRow = sql`SELECT MAX(rowid) AS id FROM ordinance_changes`[0]?.id ?? 0;
+      const regions = REGIONS.map(({ name }) => name).join();
       const saved = JSON.parse(sql`SELECT value FROM meta WHERE key = 'change_totals'`[0]?.value ?? 'null');
-      if (saved?.lastRow === lastRow) return saved.totals;
+      if (saved?.lastRow === lastRow && saved.regions === regions) return saved.totals;
       const totals = count(sql`SELECT DISTINCT ordinance_key, prom_key, org_name FROM ordinance_changes`
         .map((r) => ({ ordinanceKey: r.ordinance_key, promKey: r.prom_key, orgName: r.org_name })));
-      sql`INSERT OR REPLACE INTO meta (key, value) VALUES ('change_totals', ${JSON.stringify({ lastRow, totals })})`;
+      sql`INSERT OR REPLACE INTO meta (key, value) VALUES ('change_totals', ${JSON.stringify({ lastRow, regions, totals })})`;
       return totals;
     },
     clearChangeTotals() {

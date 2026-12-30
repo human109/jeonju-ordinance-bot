@@ -2,13 +2,20 @@
 import { nameKey } from './bills.js';
 import { ordinanceUrl } from './format.js';
 import { toItems } from './recent.js';
-import { ALL, regionOf } from './regions.js';
+import { ALL, orgKey, regionOf } from './regions.js';
 import dictionary from './searchTerms.json';
 
 export const MIN_QUERY_LENGTH = 2;
 export const MAX_QUERY_LENGTH = 50;
 export const RESULT_LIMIT = 50;
 const HISTORY_LIMIT = 5; // 결과 한 건에 거는 변경 이력 링크 수
+
+/** parseQuery()의 error별 안내 */
+export const QUERY_ERRORS = {
+  empty: '검색어를 입력해 주세요.',
+  short: `검색어를 ${MIN_QUERY_LENGTH}자 이상 입력해 주세요.`,
+  long: `검색어는 ${MAX_QUERY_LENGTH}자까지 입력할 수 있습니다.`,
+};
 
 /** 비교용 문자열. 공백과 가운뎃점 종류의 차이를 없애므로 띄어쓰기 없는 name_key와도 비교할 수 있다. */
 const compact = (text) => nameKey(text).toLowerCase();
@@ -17,6 +24,9 @@ const unique = (list) => [...new Set(list)];
 
 /** 이 낱말에 걸리는 생활어 사전 항목. '유기견보호'처럼 붙여 쓴 말도 찾는다. */
 const entriesFor = (token) => dictionary.filter(({ words }) => words.some((word) => token.includes(word)));
+
+/** 이 낱말로 찾을 때 함께 찾을 관련 용어 (생활어 사전). 회의록 검색도 함께 쓴다. */
+export const relatedTermsOf = (token) => unique(entriesFor(token).flatMap(({ related }) => related)).filter((term) => term !== token);
 
 /**
  * @param {string|null|undefined} raw
@@ -64,18 +74,26 @@ export function buildEntries(rows) {
   return merge(merge(entries, (e) => e.ordinId || e.storedKey), (e) => e.storedKey);
 }
 
-/** 모든 낱말이 맞는 조례. 낱말은 조례명에 바로 있거나, 관련 용어로 있거나, (다른 낱말과 함께일 때만) 기관명에 있으면 된다. */
+/** 모든 낱말이 맞는 조례. 낱말은 조례명에 바로 있거나, 관련 용어로 있거나, (다른 낱말과 함께일 때만) 기관명에 있으면 된다. matchedTerms는 조례명에 맞은 관련 용어다. */
 function findMatches(entries, tokens) {
   const conditions = tokens.map((token) => ({ token, related: unique(entriesFor(token).flatMap(({ related }) => related)) }));
   return entries.flatMap((entry) => {
-    let match = 'title';
+    const matchedTerms = [];
     for (const { token, related } of conditions) {
       if (entry.haystack.includes(token) || (tokens.length > 1 && entry.org.includes(token))) continue;
-      if (!related.some((term) => entry.haystack.includes(term))) return [];
-      match = 'related';
+      const found = related.filter((term) => entry.haystack.includes(term));
+      if (found.length === 0) return [];
+      matchedTerms.push(...found);
     }
-    return [{ entry, match }];
+    return [{ entry, match: matchedTerms.length > 0 ? 'related' : 'title', matchedTerms: unique(matchedTerms) }];
   });
+}
+
+/** 조례명이 검색어와 똑같은지. 앞의 지자체 이름과 끝의 '조례'는 없어도 된다 ('주차장' = '전주시 주차장 조례'). */
+function isExactName({ haystack, org }, tokens) {
+  const orgName = regionOf(org).orgNames.map(orgKey).find((name) => haystack.startsWith(name)) ?? '';
+  const names = [haystack, haystack.slice(orgName.length)];
+  return [tokens.join(''), `${tokens.join('')}조례`].some((wanted) => names.includes(wanted));
 }
 
 /** 결과가 없을 때 권할 말: 사전의 상위어와, 여러 낱말이면 각 낱말. 실제로 결과가 있는 것만 준다. */
@@ -95,8 +113,10 @@ export function searchOrdinances(store, entries, { tokens, region = ALL, limit =
   const inRegion = ({ region: name }) => region === ALL || name === region;
   const everywhere = findMatches(entries, tokens);
   const matches = everywhere.filter(({ entry }) => inRegion(entry));
-  const rank = ({ entry, match }) => (preferredRegions.includes(entry.region) ? 0 : 2) + (match === 'title' ? 0 : 1);
-  matches.sort((a, b) => rank(a) - rank(b) || b.entry.promDate.localeCompare(a.entry.promDate)
+  // 이름이 똑같은 조례, 이름에 검색어가 있는 조례, 관련 용어로 맞은 조례 순서
+  const rankOf = ({ entry, match }) => (preferredRegions.includes(entry.region) ? 0 : 3) + (match === 'related' ? 2 : isExactName(entry, tokens) ? 0 : 1);
+  const ranks = new Map(matches.map((found) => [found, rankOf(found)]));
+  matches.sort((a, b) => ranks.get(a) - ranks.get(b) || b.entry.promDate.localeCompare(a.entry.promDate)
     || a.entry.haystack.localeCompare(b.entry.haystack));
 
   const shown = matches.slice(0, limit);
@@ -110,11 +130,11 @@ export function searchOrdinances(store, entries, { tokens, region = ALL, limit =
     totalAllRegions: everywhere.length,
     relatedTerms: unique(tokens.flatMap(entriesFor).flatMap(({ related }) => related)).filter((term) => !tokens.includes(term)),
     hints: matches.length > 0 ? [] : hintsFor(entries.filter(inRegion), tokens),
-    items: shown.map(({ entry, match }) => toResult(entry, match, [...entry.ordinanceKeys].flatMap((key) => history.get(key) ?? []))),
+    items: shown.map(({ entry, match, matchedTerms }) => toResult(entry, { match, matchedTerms }, [...entry.ordinanceKeys].flatMap((key) => history.get(key) ?? []))),
   };
 }
 
-function toResult(entry, match, rows) {
+function toResult(entry, matched, rows) {
   // 같은 변경이 조례 키만 다르게 기록됐을 수 있어 공포 건마다 하나만 남긴다.
   const byPromKey = new Map(rows.map((row) => [row.promKey, row.ordinanceKey]));
   const changes = toItems(rows.filter((row) => byPromKey.get(row.promKey) === row.ordinanceKey))
@@ -124,7 +144,7 @@ function toResult(entry, match, rows) {
   // 알림을 보내는 중인 개정은 변경 기록에 먼저 나타난다.
   const promDate = [entry.promDate, changes[0]?.promDate ?? ''].sort().at(-1);
   return {
-    title: spaced || entry.shownTitle, titlePending: !spaced, region: name, regionLabel: label, promDate, match,
+    title: spaced || entry.shownTitle, titlePending: !spaced, region: name, regionLabel: label, promDate, ...matched,
     url: ordinanceUrl(entry.serial),
     history: changes.slice(0, HISTORY_LIMIT).map(({ id, promDate: date, revision, why, meetings }) => ({
       id, promDate: date, revision, why: why && { reasonFound: why.reasonFound }, meetings: meetings.length,
