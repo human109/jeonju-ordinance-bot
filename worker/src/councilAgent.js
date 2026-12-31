@@ -457,6 +457,12 @@ export class CouncilAgent extends Agent {
     return ordinanceForBill(createSqlStore(this.#sql), this.#loadSearchEntries(), plenary);
   }
 
+  /** 지난 알림을 점검하기 위한 추적 중인 조례 목록 (/admin/tracked). 구독자와 채팅 정보는 넣지 않는다. */
+  exportTracked() {
+    this.#ensureSchema();
+    return createSqlStore(this.#sql).listTracked();
+  }
+
   /** Lightweight status snapshot for the status endpoint. */
   getStatus() {
     this.#ensureSchema();

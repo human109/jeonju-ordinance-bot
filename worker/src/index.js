@@ -279,6 +279,13 @@ export default {
       return Response.json(await agent.monitor({ skipPending: true }));
     }
 
+    // 추적 중인 조례 목록 (읽기 전용). 구독자와 채팅 정보는 없다.
+    if (url.pathname === '/admin/tracked' && request.method === 'GET') {
+      if (!isAdmin(request, env)) return new Response('forbidden', { status: 403 });
+      const agent = await getAgent(env);
+      return Response.json(await agent.exportTracked());
+    }
+
     // Import legacy state.json / articles_state.json / subscribers.json
     // Body: { state?, articlesState?, subscribers? }
     if (url.pathname === '/admin/import' && request.method === 'POST') {

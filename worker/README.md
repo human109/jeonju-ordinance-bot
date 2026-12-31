@@ -260,5 +260,6 @@ Free 플랜은 호출당 외부 요청이 50개다. 크론 1회의 법제처·�
 | `POST /telegram` | 텔레그램 `secret_token` 헤더 | 웹훅 수신 |
 | `POST /admin/run-monitor` | `x-admin-key` | 모니터링 1회 수동 실행 (`npm run once` 대응) |
 | `POST /admin/skip-pending` | `x-admin-key` | 밀린 알림을 보내지 않고 확정 (위 "밀린 알림 정리" 참고) |
+| `GET /admin/tracked` | `x-admin-key` | 추적 중인 조례 목록 JSON (읽기 전용, 알림 점검용). `item_key`·`ordinance_id`·`prom_key`·`title`·`org_name`(공백 없음). 구독자 정보는 없다. 테이블 전체를 읽으므로 필요할 때만 쓴다 |
 | `POST /admin/import` | `x-admin-key` | 레거시 JSON 상태 이관 |
 | `POST /admin/set-webhook` | `x-admin-key` | 텔레그램 웹훅을 이 Worker로 등록 |
