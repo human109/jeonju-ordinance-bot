@@ -135,6 +135,28 @@ test('관리자 API: 키가 하나도 설정되지 않았으면 닫는다', asyn
   assert.equal((await post('/admin/import', { 'x-admin-key': '' })).status, 403);
 });
 
+test('/admin/tracked: 관리자만 읽을 수 있고, 추적 중인 조례만 주며 구독자와 채팅 정보는 주지 않는다', async () => {
+  config.watchList = [{ name: '항목', org: '1' }];
+  world.list['1'] = [world.ordinance({ serial: '1', title: '전주시 주차장 조례', org: '전북특별자치도 전주시' })];
+  await agent.monitor();
+  agent.importLegacyState({ state: { '옛 항목': { 9: '20200101-1' } }, subscribers: { 항목: ['secret-chat'] } });
+  const tracked = (headers) => worker.fetch(new Request('https://worker.test/admin/tracked', { headers }), env);
+  assert.equal((await tracked({})).status, 403);
+  assert.equal((await tracked({ 'x-admin-key': 'webhook-value' })).status, 403);
+  assert.equal((await post('/admin/tracked', { 'x-admin-key': 'admin-value' })).status, 404);
+  const before = JSON.stringify(agent.getStatus());
+  const res = await tracked({ 'x-admin-key': 'admin-value' });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  const [{ prom_key }] = agent.sql`SELECT prom_key FROM ordinance_state WHERE item_key = '항목'`;
+  assert.deepEqual(body, [
+    { item_key: '옛 항목', ordinance_id: '9', prom_key: '20200101-1', title: null, org_name: null },
+    { item_key: '항목', ordinance_id: '1', prom_key, title: '전주시 주차장 조례', org_name: '전북특별자치도전주시' },
+  ], '설정에서 빠진 항목과 제목이 없는 옛 기록도 나온다');
+  assert.doesNotMatch(JSON.stringify(body), /secret-chat|chat_a/);
+  assert.equal(JSON.stringify(agent.getStatus()), before, '상태를 바꾸지 않는다');
+});
+
 test('웹훅은 웹훅 시크릿만 받고, 등록할 때도 웹훅 시크릿을 보낸다', async () => {
   const header = 'x-telegram-bot-api-secret-token';
   assert.equal((await post('/telegram', { [header]: 'admin-value' })).status, 403);

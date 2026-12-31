@@ -270,6 +270,17 @@ export function createSqlStore(sql) {
                    ON i.name_key >= o.value || '|' AND i.name_key < o.value || '}'`
         .map((r) => ({ serial: r.ordinance_id, ordinId: r.ordin_id, nameKey: r.name_key, title: r.title, promDate: r.prom_date }));
     },
+    /**
+     * 추적 중인 조례 전체 (/admin/tracked 전용). 지금 설정에 없는 항목의 기록도 포함한다.
+     * org_name은 name_key에서 얻으므로 공백이 없다. 제목이나 기관명을 모르는 옛 기록은 null.
+     */
+    listTracked() {
+      return sql`SELECT s.item_key, s.ordinance_id, s.prom_key, NULLIF(i.title, '') AS title,
+                        NULLIF(substr(i.name_key, 1, instr(i.name_key, '|') - 1), '') AS org_name
+                 FROM ordinance_state s LEFT JOIN ordinance_identity i
+                   ON i.item_key = s.item_key AND i.ordinance_id = s.ordinance_id
+                 ORDER BY s.item_key, s.ordinance_id`;
+    },
     /** 조례 키들의 모든 변경 기록 (검색 결과의 변경 이력용). */
     listChangesOf(ordinanceKeys) {
       return sql`SELECT c.*, d.status AS comparison_status, d.article_count
