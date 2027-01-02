@@ -124,7 +124,9 @@ export class CouncilAgent extends Agent {
       this.#monitoring = false;
       this.#searchEntries = null;
       this.#whyItems = null;
-      createSqlStore(this.#sql).clearChangeTotals(); // 정리로 줄어든 건수를 다음 /recent 조회가 다시 센다
+      const store = createSqlStore(this.#sql);
+      store.clearChangeTotals(); // 정리로 줄어든 건수를 다음 /recent 조회가 다시 센다
+      store.clearOrdinanceList();
     }
   }
 
@@ -423,9 +425,9 @@ export class CouncilAgent extends Agent {
     return item ? toDetail(item, store.getComparison(ordinanceKey, promKey)) : null;
   }
 
-  /** 보여줄 지역의 조례 목록. 검색마다 테이블을 읽지 않도록 메모리에 둔다. 기준선 수집 전의 빈 목록은 두지 않는다. */
+  /** 보여줄 지역의 조례 목록. 검색마다 읽지 않도록 메모리에 두고, 메모리가 비워지면 묶어 둔 행에서 읽는다. 기준선 수집 전의 빈 목록은 두지 않는다. */
   #loadSearchEntries() {
-    const entries = this.#searchEntries ?? buildEntries(createSqlStore(this.#sql).listOrdinances(resolveRegion(ALL).orgNames));
+    const entries = this.#searchEntries ?? buildEntries(createSqlStore(this.#sql).getOrdinanceList(resolveRegion(ALL).orgNames));
     this.#searchEntries = entries.length > 0 ? entries : null;
     return entries;
   }
@@ -470,6 +472,7 @@ export class CouncilAgent extends Agent {
     const store = createSqlStore(this.#sql);
     const keys = config.watchList.map(itemKeyOf);
     const entries = this.#loadSearchEntries();
+    const { tracked, snapshots } = store.getRowCounts();
     const baselines = Object.fromEntries(keys.map((key) => [key, store.getBaseline(key)?.at ?? null]));
     const scan = Object.fromEntries(keys.map((key) => {
       const { nextPage, totalPages, retry } = store.getProgress(key) ?? {};
@@ -480,9 +483,9 @@ export class CouncilAgent extends Agent {
       baselines,
       scan,
       lastRun: JSON.parse(this.#getMeta('last_run_summary') ?? 'null'),
-      trackedOrdinances: count(this.sql`SELECT COUNT(*) AS n FROM ordinance_state`),
+      trackedOrdinances: tracked,
       search: { ordinances: entries.length, titled: entries.filter(({ title }) => title).length },
-      articleSnapshots: count(this.sql`SELECT COUNT(*) AS n FROM article_snapshots`),
+      articleSnapshots: snapshots,
       subscriptions: count(this.sql`SELECT COUNT(*) AS n FROM subscriptions`),
       databaseBytes: this.ctx.storage?.sql?.databaseSize ?? null,
       watchList: config.watchList.map((w) => w.name),

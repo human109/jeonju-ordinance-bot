@@ -1,5 +1,8 @@
 import { REGIONS, orgKey } from './regions.js';
 
+const LIST_CHUNK_SIZE = 500; // 조례 500건이 약 150KB라 행 크기 한도(2MB)에 여유가 있다
+const LIST_FORMAT = 1;       // listOrdinances()가 주는 값의 모양을 바꾸면 올린다
+
 /**
  * runMonitor()용 Durable Object SQLite 저장소.
  * @param {Function} sql Agent의 this.sql 태그드 템플릿 (this에 바인딩된 것)
@@ -43,6 +46,7 @@ export function ensureMonitorSchema(sql) {
     sent_at TEXT NOT NULL,
     PRIMARY KEY (chat_id, ordinance_key, prom_key)
   )`;
+  sql`CREATE INDEX IF NOT EXISTS deliveries_by_sent_at ON deliveries (sent_at)`;
   sql`CREATE TABLE IF NOT EXISTS ordinance_changes (
     ordinance_key TEXT NOT NULL,
     prom_key TEXT NOT NULL,
@@ -77,6 +81,12 @@ export function ensureMonitorSchema(sql) {
   sql`CREATE TABLE IF NOT EXISTS article_snapshots (
     ordinance_id TEXT PRIMARY KEY,
     snapshot TEXT NOT NULL
+  )`;
+  // listOrdinances() 결과를 몇 행으로 묶어 둔 것. 언제든 다시 만들 수 있다 (getOrdinanceList() 참고).
+  sql`CREATE TABLE IF NOT EXISTS ordinance_list_cache (
+    chunk INTEGER PRIMARY KEY,
+    scope TEXT NOT NULL,
+    payload TEXT NOT NULL
   )`;
   sql`CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
@@ -115,6 +125,7 @@ export function createSqlStore(sql) {
       }]));
     },
     putRecords(itemKey, records) {
+      if (records.length > 0) this.clearOrdinanceList();
       for (const { serial, promKey, ordinId, nameKey, title, promDate } of records) {
         sql`INSERT OR REPLACE INTO ordinance_state (item_key, ordinance_id, prom_key)
             VALUES (${itemKey}, ${serial}, ${promKey})`;
@@ -269,6 +280,41 @@ export function createSqlStore(sql) {
                  FROM json_each(${orgKeys}) o CROSS JOIN ordinance_identity i
                    ON i.name_key >= o.value || '|' AND i.name_key < o.value || '}'`
         .map((r) => ({ serial: r.ordinance_id, ordinId: r.ordin_id, nameKey: r.name_key, title: r.title, promDate: r.prom_date }));
+    },
+    /**
+     * listOrdinances()와 같은 결과를 묶어 둔 몇 행에서 읽는다. 없으면 만들어 둔다.
+     * Durable Object는 10초 넘게 쉬면 메모리가 비워질 수 있어, 메모리에만 두면 다시 뜰 때마다 수천 행을 읽는다 (Free 플랜의 일일 행 읽기 한도).
+     */
+    getOrdinanceList(orgNames) {
+      const scope = JSON.stringify([LIST_FORMAT, ...new Set(orgNames.map(orgKey))]);
+      const saved = sql`SELECT scope, payload FROM ordinance_list_cache ORDER BY chunk`;
+      if (saved.length > 0 && saved.every((r) => r.scope === scope)) return saved.flatMap((r) => JSON.parse(r.payload));
+      const rows = this.listOrdinances(orgNames);
+      this.clearOrdinanceList();
+      for (let at = 0; at < rows.length; at += LIST_CHUNK_SIZE) {
+        sql`INSERT INTO ordinance_list_cache (chunk, scope, payload)
+            VALUES (${at / LIST_CHUNK_SIZE}, ${scope}, ${JSON.stringify(rows.slice(at, at + LIST_CHUNK_SIZE))})`;
+      }
+      return rows;
+    },
+    clearOrdinanceList() {
+      sql`DELETE FROM ordinance_list_cache`;
+    },
+    /** /status에 보일 건수. 테이블 전체를 읽으므로 센 값을 저장해 두고, 새 행이 생긴 테이블만 다시 센다. */
+    getRowCounts() {
+      const saved = JSON.parse(sql`SELECT value FROM meta WHERE key = 'row_counts'`[0]?.value ?? '{}');
+      const lastRows = {
+        tracked: sql`SELECT MAX(rowid) AS id FROM ordinance_state`[0].id ?? 0,
+        snapshots: sql`SELECT MAX(rowid) AS id FROM article_snapshots`[0].id ?? 0,
+      };
+      const isFresh = (name) => saved[name]?.lastRow === lastRows[name];
+      if (isFresh('tracked') && isFresh('snapshots')) return { tracked: saved.tracked.n, snapshots: saved.snapshots.n };
+      const tracked = isFresh('tracked') ? saved.tracked.n : Number(sql`SELECT COUNT(*) AS n FROM ordinance_state`[0].n);
+      const snapshots = isFresh('snapshots') ? saved.snapshots.n : Number(sql`SELECT COUNT(*) AS n FROM article_snapshots`[0].n);
+      sql`INSERT OR REPLACE INTO meta (key, value) VALUES ('row_counts', ${JSON.stringify({
+        tracked: { lastRow: lastRows.tracked, n: tracked }, snapshots: { lastRow: lastRows.snapshots, n: snapshots },
+      })})`;
+      return { tracked, snapshots };
     },
     /**
      * 추적 중인 조례 전체 (/admin/tracked 전용). 지금 설정에 없는 항목의 기록도 포함한다.

@@ -2,9 +2,11 @@
 import { DatabaseSync } from 'node:sqlite';
 
 export class Agent {
-  #db = new DatabaseSync(':memory:');
+  #db;
 
+  /** ctx.testDb를 함께 쓰는 인스턴스끼리는 저장소가 같다 (메모리에서 내려갔다가 다시 뜬 Durable Object). */
   constructor(ctx, env) {
+    this.#db = ctx.testDb ?? new DatabaseSync(':memory:');
     this.ctx = ctx;
     this.env = env;
   }
